@@ -6,22 +6,11 @@ import { useI18n, intlLocale } from './i18n';
 import { Dialog } from './Dialog';
 import { BusyButton } from './States';
 import { Icon, Wordmark } from './icons';
-import { callingCode, flagEmoji, formatTyped, guessCountry, listCountries, type CountryCode } from '../../core/phone';
+import { callingCode, flagEmoji, formatTyped, listCountries, type CountryCode } from '../../core/phone';
+import { initialCountry } from './country';
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
-
-function initialCountry(lang: string): CountryCode {
-  try {
-    const saved = localStorage.getItem('country');
-    if (saved && listCountries('en').some(c => c.code === saved)) return saved as CountryCode;
-  } catch { /* private mode */ }
-  return guessCountry({
-    languages: navigator.languages ?? [navigator.language],
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    fallback: lang === 'ar' ? 'SA' : 'US',
-  });
-}
 
 export function Login({ onDone }: { onDone: () => void }) {
   const { t, lang, setLang } = useI18n();

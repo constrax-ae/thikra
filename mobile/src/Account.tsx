@@ -1,20 +1,29 @@
+import { router } from 'expo-router';
+import { callingCode, flagEmoji } from '../../core/phone.ts';
+import { deviceCountry, withCountry } from './country';
+import { alignOwn } from './textDir';
+import { e2eeProblem, useE2ee } from './e2ee';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Notices } from './Notices';
+import { AboutCard, EmailCard, LastSeenCard, PushCard, SessionsPanel } from './AccountExtras';
+import { StarredAll, type StarHit } from './Starred';
+import { StorageByChat } from './Storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, apiForm, ApiError, avatarSource, openRemote, type Me } from './api';
 import * as ImagePicker from 'expo-image-picker';
 import { hasCamera } from './Attach';
-import { Icon, type IconName } from './icons';
+import { FORWARD, Icon, type IconName } from './icons';
 import { API_URL } from './config';
-import { LANG_INFO, lang, locale, t, useLang } from './i18n';
+import { LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
-import { AppHeader, Avatar, Badge, Button, Card, FadeIn, ListRow, Muted, Sheet, SheetRow, Toggle, Txt, ask } from './ui';
-import { elevation, font, radius, space, usePalette } from './theme';
+import { AppHeader, Avatar, Badge, Button, Card, FadeIn, ListRow, Muted, Sheet, SheetRow, Toggle, Txt } from './ui';
+import { askConfirm, toast } from './feedback';
+import { elevation, font, radius, space, useIsDark, usePalette } from './theme';
 
-type Panel = null | 'account' | 'privacy' | 'appearance' | 'notifications' | 'help' | 'pin' | 'language';
+type Panel = null | 'starred' | 'storage' | 'account' | 'privacy' | 'appearance' | 'notifications' | 'help' | 'pin' | 'language' | 'sessions';
 interface Case { id: number; subject: string; status: 'open' | 'answered' | 'closed'; messages: Array<{ fromStaff: number; body: string }> }
 
 /**
@@ -22,14 +31,19 @@ interface Case { id: number; subject: string; status: 'open' | 'answered' | 'clo
  * opens as a sheet from the bottom, so the page itself stays a short, scannable menu.
  */
 export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onChanged: () => void; onSignedOut: () => void; onSealed: () => void }) {
+  const { on: e2eeOn } = useE2ee();   // the row shows only where the server has encryption on
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const prefs = usePrefs();
   const current = useLang();
   const [panel, setPanel] = useState<Panel>(null);
+  const [starGo, setStarGo] = useState<StarHit | null>(null);
+  // iOS cannot show a sheet while another is still leaving: a sheet that leads to another closes first, then opens it.
+  const [after, setAfter] = useState<Panel>(null);
   const [receipts, setReceipts] = useState(!!me.read_receipts);
   const [preview, setPreview] = useState(!!me.push_preview);
-  useEffect(() => { setReceipts(!!me.read_receipts); setPreview(!!me.push_preview); }, [me]);
+  const [keepArchived, setKeepArchived] = useState(me.keep_archived !== 0);
+  useEffect(() => { setReceipts(!!me.read_receipts); setPreview(!!me.push_preview); setKeepArchived(me.keep_archived !== 0); }, [me]);
   // Circles you deleted, restorable for 90 days (the web's "Recently deleted").
   const [deleted, setDeleted] = useState<Array<{ id: number; name: string; daysLeft: number }>>([]);
   const loadDeleted = () => api<Array<{ id: number; name: string; daysLeft: number }>>('/me/deleted-circles').then(setDeleted).catch(() => {});
@@ -42,7 +56,15 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
   const save = async (body: Record<string, unknown>, undo: () => void) => {
     try { await api('/me', { method: 'PATCH', body }); onChanged(); } catch { undo(); }
   };
-  async function signOut() { await api('/auth/logout', { body: {} }).catch(() => {}); onSignedOut(); }
+  // Asked first (#20): it sits just above "Delete my account" at the end of a long page, and one stray tap while
+  // scrolling used to sign out. The server is told, but never kept waiting on: 4 s at most, then this phone signs out.
+  async function signOut() {
+    if (!(await askConfirm({ title: t.logoutTitle, body: t.logoutBody, ok: t.logout, danger: true }))) return;
+    // The server is told on the way out, not waited for: the request leaves now with this session, and the session itself
+    // is cleared a moment later (session.tsx). Waiting on it kept a blank screen up for seconds (T34).
+    void api('/auth/logout', { body: {} }).catch(() => {});
+    onSignedOut();
+  }
   function confirmDelete() {
     Alert.alert(t.deleteTitle, t.deleteWarn, [
       { text: t.cancel, style: 'cancel' },
@@ -56,7 +78,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
   const sizes: Array<{ value: TextSize; label: string }> = [{ value: 'normal', label: t.sizeNormal }, { value: 'large', label: t.sizeLarge }, { value: 'xlarge', label: t.sizeXLarge }];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: p.paper }} contentContainerStyle={{ paddingTop: inset.top + space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}>
+    <ScrollView style={{ flex: 1, backgroundColor: p.paper, marginTop: inset.top }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}>
       <Notices />
 
       {/* The profile, as Staicy shows it: the picture rising out of the card (tap to change it), the name
@@ -66,8 +88,13 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
       </FadeIn>
 
       <FadeIn delay={60} style={{ gap: 10 }}>
+        <MenuRow icon="star" tint="#b98a2f" label={t.rowStarred} sub={t.subStarred} onPress={() => setPanel('starred')} />
         <MenuRow icon="key" tint="#2f7d64" label={t.rowAccount} sub={t.subAccount} onPress={() => setPanel('account')} />
         <MenuRow icon="lock" tint="#3b82f6" label={t.rowPrivacy} sub={t.subPrivacy} onPress={() => setPanel('privacy')} />
+        <MenuRow icon="shield" tint="#0f766e" label={t.rowSessions} sub={t.subSessions} onPress={() => setPanel('sessions')} />
+        {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
+        {(e2eeOn || e2eeProblem() === 'device_revoked') && <MenuRow icon="key" tint="#1f4d3f" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} />}
+        <MenuRow icon="chart" tint="#0369a1" label={t.rowStorage} sub={t.subStorage} onPress={() => setPanel('storage')} />
         <MenuRow icon="palette" tint="#8b5cf6" label={t.rowAppearance} sub={themes.find(x => x.value === prefs.theme)?.label} onPress={() => setPanel('appearance')} />
         <MenuRow icon="globe" tint="#0e9f9a" label={t.languageTitle} sub={LANG_INFO[current].name} onPress={() => setPanel('language')} />
         <MenuRow icon="bell" tint="#d97706" label={t.rowNotifications} sub={t.subNotifications} onPress={() => setPanel('notifications')} />
@@ -94,13 +121,13 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
       )}
 
       <View style={{ gap: 10, marginTop: space.sm }}>
-        <Pressable onPress={signOut} accessibilityRole="button"
+        <Pressable onPress={() => { void signOut(); }} accessibilityRole="button"
           style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: p.danger }, pressed && { backgroundColor: p.dangerSoft }]}>
           <Icon name="arrow-back" size={18} color={p.danger} />
           <Txt weight="medium" style={{ color: p.danger }}>{t.logout}</Txt>
         </Pressable>
         <Pressable onPress={confirmDelete} accessibilityRole="button"
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, backgroundColor: p.danger }, pressed && { opacity: 0.85 }]}>
+          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, backgroundColor: p.dangerFill }, pressed && { opacity: 0.85 }]}>
           <Icon name="trash" size={18} color="#fff" />
           <Txt weight="medium" style={{ color: '#fff' }}>{t.deleteTitle}</Txt>
         </Pressable>
@@ -108,13 +135,24 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
 
       <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.aboutApp}</Muted>
 
+      {/* Starred, from every chat: choosing one closes the sheet, then opens its chat on that message. */}
+      <Sheet open={panel === 'starred'} onClose={() => setPanel(null)} onClosed={() => { const m = starGo; if (m) { setStarGo(null); router.push({ pathname: '/chat/[id]', params: { id: String(m.circleId), m: String(m.id) } }); } }} title={t.rowStarred}>
+        <StarredAll onOpen={m => { setStarGo(m); setPanel(null); }} />
+      </Sheet>
+
+      <Sheet open={panel === 'storage'} onClose={() => setPanel(null)} title={t.rowStorage}>
+        <StorageByChat />
+      </Sheet>
+
       {/* Account */}
-      <Sheet open={panel === 'account'} onClose={() => setPanel(null)} title={t.rowAccount}>
+      <Sheet open={panel === 'account'} onClose={() => setPanel(null)} onClosed={() => { if (after) { setPanel(after); setAfter(null); } }} title={t.rowAccount}>
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
+          <AboutCard me={me} onChanged={onChanged} />
+          <EmailCard me={me} onChanged={onChanged} />
           <Card style={{ gap: space.sm }}>
             <Txt weight="medium">{t.pinTitle}</Txt>
             <Muted>{me.has_pin ? t.pinOnShort : t.pinOffNote}</Muted>
-            <Button label={me.has_pin ? t.pinChange : t.pinTurnOn} kind={me.has_pin ? 'ghost' : 'primary'} icon="key" onPress={() => setPanel('pin')} />
+            <Button label={me.has_pin ? t.pinChange : t.pinTurnOn} kind={me.has_pin ? 'ghost' : 'primary'} icon="key" onPress={() => { setAfter('pin'); setPanel(null); }} />
           </Card>
           <ChangeNumber onDone={onChanged} />
           <DataRights />
@@ -127,24 +165,36 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
 
       {/* Privacy */}
       <Sheet open={panel === 'privacy'} onClose={() => setPanel(null)} title={t.rowPrivacy}>
-        <Toggle label={t.readReceipts} note={t.readReceiptsNote} value={receipts} onChange={v => { setReceipts(v); void save({ read_receipts: v }, () => setReceipts(!v)); }} />
+        <View style={{ gap: space.lg, paddingBottom: space.sm }}>
+          <LastSeenCard me={me} onChanged={onChanged} />
+          <Toggle label={t.readReceipts} note={t.readReceiptsNote} value={receipts} onChange={v => { setReceipts(v); void save({ read_receipts: v }, () => setReceipts(!v)); }} />
+          <Toggle label={t.keepArchived} note={t.keepArchivedNote} value={keepArchived} onChange={v => { setKeepArchived(v); void save({ keep_archived: v }, () => setKeepArchived(!v)); }} />
+          <Toggle label={t.voiceNext.label} note={t.voiceNext.note} value={prefs.voiceNext} onChange={v => void setPref('voiceNext', v)} />
+        </View>
+      </Sheet>
+
+      {/* Where you are signed in */}
+      <Sheet open={panel === 'sessions'} onClose={() => setPanel(null)} title={t.sess.title}>
+        {panel === 'sessions' && <SessionsPanel onSignedOut={onSignedOut} />}
       </Sheet>
 
       {/* Appearance */}
       <Sheet open={panel === 'appearance'} onClose={() => setPanel(null)} title={t.rowAppearance}>
         <Muted style={{ marginBottom: space.sm }}>{t.appearanceNote}</Muted>
         <Txt size="small" weight="medium" style={{ marginBottom: 4 }}>{t.theme}</Txt>
-        {themes.map(o => <SheetRow key={o.value} icon={o.value === 'dark' ? 'clock' : o.value === 'light' ? 'sparkle' : 'phone'} label={o.label} selected={prefs.theme === o.value} onPress={() => void setPref('theme', o.value)} />)}
+        {themes.map(o => <SheetRow key={o.value} icon={o.value === 'dark' ? 'moon' : o.value === 'light' ? 'sun' : 'phone'} label={o.label} selected={prefs.theme === o.value} onPress={() => void setPref('theme', o.value)} />)}
         <Txt size="small" weight="medium" style={{ marginTop: space.md, marginBottom: 4 }}>{t.textSize}</Txt>
         <View style={{ flexDirection: 'row', gap: space.sm, paddingBottom: space.sm }}>
           {sizes.map(o => (
             <Button key={o.value} label={o.label} kind={prefs.textSize === o.value ? 'primary' : 'ghost'} onPress={() => void setPref('textSize', o.value)} style={{ flex: 1 }} />
           ))}
         </View>
+        <Toggle value={prefs.motion} onChange={v => void setPref('motion', v)} label={t.animations} note={t.animationsNote} />
       </Sheet>
 
       {/* Notifications */}
       <Sheet open={panel === 'notifications'} onClose={() => setPanel(null)} title={t.rowNotifications}>
+        {panel === 'notifications' && <View style={{ marginBottom: space.lg }}><PushCard /></View>}
         <Toggle label={t.pushPreview} note={t.pushPreviewNote} value={preview} onChange={v => { setPreview(v); void save({ push_preview: v }, () => setPreview(!v)); }} />
       </Sheet>
 
@@ -160,29 +210,41 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
 function PinSheet({ open, hasPin, onClose, onDone }: { open: boolean; hasPin: boolean; onClose: () => void; onDone: () => void }) {
   const [current, setCurrent] = useState('');
   const [pin, setPin] = useState('');
+  const [again, setAgain] = useState('');   // the new PIN a second time: a typo here would lock the next sign-in
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setCurrent(''); setPin(''); setError(''); } }, [open]);
+  useEffect(() => { if (open) { setCurrent(''); setPin(''); setAgain(''); setError(''); } }, [open]);
+  const differ = again.length === 6 && again !== pin;
   async function go(remove = false) {
     setBusy(true); setError('');
     try {
       if (remove) await api('/me/pin/remove', { body: { pin: current } });
       else await api('/me/pin', { body: { pin, ...(hasPin ? { current } : {}) } });
+      toast(remove ? t.pinRemoved : t.pinSaved);
       onDone();
     } catch { setError(t.pinWrong); } finally { setBusy(false); }
   }
   return (
     <Sheet open={open} onClose={onClose} title={hasPin ? t.pinChange : t.pinTurnOn}>
       <View style={{ gap: space.lg, paddingBottom: space.sm }}>
-        {hasPin && <View style={{ gap: space.sm }}><Muted>{t.pinCurrent}</Muted><CodeBoxes value={current} onChange={setCurrent} label={t.pinCurrent} invalid={!!error} /></View>}
-        <View style={{ gap: space.sm }}><Muted>{t.pinNew}</Muted><CodeBoxes value={pin} onChange={setPin} label={t.pinNew} autoFocus={!hasPin} /></View>
+        {hasPin && <View style={{ gap: space.sm }}><Muted>{t.pinCurrent}</Muted><CodeBoxes secure value={current} onChange={setCurrent} label={t.pinCurrent} invalid={!!error} /></View>}
+        <View style={{ gap: space.sm }}><Muted>{t.pinNew}</Muted><CodeBoxes secure value={pin} onChange={v => { setPin(v); if (v.length < 6) setAgain(''); }} label={t.pinNew} autoFocus={!hasPin} /></View>
+        {/* Shown once the new PIN is complete, and focused then: two rows wanting the keyboard at once gave it to the
+            second, so the first digits went into "again" (T39). */}
+        {pin.length === 6 && <View style={{ gap: space.sm }}><Muted>{t.pinAgain}</Muted><CodeBoxes secure value={again} onChange={setAgain} label={t.pinAgain} invalid={differ} /></View>}
+        {differ && <Txt size="small" color="danger">{t.pinDiffer}</Txt>}
         {!!error && <Txt size="small" color="danger">{error}</Txt>}
-        <Button label={t.save} onPress={() => go(false)} busy={busy} disabled={pin.length < 6 || (hasPin && current.length < 6)} />
+        <Button label={t.save} onPress={() => go(false)} busy={busy} disabled={pin.length < 6 || again !== pin || (hasPin && current.length < 6)} />
         {hasPin && <Button label={t.pinTurnOff} kind="ghost" onPress={() => go(true)} disabled={current.length < 6} />}
       </View>
     </Sheet>
   );
 }
+
+// The team's answer to a report is titled by the server in the language the person had then ("Your report" / "بلاغك");
+// shown in the language used now, as the rest of the screen is.
+const REPORT_TITLES = new Set(['Your report', 'بلاغك']);
+const caseTitle = (subject: string) => (REPORT_TITLES.has(subject) ? t.yourReport : subject);
 
 /** Write to the team and read their answers. Only what you write here is sent. */
 function Support() {
@@ -218,13 +280,13 @@ function Support() {
       {cases.map(k => (
         <View key={k.id} style={{ borderRadius: radius.md + 2, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, padding: space.md, gap: 6 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Txt weight="medium" style={{ flex: 1 }} numberOfLines={1}>{k.subject}</Txt>
+            <Txt weight="medium" style={{ flex: 1 }} numberOfLines={1}>{caseTitle(k.subject)}</Txt>
             <Badge tone={k.status === 'answered' ? 'good' : k.status === 'closed' ? 'neutral' : 'warn'}>{t.supportStatus[k.status]}</Badge>
           </View>
           {k.messages.map((m, i) => (
             <View key={i} style={{ padding: space.sm, borderRadius: radius.sm, backgroundColor: m.fromStaff ? p.greenSoft : p.paper, gap: 2 }}>
               <Muted style={{ fontSize: 11 }}>{m.fromStaff ? t.supportTeam : t.supportYou}</Muted>
-              <Txt size="small">{m.body}</Txt>
+              <Txt size="small" style={alignOwn(m.body)}>{m.body}</Txt>
             </View>
           ))}
           {/* Answer the team on the same case, as on the web. */}
@@ -254,12 +316,12 @@ function ChangeNumber({ onDone }: { onDone: () => void }) {
   const fail = (e: unknown) => setError(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
   async function request() {
     setError(''); setBusy(true);
-    try { const r = await api<{ devCode?: string }>('/me/phone/request', { body: { phone: phone.trim(), lang } }); setDev(r.devCode ?? ''); setStep('code'); }
+    try { const r = await api<{ devCode?: string }>('/me/phone/request', { body: { phone: withCountry(phone.trim()), lang } }); setDev(r.devCode ?? ''); setStep('code'); }
     catch (e) { fail(e); } finally { setBusy(false); }
   }
   async function confirm(value: string) {
     setError(''); setBusy(true);
-    try { await api('/me/phone/confirm', { body: { phone: phone.trim(), code: value } }); setDone(true); setStep('idle'); setPhone(''); setCode(''); onDone(); }
+    try { await api('/me/phone/confirm', { body: { phone: withCountry(phone.trim()), code: value } }); setDone(true); setStep('idle'); setPhone(''); setCode(''); onDone(); }
     catch (e) { fail(e); setCode(''); } finally { setBusy(false); }
   }
   const input = { height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper, writingDirection: 'ltr' as const, textAlign: 'left' as const };
@@ -269,17 +331,17 @@ function ChangeNumber({ onDone }: { onDone: () => void }) {
       {done && <Txt size="small" color="green">{t.numberChanged}</Txt>}
       {step === 'idle' ? (
         <>
-          <TextInput style={input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+971 50 000 0000" placeholderTextColor={p.muted}
+          <TextInput style={input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder={`${flagEmoji(deviceCountry())} +${callingCode(deviceCountry())} …`} placeholderTextColor={p.muted}
             accessibilityLabel={t.newNumber} autoComplete="off" textContentType="none" />
           <Button label={t.sendNewCode} icon="send" onPress={() => { void request(); }} busy={busy} disabled={phone.replace(/\D/g, '').length < 8} />
         </>
       ) : (
         <>
-          <Muted>{t.codeSentTo} <Txt size="small" weight="medium" style={{ writingDirection: 'ltr' }}>{phone}</Txt></Muted>
+          <Muted>{t.codeSentTo} <Txt size="small" weight="medium" style={{ writingDirection: 'ltr' }}>{ltr(phone)}</Txt></Muted>
           <CodeBoxes value={code} label={t.verificationCode} disabled={busy} onChange={v => { setCode(v); if (v.length === 6) void confirm(v); }} />
           {!!dev && (
             <Pressable onPress={() => { setCode(dev); void confirm(dev); }} style={{ alignSelf: 'flex-start' }}>
-              <Muted style={{ fontSize: 12 }}>{t.devCodeHint}: <Txt size="small" weight="heavy" style={{ writingDirection: 'ltr' }}>{dev}</Txt></Muted>
+              <Muted style={{ fontSize: 12 }}>{t.devCodeHint}: <Txt size="small" weight="heavy" style={{ writingDirection: 'ltr' }}>{ltr(dev)}</Txt></Muted>
             </Pressable>
           )}
           <Button label={t.back} kind="ghost" onPress={() => { setStep('idle'); setCode(''); setError(''); }} />
@@ -305,7 +367,7 @@ function DataRights() {
   async function exportNow() {
     setBusy(true); setMsg('');
     // The server sends a .zip (your messages, files and archive): the name must say so, or iOS offers to open it as text.
-    try { await openRemote('/api/me/export', `thekra-my-data-${new Date().toISOString().slice(0, 10)}.zip`, `export-${Date.now()}`); }
+    try { await openRemote('/api/me/export', `tamtim-my-data-${new Date().toISOString().slice(0, 10)}.zip`, `export-${Date.now()}`); }
     catch (e) { console.warn('[export]', (e as Error)?.message); setMsg(t.failed); } finally { setBusy(false); }
   }
   async function request(kind: 'export' | 'delete') {
@@ -319,13 +381,13 @@ function DataRights() {
       <Button label={t.exportData} icon="down" kind="ghost" onPress={() => { void exportNow(); }} busy={busy} />
       <Muted style={{ fontSize: 12, lineHeight: 18 }}>{t.rightsNote}</Muted>
       <Button label={t.rightsExport} kind="ghost" onPress={() => { void request('export'); }} />
-      <Button label={t.rightsDelete} kind="ghost" onPress={() => ask(t.rightsDelete, t.rightsNote, t.rightsDelete, t.cancel, () => { void request('delete'); })} />
+      <Button label={t.rightsDelete} kind="ghost" onPress={() => { void askConfirm({ title: t.rightsDelete, body: t.rightsNote, ok: t.rightsDelete, danger: true }).then(yes => { if (yes) void request('delete'); }); }} />
       {!!msg && <Txt size="small" color="green">{msg}</Txt>}
       {list.map(r => (
         <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <Txt size="small" weight="medium" style={{ flex: 1 }}>{t.rightsKind[r.kind] ?? r.kind}</Txt>
           <Badge tone={r.status === 'done' ? 'good' : r.status === 'rejected' ? 'neutral' : 'warn'}>{t.rightsStatus[r.status] ?? r.status}</Badge>
-          {r.status === 'open' && <Muted style={{ fontSize: 11, writingDirection: 'ltr' }}>{t.rightsDue} {r.dueAt.slice(0, 10)}</Muted>}
+          {r.status === 'open' && <Muted style={{ fontSize: 11 }}>{t.rightsDue} {ltr(r.dueAt.slice(0, 10))}</Muted>}
         </View>
       ))}
     </Card>
@@ -333,8 +395,14 @@ function DataRights() {
 }
 
 /** A menu row as its own card: a tinted icon tile, the label with a line under it saying what is inside, a chevron. */
-function MenuRow({ icon, tint, label, sub, onPress }: { icon: IconName; tint: string; label: string; sub?: string; onPress: () => void }) {
+// In dark mode the deep tints (green, teal, navy, slate) all but vanished on the dark card: the icon gets a lighter mix.
+function lighten(hex: string, by: number) {
+  const n = parseInt(hex.slice(1), 16), mix = (c: number) => Math.round(c + (255 - c) * by);
+  return `#${[n >> 16, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('')}`;
+}
+function MenuRow({ icon, tint: base, label, sub, onPress }: { icon: IconName; tint: string; label: string; sub?: string; onPress: () => void }) {
   const p = usePalette();
+  const tint = useIsDark() ? lighten(base, 0.45) : base;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
       style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: 14, borderRadius: 16, backgroundColor: p.card,
@@ -344,9 +412,9 @@ function MenuRow({ icon, tint, label, sub, onPress }: { icon: IconName; tint: st
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt weight="medium">{label}</Txt>
-        {!!sub && <Muted numberOfLines={1} style={{ fontSize: 13, marginTop: 1 }}>{sub}</Muted>}
+        {!!sub && <Muted numberOfLines={2} style={{ fontSize: 13, marginTop: 1 }}>{sub}</Muted>}
       </View>
-      <Icon name="chevron" size={16} color={p.muted} rotate={-90} />
+      <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
     </Pressable>
   );
 }
@@ -431,7 +499,7 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
         <Txt size="title" weight="heavy" numberOfLines={1} style={{ fontSize: 24 }}>{me.name}</Txt>
         <Icon name="pen" size={15} color={p.muted} />
       </Pressable>
-      <Txt style={{ marginTop: 6, fontSize: 16, color: p.muted, writingDirection: 'ltr', letterSpacing: 0.3 }}>{prettyPhone(me.phone)}</Txt>
+      <Txt style={{ marginTop: 6, fontSize: 16, color: p.muted, writingDirection: 'ltr', letterSpacing: 0.3 }}>{ltr(prettyPhone(me.phone))}</Txt>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: space.md }}>
         {!!since && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: p.greenSoft }}>

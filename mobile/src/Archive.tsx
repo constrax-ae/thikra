@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { alignOwn } from './textDir';
 import { Alert, FlatList, Image, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { api, mediaSource, openBook, type Chat, type CircleDetail } from './api';
 import { API_URL } from './config';
@@ -46,6 +47,14 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
     try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}`)); } catch { setList(l => l ?? []); }
   }, [chat.id, q]);
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
+  // The story opens on the newest year that has events (#28: it showed this year, empty, while every event was last year).
+  // Only once, and only until the person picks a year themselves.
+  const yearPicked = useRef(false);
+  useEffect(() => {
+    if (yearPicked.current || q || !list?.length) return;
+    const newest = Math.max(...list.map(e => Number(e.eventDate?.slice(0, 4)) || 0));
+    if (newest > 1900) { setYear(newest); yearPicked.current = true; }
+  }, [list, q]);
 
   const remove = (e: Entry) => Alert.alert(t.removeFromArchive, e.summary.slice(0, 120), [
     { text: t.cancel, style: 'cancel' },
@@ -147,7 +156,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                       </Pressable>
                     )}
                   </View>
-                  <Txt weight="medium" style={{ lineHeight: 23, writingDirection: 'auto' }}>{text}</Txt>
+                  <Txt weight="medium" style={{ lineHeight: 23, ...alignOwn(text) }}>{text}</Txt>
                   {!!e.media?.length && (
                     <View style={{ flexDirection: 'row', gap: space.xs }}>
                       {e.media.slice(0, 4).map(md => (
@@ -169,7 +178,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       />
       {!!detail && <ImportScreen circle={detail} open={importing} onClose={() => setImporting(false)} onDone={() => { setAlbumsKey(k => k + 1); void load(); }} />}
       <Picker open={yearOpen} onClose={() => setYearOpen(false)} title={t.bookYear} value={year} columns={3}
-        options={years.map(y => ({ value: y, label: String(y) }))} onPick={setYear} />
+        options={years.map(y => ({ value: y, label: String(y) }))} onPick={y => { yearPicked.current = true; setYear(y); }} />
     </View>
   );
 }

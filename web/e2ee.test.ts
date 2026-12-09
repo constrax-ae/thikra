@@ -555,6 +555,21 @@ test('a deleted account: one "gone" notice, history stays readable, nothing more
   assert.equal(all('SELECT 1 FROM e2ee_devices WHERE user_id = ?', b.id).length, 0);
 });
 
+test('a person whose only device was removed, then comes back with a new one: the "gone" notice is taken back and sending works again', async () => {
+  const a = await person('ناصر'), b = await person('سارة');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await da.sendText(id, 'قبل'); await db.history(id);
+  const old = (all('SELECT id FROM e2ee_devices WHERE user_id = ?', b.id)[0] as { id: number }).id;
+  assert.equal((await call(b.cookie, `/api/keys/devices/${old}`, 'DELETE')).status, 200);
+  await da.sync(id);
+  assert.deepEqual((await da.notices(id)).filter(n => n.kind === 'gone').map(n => n.userId), [b.id], 'with no device left she is gone for now');
+  await device(b, 'new phone');
+  await da.sync(id);
+  assert.equal((await da.notices(id)).filter(n => n.kind === 'gone').length, 0, 'back: the note no longer says she cannot be reached');
+  await da.sendText(id, 'أهلاً بعودتك');   // no longer refused as peer_gone (her new phone joins once approved: the default asks first)
+});
+
 test('a phone number registered again is a NEW identity: never put into the old chat, a different safety number, the old chat does not continue', async () => {
   const a = await person('ناصر'), b = await person('سارة');
   const [da, db] = [await device(a), await device(b)];
@@ -1257,4 +1272,23 @@ test('review 7: the size of a chat for "add automatically" counts the people in 
   const b2 = await device(b, 'new');
   await da.sendText(g, 'x');
   assert.equal(countWelcomes(b2.deviceId), 0, 'still a group: "automatic" does not apply');
+});
+
+test('media upload: progress climbs to 1, and a stop before the end posts nothing', async () => {
+  const a = await person('ناصر'), b = await person('سارة');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id);
+  const seen: number[] = [];
+  const big = new Uint8Array(3 * 1024 * 1024).fill(7);
+  await da.sendMedia(id, [{ bytes: big, name: 'big.jpg', mime: 'image/jpeg', w: 1, h: 1 }, { bytes: enc.encode('small'), name: 's.jpg', mime: 'image/jpeg', w: 1, h: 1 }], 'two', { progress: f => seen.push(f) });
+  assert.ok(seen.length >= 2, 'reported more than once');
+  assert.ok(seen.every((f, i) => f >= 0 && f <= 1 && (i === 0 || f >= seen[i - 1])), 'between 0 and 1, never going back');
+  assert.equal(seen.at(-1), 1);
+  const stop = new AbortController(); stop.abort();
+  await assert.rejects(() => da.sendMedia(id, [{ bytes: enc.encode('x'), name: 'x.jpg', mime: 'image/jpeg', w: 1, h: 1 }], 'stopped', { signal: stop.signal }), (e: any) => e.code === 'cancelled');
+  const half = new AbortController();
+  await assert.rejects(() => da.sendMedia(id, [{ bytes: big, name: 'big.jpg', mime: 'image/jpeg', w: 1, h: 1 }], 'half', { signal: half.signal, progress: f => { if (f > 0) half.abort(); } }), (e: any) => e.code === 'cancelled');
+  const got = (await db.history(id)).filter(m => m.kind !== 'system').map(m => m.body);
+  assert.deepEqual(got, ['two'], 'only the finished send arrived');
 });

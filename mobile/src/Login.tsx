@@ -1,24 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
-import { callingCode, flagEmoji, formatTyped, guessCountry, listCountries, type CountryCode } from '../../core/phone.ts';
+import { callingCode, flagEmoji, formatTyped, listCountries, type CountryCode } from '../../core/phone.ts';
+import { deviceCountry } from './country';
 import { api, ApiError } from './api';
-import { isArabic, lang, locale, t } from './i18n';
+import { isArabic, lang, locale, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { CodeBoxes } from './CodeBoxes';
 import { LangButton, MachineNote } from './Language';
 import { Button, Card, FadeIn, Field, Muted, Sheet, Txt } from './ui';
-import { elevation, font, radius, space, usePalette } from './theme';
+import { elevation, font, radius, space, useIsDark, usePalette } from './theme';
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
 type Step = 'phone' | 'code' | 'name' | 'pin';
-
-function firstCountry(): CountryCode {
-  const o = Intl.DateTimeFormat().resolvedOptions();
-  return guessCountry({ languages: [o.locale], timeZone: o.timeZone, fallback: isArabic ? 'SA' : 'AE' });
-}
 
 /**
  * Sign-in, step for step the web's (web/src/Login.tsx): the phone number with a country
@@ -27,11 +24,16 @@ function firstCountry(): CountryCode {
  */
 export function Login({ onDone }: { onDone: () => void }) {
   const p = usePalette();
+  const dark = useIsDark();
   const inset = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('phone');
-  const [country, setCountry] = useState<CountryCode>(firstCountry);
+  const [country, setCountry] = useState<CountryCode>(deviceCountry);
   const [text, setText] = useState('');
   const [picker, setPicker] = useState(false);
+  // The country list is built the first time it is opened, not with the screen: naming every country (twice, in this
+  // language and in English) through Android's Intl took long enough to keep the sign-in screen blank for seconds (T34).
+  const [pickerUsed, setPickerUsed] = useState(false);
+  useEffect(() => { if (picker) setPickerUsed(true); }, [picker]);
   const [confirming, setConfirming] = useState(false);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -97,14 +99,16 @@ export function Login({ onDone }: { onDone: () => void }) {
   const pretty = parsed?.formatInternational() ?? text;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: p.paper }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: p.paper }} behavior="padding">
       <ScrollView keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: space.lg, paddingTop: inset.top + space.lg, paddingBottom: inset.bottom + space.lg, gap: space.xl }}>
 
         <FadeIn style={{ alignItems: 'center', gap: space.sm }}>
-          <Image source={require('../assets/splash-icon.png')} style={[{ width: 88, height: 88, borderRadius: 24 }, elevation(p, 2)]} accessibilityIgnoresInvertColors />
-          <Txt size="display" weight="medium" color="green" style={{ marginTop: space.sm, fontSize: 34, letterSpacing: -0.5 }}>{t.appName}</Txt>
-          <Muted style={{ fontSize: 16, textAlign: 'center' }}>{t.tagline}</Muted>
+          {/* The owner's logo, large and on no panel of its own (as on the web's sign-in): it already says Tamtim, so no
+              heading repeats it. Green strokes on paper, cream strokes at night; the amber stays. */}
+          <Image source={dark ? require('../assets/lockup-dark.png') : require('../assets/lockup-light.png')}
+            style={{ width: 248, height: 248 * 655 / 900 }} resizeMode="contain" accessibilityRole="image" accessibilityLabel={t.appName} />
+          <Muted style={{ fontSize: 16, textAlign: 'center', marginTop: space.sm }}>{t.tagline}</Muted>
         </FadeIn>
 
         <FadeIn delay={90}>
@@ -147,7 +151,7 @@ export function Login({ onDone }: { onDone: () => void }) {
                   <View style={{ gap: 6 }}>
                     <Txt size="title" weight="medium">{t.codeTitle}</Txt>
                     <Muted style={{ fontSize: 15, lineHeight: 22 }}>
-                      {t.codeBody} <Text style={{ fontFamily: font.heavy, color: p.ink, writingDirection: 'ltr' }}>{pretty}</Text>
+                      {t.codeBody} <Text style={{ fontFamily: font.heavy, color: p.ink, writingDirection: 'ltr' }}>{ltr(pretty)}</Text>
                     </Muted>
                     <Pressable onPress={() => { setStep('phone'); setError(''); }} accessibilityRole="button" hitSlop={8}>
                       <Txt size="small" weight="medium" color="green">{t.wrongNumber}</Txt>
@@ -213,7 +217,7 @@ export function Login({ onDone }: { onDone: () => void }) {
       <Sheet open={confirming} onClose={() => setConfirming(false)} title={t.confirmTitle}>
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           <Muted style={{ fontSize: 15 }}>{t.confirmBody}</Muted>
-          <Txt size="title" weight="heavy" style={{ textAlign: 'center', fontSize: 24, paddingVertical: space.sm, writingDirection: 'ltr' }}>{pretty}</Txt>
+          <Txt size="title" weight="heavy" style={{ textAlign: 'center', fontSize: 24, paddingVertical: space.sm, writingDirection: 'ltr' }}>{ltr(pretty)}</Txt>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button label={t.edit} kind="ghost" onPress={() => setConfirming(false)} style={{ flex: 1 }} />
             <Button label={t.ok} onPress={requestCode} busy={busy} style={{ flex: 1 }} />
@@ -221,8 +225,8 @@ export function Login({ onDone }: { onDone: () => void }) {
         </View>
       </Sheet>
 
-      <CountrySheet open={picker} current={country} onClose={() => setPicker(false)}
-        onPick={c => { setCountry(c); setPicker(false); setError(''); if (!international) setText(formatTyped(text, c)); }} />
+      {pickerUsed && <CountrySheet open={picker} current={country} onClose={() => setPicker(false)}
+        onPick={c => { setCountry(c); setPicker(false); setError(''); if (!international) setText(formatTyped(text, c)); }} />}
     </KeyboardAvoidingView>
   );
 }
@@ -251,7 +255,7 @@ function CountrySheet({ open, current, onClose, onPick }: { open: boolean; curre
             (pressed || c.code === current) && { backgroundColor: p.greenSoft }]}>
           <Text style={{ fontSize: 22 }}>{c.flag}</Text>
           <Txt numberOfLines={1} style={{ flex: 1 }}>{c.name}</Txt>
-          <Muted style={{ writingDirection: 'ltr' }}>+{c.dial}</Muted>
+          <Muted style={{ writingDirection: 'ltr' }}>{ltr(`+${c.dial}`)}</Muted>
           {c.code === current && <Icon name="check" size={18} color={p.green} />}
         </Pressable>
       ))}

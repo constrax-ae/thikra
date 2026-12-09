@@ -78,3 +78,14 @@ test('an invalid date does not break the message before it', () => {
   assert.equal(chat.messages.length, 1);
   assert.match(chat.messages[0].text, /still the same message/);
 });
+
+test('an Arabic phone\'s date is read, and what people wrote keeps its Arabic comma and digits', () => {
+  const chat = parseWhatsApp([
+    '١٢/٠٥/٢٠٢٤، ٢:٣٢ م - ماما: مبروك يا يوسف، رزقنا الله بـ ٣ أحفاد',
+    '١٣/٠٥/٢٠٢٤، ٩:١٠ ص - Khaled: Fine, see you at 8',
+  ].join('\n'));
+  assert.equal(chat.messages.length, 2);
+  assert.equal(chat.messages[0].date, '2024-05-12');
+  assert.equal(chat.messages[0].text, 'مبروك يا يوسف، رزقنا الله بـ ٣ أحفاد');
+  assert.equal(chat.messages[1].text, 'Fine, see you at 8');
+});

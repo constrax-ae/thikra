@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Storage } from 'expo-sqlite/kv-store';
+
+const MEM_KEY = 'thekra.memory';
+import { alignOwn } from './textDir';
 import { Animated, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,6 +10,7 @@ import { api, type Chat } from './api';
 import { locale, t } from './i18n';
 import { AppHeader, Avatar, Card, Eyebrow, FadeIn, HeroArt, IconTile, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
+import { useMotion } from './prefs';
 import { elevation, radius, space, usePalette, NATIVE_DRIVER } from './theme';
 
 export interface Entry {
@@ -30,8 +35,19 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
   const [circles, setCircles] = useState<Chat[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [offline, setOffline] = useState(false);
+  // The last list is kept on the phone, as the chat list is: with no connection the tab shows it (and says so) instead of
+  // the "your family's memory starts here" welcome, which read as if everything were gone (T30).
   const load = useCallback(async () => {
-    try { setList(await api<Entry[]>('/me/memory')); } catch { setList(l => l ?? []); }
+    try {
+      const l = await api<Entry[]>('/me/memory');
+      setList(l); setOffline(false);
+      Storage.setItem(MEM_KEY, JSON.stringify(l)).catch(() => {});
+    } catch {
+      setOffline(true);
+      const saved = await Storage.getItem(MEM_KEY).then(x => (x ? JSON.parse(x) as Entry[] : null)).catch(() => null);
+      setList(l => l ?? saved);
+    }
     api<Chat[]>('/circles').then(l => setCircles(l.filter(c => c.kind === 'circle'))).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -45,8 +61,8 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
   const open = (id: number) => { const c = circles.find(x => x.id === id); if (c) onOpenCircle?.({ ...c, openArchive: true }); };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: p.paper }}
-      contentContainerStyle={{ paddingTop: inset.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ flex: 1, backgroundColor: p.paper, marginTop: inset.top }}
+      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
 
       <AppHeader eyebrow={t.memEyebrow} title={t.memoryTitle} sub={t.memoryIntro} />
@@ -59,9 +75,16 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
         </View>
       )}
 
-      {list === null ? <TimelineSkeleton rows={3} /> : groups.length === 0 ? (
+      {offline && (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <Icon name="alert" size={20} color={p.danger} />
+          <Txt style={{ flex: 1 }}>{t.offline}</Txt>
+          <Press onPress={() => { void load(); }} label={t.upl.retry}><Txt weight="heavy" color="green">{t.upl.retry}</Txt></Press>
+        </Card>
+      )}
+      {list === null ? (offline ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
         <MemoryEmpty noCircles={circles.length === 0} />
-      ) : groups.map(([month, entries], gi) => (
+      )) : groups.map(([month, entries], gi) => (
         <View key={month}>
           <Eyebrow color="goldDark" style={{ marginBottom: space.sm }}>{month}</Eyebrow>
           {entries.map((e, i) => (
@@ -143,8 +166,8 @@ function Moment({ e, first, last, onPress }: { e: Entry; first: boolean; last: b
           <View style={{ flex: 1 }} />
           <Muted style={{ fontSize: 12 }}>{when}</Muted>
         </View>
-        <Txt weight="medium" numberOfLines={4} style={{ lineHeight: 23, writingDirection: 'auto' }}>{main}</Txt>
-        {extra && <Muted numberOfLines={2} style={{ writingDirection: 'auto' }}>{e.summary}</Muted>}
+        <Txt weight="medium" numberOfLines={4} style={{ lineHeight: 23, ...alignOwn(main) }}>{main}</Txt>
+        {extra && <Muted numberOfLines={2} style={alignOwn(e.summary)}>{e.summary}</Muted>}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Avatar name={e.circleName} kind="direct" size={18} />
           <Muted numberOfLines={1} style={{ fontSize: 12, flex: 1 }}>{e.circleName}</Muted>
@@ -196,15 +219,16 @@ export function Summary({ entries }: { entries: Array<{ category: string | null;
 function AgentDot({ on }: { on: boolean }) {
   const p = usePalette();
   const [v] = useState(() => new Animated.Value(1));
+  const moving = useMotion();
   useEffect(() => {
-    if (!on) return;
+    if (!on || !moving) { v.setValue(1); return; }   // off, or animations off: a steady dot
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(v, { toValue: 0.35, duration: 900, useNativeDriver: NATIVE_DRIVER }),
       Animated.timing(v, { toValue: 1, duration: 900, useNativeDriver: NATIVE_DRIVER }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [on, v]);
+  }, [on, v, moving]);
   return <Animated.View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: on ? p.brand : p.line, opacity: on ? v : 1 }} />;
 }
 

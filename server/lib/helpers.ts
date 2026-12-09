@@ -198,7 +198,7 @@ export const circleChanged = (circleId: number) => publish(circleId, { t: 'circl
 /** Something about existing messages changed (deleted, archived…): clients re-sync. */
 export const poke = (circleId: number) => publish(circleId, { t: 'changed', circle: circleId });
 /** A notice in the chat ("Sara joined"). It is stored as a code and its values, never as words, and every member's app writes it in their own language (older notices stored as Arabic words still show as they were). */
-export type SystemNote = 'photoChanged' | 'photoRemoved' | 'descChanged' | 'nameChanged' | 'sendAdmins' | 'sendAll' | 'groupToCircle' | 'joined' | 'agentOn' | 'agentOff' | 'deathOpened' | 'deathAgent' | 'eventAgent' | 'imported' | 'eventStopped' | 'imFine' | 'deathStopped' | 'disappearOn' | 'disappearOff' | 'callMissed' | 'callDeclined' | 'callEnded';
+export type SystemNote = 'photoChanged' | 'photoRemoved' | 'descChanged' | 'nameChanged' | 'sendAdmins' | 'sendAll' | 'groupToCircle' | 'joined' | 'added' | 'agentOn' | 'agentOff' | 'deathOpened' | 'deathAgent' | 'eventAgent' | 'imported' | 'eventStopped' | 'imFine' | 'deathStopped' | 'disappearOn' | 'disappearOff' | 'callMissed' | 'callDeclined' | 'callEnded';
 export function systemMessage(circleId: number, key: SystemNote, args: Record<string, string | number> = {}): number {
   const { id } = insertMessage({ circleId, userId: null, kind: 'system', body: `sys:${JSON.stringify({ k: key, a: args })}` });
   announce(circleId, id);

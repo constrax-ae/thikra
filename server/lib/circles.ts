@@ -9,10 +9,16 @@ import { memberJoined } from '../live.ts';
 
 export const MAX_PINNED = 3;
 /** The one-to-one chat of two people (one per pair AND per kind: a readable one and an encrypted one are different chats, never converted into each other), created if it does not exist yet. */
-/** Whether `userId` already knows `otherId` here: they share a circle or a group, or `userId` started or accepted a one-to-one chat with them. */
+/**
+ * Whether `userId` already knows `otherId` here: they are both really in a circle or a group, or `userId` started or
+ * accepted a one-to-one chat with them. A row that is still an unanswered invitation (request = 1) or a refusal
+ * (request = 2) does not count — otherwise inviting someone into one group would be enough to make them "known"
+ * and so let the inviter put them straight into the next one.
+ */
 export function knownTo(userId: number, otherId: number): boolean {
   return !!one(`SELECT 1 FROM circle_members a JOIN circle_members o ON o.circle_id = a.circle_id JOIN circles ci ON ci.id = a.circle_id
-                 WHERE a.user_id = ? AND o.user_id = ? AND ci.deleted_at IS NULL AND (ci.kind != 'direct' OR a.request = 0) LIMIT 1`, userId, otherId);
+                 WHERE a.user_id = ? AND o.user_id = ? AND ci.deleted_at IS NULL AND a.request = 0
+                   AND (ci.kind = 'direct' OR o.request = 0) LIMIT 1`, userId, otherId);
 }
 /**
  * The one-to-one chat of two people, created if there is none. When the one being written to does not know the

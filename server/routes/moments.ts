@@ -1,3 +1,4 @@
+import { isAdts } from '../../core/aac-join.ts';
 import { AUDIO_ALIAS, AUDIO_MIME, MAX_AUDIO, afterMessage, blockedInDirect, cleanWaveform, isFile, clampPage, messagesAfter, messagesBefore, messagesChanged, messagesSince, sendText } from '../lib/moments.ts';
 import { analyze } from '../lib/messages.ts';
 import { announce, circleAccess, insertMessage, isFrozen, mayPost } from '../lib/helpers.ts';
@@ -53,7 +54,10 @@ app.post('/api/circles/:id/voice', async c => {
     return c.json({ error: 'invalid_audio' }, 400);
   }
   const raw = file.type.split(';')[0].trim().toLowerCase();
-  const mime = AUDIO_ALIAS[raw] ?? raw;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  // A note recorded in pieces (paused, listened to, carried on) is joined on the phone as plain AAC (ADTS, core/aac-join.ts).
+  // Told by its bytes: some Android builds also call an ordinary .m4a "audio/aac", and that one is MP4.
+  const mime = isAdts(bytes) ? 'audio/aac' : AUDIO_ALIAS[raw] ?? raw;
   if (!AUDIO_MIME.has(mime)) { console.warn(`[voice] rejected in circle ${a.circleId}: type "${file.type}" is not accepted`); return c.json({ error: 'invalid_audio' }, 400); }
 
   // The device keeps a recording until the server confirms it and retries with the same id: a retry returns the first one, nothing is stored twice.
@@ -66,7 +70,7 @@ app.post('/api/circles/:id/voice', async c => {
   if (blockedInDirect(a.circleId, a.user.id)) return c.json({ error: 'blocked' }, 403);
   const replyRaw = Number(form?.reply_to);
   const replyTo = Number.isInteger(replyRaw) && one('SELECT 1 FROM messages WHERE id = ? AND circle_id = ?', replyRaw, a.circleId) ? replyRaw : null;
-  const { hash, size } = await blobs.put(Buffer.from(await file.arrayBuffer()));
+  const { hash, size } = await blobs.put(bytes);
   run('INSERT OR IGNORE INTO blobs (hash, size) VALUES (?, ?)', hash, size);
   // Speech-to-text is not wired up yet: a client may supply a transcript, otherwise the clip waits for one.
   const transcript = !once && typeof form?.transcript === 'string' ? form.transcript.trim().slice(0, 4000) : '';

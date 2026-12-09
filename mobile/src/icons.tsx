@@ -13,11 +13,11 @@ export const FORWARD = I18nManager.isRTL ? 90 : -90;
 export type IconName =
   | 'chats' | 'memory' | 'you' | 'star' | 'key' | 'lock' | 'palette' | 'bell'
   | 'storage' | 'phone' | 'help' | 'heart' | 'tools' | 'search' | 'image' | 'pin' | 'archive'
-  | 'alert' | 'refresh' | 'globe' | 'check'
+  | 'alert' | 'refresh' | 'globe' | 'check' | 'sun' | 'moon'
   | 'video' | 'mic' | 'file' | 'group' | 'mute' | 'ban' | 'forward' | 'down' | 'attach' | 'stop' | 'send' | 'chevron' | 'check-double' | 'clock' | 'play' | 'pause' | 'smile'
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link' | 'camera' | 'reply' | 'hide'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
-  | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow';
+  | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone';
 
 const paths = (c: string): Record<IconName, ReactElement> => ({
   chats: <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" />,
@@ -42,7 +42,17 @@ const paths = (c: string): Record<IconName, ReactElement> => ({
   globe: <><Circle cx="12" cy="12" r="9" /><Path d="M3.5 9.5h17M3.5 14.5h17" /><Path d="M12 3c2.2 2.4 3.3 5.4 3.3 9s-1.1 6.6-3.3 9c-2.2-2.4-3.3-5.4-3.3-9S9.8 5.4 12 3z" /></>,
   check: <Path d="m5 12.5 4.5 4.5L19 7.5" />,
   'check-double': <><Path d="m2 12.5 4.5 4.5L13 8.5" /><Path d="m11 16 1 1 9.5-9.5" /></>,
+  sun: <><Circle cx="12" cy="12" r="4" /><Path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" /></>,
+  moon: <><Path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></>,
   clock: <><Circle cx="12" cy="12" r="8.5" /><Path d="M12 7.5V12l3 2" /></>,
+  sticker: <><Path d="M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5" /><Path d="M20.5 12.5h-5a4 4 0 0 1-4-4v-5z" /><Path d="M8.5 14.5a4.5 4.5 0 0 0 5.5 1.3" /></>,
+  megaphone: <><Path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1z" /><Path d="M16.5 9a4 4 0 0 1 0 6" /><Path d="M7.5 15.5 9 20" /></>,
+  location: <><Path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><Circle cx="12" cy="10" r="2.4" /></>,
+  chart: <><Path d="M5 20V10" /><Path d="M12 20V4" /><Path d="M19 20v-7" /></>,
+  mosaic: <><Rect x="3.5" y="3.5" width="7" height="7" rx="1" /><Rect x="13.5" y="3.5" width="7" height="7" rx="1" /><Rect x="3.5" y="13.5" width="7" height="7" rx="1" /><Rect x="13.5" y="13.5" width="7" height="7" rx="1" /></>,
+  undo: <><Path d="M4 9h11a5 5 0 0 1 0 10h-6" /><Path d="M8 5 4 9l4 4" /></>,
+  crop: <><Path d="M7 3v14h14" /><Path d="M3 7h14v14" /></>,
+  once: <><Circle cx="12" cy="12" r="9" strokeDasharray="3 2.4" /><Path d="M10.5 9.5 12.5 8v8" /></>,
   play: <Path d="M8 5.5v13l11-6.5z" fill={c} stroke="none" />,
   smile: <><Circle cx="12" cy="12" r="9" /><Path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><Path d="M9 9.5h.01M15 9.5h.01" /></>,
   pause: <><Rect x="7" y="5.5" width="3.5" height="13" rx="1" fill={c} stroke="none" /><Rect x="13.5" y="5.5" width="3.5" height="13" rx="1" fill={c} stroke="none" /></>,
@@ -83,14 +93,19 @@ const paths = (c: string): Record<IconName, ReactElement> => ({
   send: <><Path d="M4.5 12 20 4.5l-4 15.5-4.2-5.8z" /><Path d="m11.8 14.2 8.2-9.7" /></>,
 });
 
+// Icons that point along the reading direction, mirrored in Arabic as the web does (rtl:-scale-x-100).
+const MIRRORED = new Set<IconName>(['arrow-back', 'arrow-out', 'send']);
+
 /** One icon. Decorative by default (hidden from the screen reader): the control around it
  *  carries the label. Pass `label` only when the icon stands alone and means something. */
 export function Icon({ name, size = 22, color, strokeWidth = 1.75, label, rotate }: { name: IconName; size?: number; color?: string; strokeWidth?: number; label?: string; rotate?: number }) {
   const p = usePalette();
   const c = color ?? p.ink;
+  const flip = I18nManager.isRTL && MIRRORED.has(name);
+  const transform = [...(flip ? [{ scaleX: -1 }] : []), ...(rotate ? [{ rotate: `${rotate}deg` }] : [])];
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={strokeWidth}
-      strokeLinecap="round" strokeLinejoin="round" style={rotate ? { transform: [{ rotate: `${rotate}deg` }] } : undefined}
+      strokeLinecap="round" strokeLinejoin="round" style={transform.length ? { transform } : undefined}
       accessible={!!label} accessibilityLabel={label} importantForAccessibility={label ? 'yes' : 'no-hide-descendants'}>
       {paths(c)[name]}
     </Svg>

@@ -33,7 +33,6 @@ let AMBER = (r: 232.0, g: 163.0, b: 61.0)    // #E8A33D - the eyes, the smile, t
 // Backgrounds the app already uses, so an icon sits in the same world as the screen behind it.
 let PAPER = rgb(0xF5, 0xF1, 0xE8)            // the app's own paper, a hair warmer than the file's cream
 let NIGHT = rgb(0x0D, 0x14, 0x11)            // the dark theme's page colour
-let SPLASH_LIGHT = PAPER                     // the splash and the app behind it are the same paper
 
 func rgb(_ r: Int, _ g: Int, _ b: Int) -> CGColor {
     CGColor(red: CGFloat(r)/255, green: CGFloat(g)/255, blue: CGFloat(b)/255, alpha: 1)
@@ -168,21 +167,24 @@ write(square(1024, MARK, fraction: 0.52, background: nil, tint: (255, 255, 255))
 /// The splash is the whole lockup - bubble, تمتم and Tamtim - over the tagline. Light and dark are
 /// the same artwork: in the dark one every green stroke becomes the cream, and the amber stays amber
 /// (it reads well on both), which is how the owner's own file would be inverted by hand.
-func splash(_ path: String, background: CGColor, dark: Bool, tagline: String) {
-    let W = 1080, H = 900
-    let ctx = bitmap(W, H)
-    ctx.setFillColor(background); ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+///
+/// TRANSPARENT, with almost no margin: iOS paints the splash's background colour and the image in
+/// different colour spaces, so an image with its own paper showed as a faint box on the paper.
+/// Transparent, only the background colour (app.json) shows, and the logo fills the image.
+func splash(_ path: String, dark: Bool, tagline: String) {
+    let W = 1000, H = 860
+    let ctx = bitmap(W, H)   // starts fully transparent
 
-    let lockupW: CGFloat = 640
-    let img = dark ? inkImageDark(LOCKUP, pxW: Int(lockupW * 3)) : inkImage(LOCKUP, pxW: Int(lockupW * 3))
+    let lockupW: CGFloat = 940
+    let img = dark ? inkImageDark(LOCKUP, pxW: Int(lockupW * 2)) : inkImage(LOCKUP, pxW: Int(lockupW * 2))
     let lockupH = lockupW * LOCKUP.height / LOCKUP.width
-    ctx.draw(img, in: CGRect(x: (CGFloat(W) - lockupW)/2, y: CGFloat(H) - 170 - lockupH, width: lockupW, height: lockupH))
+    ctx.draw(img, in: CGRect(x: (CGFloat(W) - lockupW)/2, y: CGFloat(H) - 20 - lockupH, width: lockupW, height: lockupH))
 
     // The tagline in the app's own face, Tajawal, at the same weight the app uses for body text.
     let fontPath = "mobile/assets/fonts/Tajawal_400Regular.ttf"
     if let data = NSData(contentsOfFile: fontPath), let provider = CGDataProvider(data: data),
        let cg = CGFont(provider) {
-        let font = CTFontCreateWithGraphicsFont(cg, 34, nil, nil)
+        let font = CTFontCreateWithGraphicsFont(cg, 50, nil, nil)
         let colour = dark ? rgb(0x9A, 0xA8, 0xA1) : rgb(0x55, 0x61, 0x5B)
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
@@ -190,7 +192,7 @@ func splash(_ path: String, background: CGColor, dark: Bool, tagline: String) {
         ]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: tagline, attributes: attrs))
         let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        ctx.textPosition = CGPoint(x: (CGFloat(W) - bounds.width)/2, y: 215)
+        ctx.textPosition = CGPoint(x: (CGFloat(W) - bounds.width)/2, y: 40)
         CTLineDraw(line, ctx)
     } else {
         print("  (no Tajawal at \(fontPath): splash drawn without the tagline)")
@@ -225,9 +227,9 @@ func inkImageDark(_ r: CGRect, pxW: Int) -> CGImage {
 }
 
 print("splash:")
-splash("\(APP)/splash-light.png", background: SPLASH_LIGHT, dark: false,
+splash("\(APP)/splash-light.png", dark: false,
        tagline: "مراسلة عائلية بذاكرة لا تنسى")
-splash("\(APP)/splash-dark.png", background: NIGHT, dark: true,
+splash("\(APP)/splash-dark.png", dark: true,
        tagline: "مراسلة عائلية بذاكرة لا تنسى")
 
 // ---- things to look at, and the store's 1024 ----------------------------------------------------

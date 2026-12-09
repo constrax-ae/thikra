@@ -7,6 +7,8 @@ import { mapLinks, vcard } from './links';
 import { isSharing, onShareChange, stopSharing } from './livelocation';
 import { Icon } from './icons';
 import { Spinner } from './States';
+import { StickerArt, hasArt } from './StickerArt';
+import { EmojiTab } from './EmojiTab';
 
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
 const OUT = { target: '_blank', rel: 'noopener noreferrer nofollow' } as const;
@@ -58,6 +60,7 @@ export function useLinkPreview(link: string | null, on: boolean, circleId: numbe
 export function StickerView({ pack, id, small }: { pack: string; id: string; small?: boolean }) {
   const s = findSticker(pack, id);
   if (!s) return <span aria-hidden className="inline-flex text-muted"><Icon name="sticker" className="w-6 h-6" /></span>;
+  if (pack === 'tamtim' && hasArt(s.id)) return <StickerArt id={s.id} className={small ? 'w-[4.5rem] h-[4.5rem]' : 'w-40 h-40'} />;
   if (!s.text) return <span role="img" aria-label={s.id} className={small ? 'text-[1.7rem] leading-none' : 'text-7xl leading-none block py-1'}>{s.emoji}</span>;
   return (
     <span role="img" aria-label={s.text} dir="rtl" data-sticker={`${pack}/${id}`}
@@ -74,9 +77,9 @@ const recent = <T,>(key: string): T[] => { try { const v = JSON.parse(localStora
 const remember = <T,>(key: string, item: T, same: (a: T, b: T) => boolean) => { try { localStorage.setItem(key, JSON.stringify([item, ...recent<T>(key).filter(x => !same(x, item))].slice(0, 12))); } catch { /* not remembered */ } };
 
 /** Stickers and GIFs, above the message box. GIF search goes through our own server; without a provider key it says so. */
-export function SharePanel({ onSticker, onGif, onClose }: { onSticker: (pack: string, id: string) => void; onGif: (id: string) => void; onClose: () => void }) {
+export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (emoji: string) => void; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void; onClose: () => void }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<'stickers' | 'gifs'>('stickers');
+  const [tab, setTab] = useState<'emoji' | 'stickers' | 'gifs'>('emoji');
   const [q, setQ] = useState('');
   const [gifs, setGifs] = useState<{ configured: boolean; items: GifItem[] } | null>(null);
   const recentStickers = recent<{ pack: string; id: string }>('thikra_recent_stickers').filter(s => findSticker(s.pack, s.id));
@@ -117,16 +120,16 @@ export function SharePanel({ onSticker, onGif, onClose }: { onSticker: (pack: st
       className="w-[min(25rem,calc(100vw-2rem))] h-[min(24rem,60vh)] flex flex-col rounded-2xl bg-card border border-line elevated-3 overflow-hidden animate-scale-in origin-bottom">
       <div className="flex items-center gap-2 px-3 pt-3 pb-2 border-b border-line">
         <div role="tablist" className="inline-flex p-0.5 rounded-xl bg-paper border border-line">
-          {(['stickers', 'gifs'] as const).map(k => (
+          {(['emoji', 'stickers', 'gifs'] as const).map(k => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`h-8 px-4 rounded-[0.6rem] text-sm transition-[background-color,color,box-shadow] duration-[var(--dur-fast)] ${tab === k ? 'bg-card text-green font-bold elevated-1' : 'text-muted hover:text-ink'}`}>
-              {k === 'stickers' ? t.stickersTab : t.gifsTab}
+              className={`h-8 px-3 rounded-[0.6rem] text-sm transition-[background-color,color,box-shadow] duration-[var(--dur-fast)] ${tab === k ? 'bg-card text-green font-bold elevated-1' : 'text-muted hover:text-ink'}`}>
+              {k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}
             </button>
           ))}
         </div>
         <button type="button" className="ms-auto w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]" aria-label={t.closePanel} title={t.closePanel} onClick={onClose}><Icon name="x" className="w-4 h-4" /></button>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3">
+      {tab === 'emoji' ? <div className="flex-1 min-h-0"><EmojiTab onPick={onEmoji} /></div> : <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3">
         {tab === 'stickers' ? (
           <>
             {recentStickers.length > 0 && <>{head(t.recentlyUsed)}<ul className="flex flex-wrap gap-1.5">{recentStickers.slice(0, 8).map(x => <li key={`${x.pack}/${x.id}`}><button type="button" onClick={() => sticker(x.pack, x.id)} aria-label={findSticker(x.pack, x.id)?.text || x.id} className="p-1 rounded-xl flex items-center justify-center hover:bg-green-soft active:scale-95 transition-[background-color,transform] duration-[var(--dur-fast)]"><StickerView pack={x.pack} id={x.id} small /></button></li>)}</ul></>}
@@ -148,7 +151,7 @@ export function SharePanel({ onSticker, onGif, onClose }: { onSticker: (pack: st
             <p className="text-[10px] text-muted mt-2 text-center" dir="ltr">{t.poweredByGiphy}</p>
           </div>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

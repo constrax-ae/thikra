@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useAudioPlayer } from 'expo-audio';
+import { useQuietStatus } from './audioStatus';
 import { api, mediaSource, openRemote, type CircleDetail } from './api';
-import { t } from './i18n';
+import { countText, isRtl, ltr, t } from './i18n';
 import { Icon } from './icons';
 import { IconButton, Muted, Skeleton, Txt, ask } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
@@ -34,7 +35,7 @@ export function AlbumsSection({ circle, refreshKey }: { circle: CircleDetail; re
 
   return (
     <View style={{ gap: space.sm }}>
-      <Txt size="caption" weight="heavy" color="muted" style={{ letterSpacing: 1.2, textTransform: 'uppercase' }}>{t.albumsTitle}</Txt>
+      <Txt size="caption" weight="heavy" color="muted" style={{ letterSpacing: isRtl ? 0 : 1.2, textTransform: 'uppercase' }}>{t.albumsTitle}</Txt>
       {albums.map(a => (
         <Pressable key={a.id} onPress={() => setOpen(a)} accessibilityRole="button" accessibilityLabel={a.title}
           style={({ pressed }) => [{ flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: radius.lg + 2, backgroundColor: p.card,
@@ -44,12 +45,12 @@ export function AlbumsSection({ circle, refreshKey }: { circle: CircleDetail; re
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
             <Txt weight="medium" numberOfLines={1}>{a.title}</Txt>
-            {!!a.rangeFrom && !!a.rangeTo && <Muted style={{ fontSize: 12, writingDirection: 'ltr' }}>{a.rangeFrom} → {a.rangeTo}</Muted>}
+            {!!a.rangeFrom && !!a.rangeTo && <Muted style={{ fontSize: 12, writingDirection: 'ltr' }}>{ltr(`${a.rangeFrom} → ${a.rangeTo}`)}</Muted>}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-              <Chip icon="image" text={`${total(a, 'image')} ${t.albumPhotos}`} />
-              <Chip icon="mic" text={`${total(a, 'voice')} ${t.albumVoices}`} />
-              {!!total(a, 'video') && <Chip icon="video" text={`${total(a, 'video')} ${t.albumVideos}`} />}
-              <Chip icon="calendar" text={`${a.years.length} ${t.albumYears}`} />
+              <Chip icon="image" text={countText(total(a, 'image'), t.albumCount.image)} />
+              <Chip icon="mic" text={countText(total(a, 'voice'), t.albumCount.voice)} />
+              {!!total(a, 'video') && <Chip icon="video" text={countText(total(a, 'video'), t.albumCount.video)} />}
+              <Chip icon="calendar" text={countText(a.years.length, t.albumCount.year)} />
             </View>
           </View>
           {manager && (
@@ -185,7 +186,7 @@ function Pill({ on, label, onPress, quiet }: { on: boolean; label: string; onPre
 function AlbumVoice({ item, label, onLongPress }: { item: Item; label: string; onLongPress?: () => void }) {
   const p = usePalette();
   const player = useAudioPlayer(mediaSource(fileUrl(item.id)), { updateInterval: 250 });
-  const st = useAudioPlayerStatus(player);
+  const st = useQuietStatus(player);
   const total = st.duration || 0, pos = st.currentTime || 0;
   useEffect(() => { if (st.didJustFinish) { player.seekTo(0); player.pause(); } }, [st.didJustFinish, player]);
   return (

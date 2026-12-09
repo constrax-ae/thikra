@@ -60,7 +60,7 @@ app.patch('/api/persons/:pid', async c => {
 app.get('/api/storage/chats', c => {
   const u = c.get('user');
   return c.json(all(
-    `SELECT c.id, c.name, c.kind, cm.role,
+    `SELECT c.id, CASE WHEN c.kind = 'direct' THEN (SELECT u2.name FROM circle_members o JOIN users u2 ON u2.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id LIMIT 1) ELSE c.name END AS name, c.kind, c.encrypted, cm.role,
             COALESCE(SUM(m.size), 0) AS bytes,
             COALESCE(SUM(CASE WHEN m.kind = 'image' THEN m.size ELSE 0 END), 0) AS imageBytes,
             COALESCE(SUM(CASE WHEN m.kind = 'video' THEN m.size ELSE 0 END), 0) AS videoBytes,

@@ -60,6 +60,8 @@ export interface PlainFile { bytes: Uint8Array; name: string; mime: string; w?: 
 export interface WaitingDevice { circle: number; userId: number; deviceId: number; code: string }
 type WaitEntry = { userId: number; deviceId: number; key: string; dismissed?: boolean };
 export interface SendOpts { cid?: string; replyTo?: number | null; mentions?: number[]; viewOnce?: boolean }
+/** Media only: how far the upload is (0 to 1), and a way to stop it. A stop between pieces throws E2eeError('cancelled'); nothing is posted. */
+export interface MediaOpts extends SendOpts { progress?: (fraction: number) => void; signal?: AbortSignal }
 type Draft<P extends Payload = Payload> = P extends Payload ? Omit<P, 'v' | 'from'> : never;
 
 const MAX_COMMIT_ROUNDS = 8;
@@ -127,7 +129,10 @@ export class E2ee {
    * stock topped up, and returns true. Safe to call again and again.
    */
   async ready(): Promise<boolean> {
-    const st = await this.net.json<{ enabled: boolean }>('GET', '/keys/status').catch(() => ({ enabled: false }));
+    // No connection is not "switched off": that error goes to the caller, who can try again once the connection is back
+    // (the phone opens offline on its saved chats). A server that answers without encryption is "off".
+    const st = await this.net.json<{ enabled: boolean }>('GET', '/keys/status')
+      .catch((e: unknown) => { if (e instanceof NetError && (e.status === 0 || e.code === 'network')) throw e; return { enabled: false }; });
     if (!st.enabled) return false;
     // Two tabs opening at the same moment must not each register a device: one at a time, the second finds the first's.
     this.dev = await this.devLock(async () => (await getJson<DeviceRecord>(this.kv, 'dev')) ?? this.register());
@@ -559,8 +564,18 @@ export class E2ee {
       if (uid !== this.userId) { await this.kv.del(`ver:${uid}`); await this.kv.del(`verkeys:${uid}`); }
     }
     for (const uid of peers) {
-      if (present.has(uid)) continue;
       const goneKey = `gone:${circle}:${uid}`;
+      if (present.has(uid)) {
+        // Back in the chat (rejoined, or a new device after having none): the "no longer here, cannot send" note is no longer true,
+        // and left in place it says so for good. Take it back, and let a later leave say it again.
+        if (await this.kv.get(goneKey)) {
+          await this.kv.del(goneKey);
+          const list = (await getJson<Notice[]>(this.kv, PREFIX.notice + circle)) ?? [];
+          await setJson(this.kv, PREFIX.notice + circle, list.filter(n => !(n.kind === 'gone' && n.userId === uid)));
+          this.changed(circle);
+        }
+        continue;
+      }
       if (await this.kv.get(goneKey)) continue;
       await setJson(this.kv, goneKey, 1);
       await push({ userId: uid, kind: 'gone' }, false);
@@ -870,6 +885,8 @@ export class E2ee {
     return { code, qr: linkPayload(this.deviceId, b64url(keys.pub), idTag(this.dev!.publicKey), qs), expiresAt: r.expiresAt };
   }
   async linkPending(): Promise<{ expiresAt: number } | null> { const k = await getJson<{ expiresAt: number }>(this.kv, 'link'); return k ? { expiresAt: k.expiresAt } : null; }
+  /** Drop a pairing that ran out with nothing sent: the picture is shown again only when asked for. */
+  async linkForget(): Promise<void> { await this.kv.del('link'); }
   /**
    * On an OLDER device: which of my devices does this picture or typed code mean? A scanned picture is checked against the key the server lists (a swapped key is refused); a typed
    * code is checked by its proof. null for a wrong code, an expired or used pairing, a typo, or a device someone else invented.
@@ -1235,23 +1252,29 @@ export class E2ee {
   }
 
   /** Encrypt the files here (each with its own key), upload the ciphertext through the resumable upload routes, then send the message that carries the keys. */
-  private async upload(circle: number, bytes: Uint8Array): Promise<string> {
+  private async upload(circle: number, bytes: Uint8Array, tick?: (done: number) => void, signal?: AbortSignal): Promise<string> {
+    const stopped = () => { if (signal?.aborted) throw new E2eeError('cancelled'); };
+    stopped();
     const open = await this.net.json<{ id: string; chunk: number }>('POST', `/circles/${circle}/uploads`, { name: 'blob', size: bytes.length });
     let offset = 0;
     for (let guard = 0; offset < bytes.length && guard < 100_000; guard++) {
+      stopped();
       try { offset = (await this.net.put(`/uploads/${open.id}?offset=${offset}`, bytes.slice(offset, offset + open.chunk))).offset; }
       catch (e) { if (e instanceof NetError && e.code === 'offset_mismatch') offset = e.data.offset; else throw e; }
+      tick?.(Math.min(offset, bytes.length) / bytes.length);
     }
     return open.id;
   }
-  async sendMedia(circle: number, files: PlainFile[], caption: string, o: SendOpts = {}) {
+  async sendMedia(circle: number, files: PlainFile[], caption: string, mo: MediaOpts = {}) {
     if (!files.length || files.length > 5) throw new E2eeError('invalid_attachment');
+    const { progress, signal, ...o } = mo;
     const refs: FileRef[] = [], ids: string[] = [];
     for (const [i, f] of files.entries()) {
       const sealed = await sealFile(f.bytes);
-      ids.push(await this.upload(circle, sealed.bytes));
+      ids.push(await this.upload(circle, sealed.bytes, done => progress?.((i + done) / files.length), signal));
       refs.push({ i, kind: f.mime.startsWith('image/') ? 'image' : f.mime.startsWith('video/') ? 'video' : 'file', k: sealed.key, hash: sealed.hash, name: f.name, mime: f.mime, size: f.bytes.length, w: f.w ?? null, h: f.h ?? null, ...(f.thumb ? { thumb: f.thumb } : {}) });
     }
+    if (signal?.aborted) throw new E2eeError('cancelled');   // the last moment to stop: after this the message exists
     return this.post(circle, { t: 'media', text: caption, files: refs }, { ...o, uploads: ids });
   }
   async sendVoice(circle: number, file: { bytes: Uint8Array; mime: string }, ms: number, wave: number[], o: SendOpts = {}) {
@@ -1284,7 +1307,7 @@ export class E2ee {
     const blob = fromB64(got.data), salt = saltOf(blob), key = await deriveKey(code, salt);
     let entries: Record<string, string>;
     try { entries = await openBackup(blob, key); } catch { throw new E2eeError('bad_recovery_code'); }
-    for (const [k, v] of Object.entries(entries)) await this.kv.set(k, fromB64(v));
+    for (const [k, v] of Object.entries(entries)) if (k !== 'link') await this.kv.set(k, fromB64(v));   // older backups kept a pairing in progress: never bring it back
     await setJson(this.kv, 'bk', { salt: toB64(salt), key: toB64(key) });
   }
 }

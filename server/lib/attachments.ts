@@ -17,7 +17,7 @@ export const MAX_THUMB = 300 * 1024;
 export async function serveMedia(c: Context, m: Row): Promise<Response> {
   const data = await blobs.get(m.blob_hash);
   if (!data) return c.json({ error: 'not_found' }, 404);
-  const inline = (m.kind === 'image' || m.kind === 'thumb' || m.kind === 'video' || m.kind === 'audio') && /^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm|quicktime)|audio\/(ogg|mpeg|mp4|wav|webm))$/.test(m.mime);
+  const inline = (m.kind === 'image' || m.kind === 'thumb' || m.kind === 'video' || m.kind === 'audio') && /^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm|quicktime)|audio\/(ogg|mpeg|mp4|wav|webm|aac))$/.test(m.mime);
   const headers: Record<string, string> = {
     'content-type': inline ? m.mime : 'application/octet-stream',
     'x-content-type-options': 'nosniff',

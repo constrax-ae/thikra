@@ -34,10 +34,15 @@ app.get('/api/circles/:id/e2ee', c => {
   if (!a) return c.json({ error: 'not_found' }, 404);
   if (!refuseUnlessEncrypted(a.circleId)) return c.json({ error: 'not_encrypted' }, 409);
   const s = one('SELECT e2ee_epoch AS epoch, e2ee_min_epoch AS minEpoch FROM circles WHERE id = ?', a.circleId)!;
+  // Whose devices belong in this chat's encryption. A group invitation that has not been answered yet is NOT in it:
+  // its devices are left out until the person accepts (then `memberAdded` asks a member's device to add them), so an
+  // invitation can never hand out the keys to a group someone has not joined. A one-to-one chat is different by
+  // design: a message request is encrypted to the person it is for from the first message, which is how they can
+  // read it and then decide — so there the row counts whatever its request state.
   const devices = all(
     `SELECT d.user_id AS userId, d.id AS deviceId, d.identity_key AS identityKey, d.endorsement, (SELECT e.identity_key FROM e2ee_devices e WHERE e.id = d.endorsed_by) AS endorserKey
-       FROM circle_members m JOIN e2ee_devices d ON d.user_id = m.user_id
-      WHERE m.circle_id = ? AND d.revoked_at IS NULL AND d.identity_key IS NOT NULL ORDER BY d.id`, a.circleId);
+       FROM circle_members m JOIN circles ci ON ci.id = m.circle_id JOIN e2ee_devices d ON d.user_id = m.user_id
+      WHERE m.circle_id = ? AND (ci.kind = 'direct' OR m.request = 0) AND d.revoked_at IS NULL AND d.identity_key IS NOT NULL ORDER BY d.id`, a.circleId);
   return c.json({ epoch: s.epoch, minEpoch: s.minEpoch, rekeyNeeded: s.minEpoch > s.epoch, devices: devices.map(d => ({ ...d, identityKey: toBase64(d.identityKey), endorsement: d.endorsement ?? null, endorserKey: d.endorserKey ? toBase64(d.endorserKey) : null })) });
 });
 

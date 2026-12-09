@@ -40,6 +40,28 @@ test('a voice note from an iPhone (audio/x-m4a) is accepted and stored as audio/
   assert.equal(one('SELECT mime FROM media WHERE message_id = ?', id)!.mime, 'audio/mp4');
 });
 
+test('a note joined from paused pieces (ADTS) is stored and served as audio/aac; an .m4a labelled audio/aac stays audio/mp4', async () => {
+  const me = await signUp('joined');
+  const circle = (await (await json(me, '/api/circles', { name: 'Family' })).json() as any).id;
+  const { readFileSync } = await import('node:fs');
+  const { joinAacMp4 } = await import('../core/aac-join.ts');
+  const piece = (f: string) => new Uint8Array(readFileSync(new URL(`../core/fixtures/${f}`, import.meta.url)));
+  const joined = joinAacMp4([piece('voice-440hz.m4a'), piece('voice-660hz.m4a')]);
+  const form = new FormData();
+  form.append('audio', new File([new Uint8Array(joined)], 'voice.aac', { type: 'audio/aac' }));
+  form.append('duration', '1000');
+  const r = await app.request(`/api/circles/${circle}/voice`, { method: 'POST', headers: { cookie: me }, body: form });
+  assert.equal(r.status, 201);
+  const id = (await r.json() as any).id;
+  assert.equal(one('SELECT mime FROM media WHERE message_id = ?', id)!.mime, 'audio/aac');
+  const got = await app.request(`/api/messages/${id}/audio`, { headers: { cookie: me } });
+  assert.equal(got.headers.get('content-type'), 'audio/aac');
+  assert.deepEqual(new Uint8Array(await got.arrayBuffer()), joined);
+
+  const mp4 = await voice(me, circle, 'audio/aac');   // not ADTS bytes: an ordinary recording some Android builds label so
+  assert.equal(one('SELECT mime FROM media WHERE message_id = ?', (await mp4.json() as any).id)!.mime, 'audio/mp4');
+});
+
 test('a type that is not audio is still refused', async () => {
   const me = await signUp('me2');
   const circle = (await (await json(me, '/api/circles', { name: 'Family' })).json() as any).id;

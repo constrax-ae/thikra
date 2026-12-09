@@ -1,16 +1,22 @@
-import { useEffect, useState } from 'react';
+import { openDirect } from './e2ee';
+import { Viewer, type ViewerItem } from './Viewer';
+import { useEncryptedImage } from './media';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Contact } from 'expo-contacts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, openBook, type Chat, type CircleDetail, type Me } from './api';
 import { API_URL } from './config';
+import { AddMembers } from './Contacts';
 import { ConvertCard, PeoplePanel, StorageCard } from './CircleExtras';
-import { lang, t } from './i18n';
-import { Icon, type IconName } from './icons';
+import { GroupFace, GroupRules } from './Groups';
+import { askConfirm } from './feedback';
+import { iso, isRtl, lang, locale, ltr, t } from './i18n';
+import { FORWARD, Icon, type IconName } from './icons';
 import {
   Avatar, Badge, Button, Card, FadeIn, IconButton, IconTile, ListRow, Muted, Picker, Segmented, Sheet, SheetRow,
-  SettingsSkeleton, Skeleton, Toggle, Txt, ask,
+  SettingsSkeleton, Skeleton, Toggle, Txt,
 } from './ui';
 import { elevation, radius, space, usePalette } from './theme';
 
@@ -24,15 +30,19 @@ type Sensitivity = CircleDetail['sensitivity'];
  * filling from a phone, the device most of this family will only ever use.
  */
 export function CircleSettings(
-  { chat, detail, me, reload, openInvite, onLeft, onOpenArchive, onSealed, onOpenChat }:
-  { chat: Chat; detail: CircleDetail | null; me: Me; reload: () => void; openInvite?: boolean; onLeft?: () => void; onOpenArchive: () => void; onSealed?: () => void; onOpenChat?: (c: Chat) => void },
+  { chat, detail, me, reload, openInvite, onLeft, onOpenArchive, onSealed, onOpenChat, encMedia }:
+  { chat: Chat; detail: CircleDetail | null; me: Me; reload: () => void; openInvite?: boolean; onLeft?: () => void; onOpenArchive: () => void; onSealed?: () => void; onOpenChat?: (c: Chat) => void;
+    /** An encrypted chat's photos and videos, already decrypted in the open chat: the server's list holds only ciphertext (T24). */
+    encMedia?: ViewerItem[] },
 ) {
   const p = usePalette();
   const [sub, setSub] = useState<Sub>(openInvite ? 'members' : detail?.kind === 'direct' ? 'settings' : 'members');
   const [muteOpen, setMuteOpen] = useState(false);
-  const [picker, setPicker] = useState<null | 'sens' | 'policy'>(null);
+  const [picker, setPicker] = useState<null | 'sens' | 'policy' | 'history'>(null);
   const [media, setMedia] = useState<Media[] | null>(null);
+  const [gridW, setGridW] = useState(0);
   const [viewing, setViewing] = useState<Media | null>(null);
+  const [encViewing, setEncViewing] = useState(-1);
   const [member, setMember] = useState<CircleDetail['members'][number] | null>(null);   // the member a tap opened
   const [deleting, setDeleting] = useState(false);
   const [prefs, setPrefs] = useState({ muted: !!chat.muted, favourite: !!chat.favourite });
@@ -49,6 +59,9 @@ export function CircleSettings(
   async function removeMember(uid: number) {
     try { await api(`/circles/${chat.id}/members/${uid}`, { method: 'DELETE' }); if (uid === me.id) onLeft?.(); else reload(); }
     catch (e) { Alert.alert((e as { code?: string })?.code === 'owner_cannot_leave' ? t.ownerCannotLeave : t.failed); }
+  }
+  async function setInviteLife(days: number | null) {
+    try { await api(`/circles/${chat.id}/invite/expiry`, { method: 'PUT', body: { days } }); reload(); } catch { Alert.alert(t.failed); }
   }
   async function patch(body: Record<string, unknown>) {
     try { await api(`/circles/${chat.id}`, { method: 'PATCH', body }); reload(); } catch { Alert.alert(t.failed); }
@@ -67,20 +80,40 @@ export function CircleSettings(
   ];
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: p.paper }} contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: p.paper }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: space.xxl * 2 }}>
       {/* Who this is. */}
       <FadeIn style={{ alignItems: 'center', gap: 6, paddingTop: space.xs }}>
-        <Avatar name={d.name} kind={d.kind} size={76} />
-        <Txt size="title" weight="medium" style={{ fontSize: 23, marginTop: space.sm, textAlign: 'center' }} numberOfLines={2}>{d.name}</Txt>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {d.kind !== 'direct' && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: p.greenSoft }}>
-              <Icon name={d.kind === 'circle' ? 'heart' : 'group'} size={12} color={p.green} />
-              <Txt size="caption" weight="heavy" color="green">{d.kind === 'circle' ? t.infoKindCircle : t.infoKindGroup}</Txt>
+        {d.kind === 'direct' ? (
+          <>
+            <Avatar name={d.name} kind={d.kind} size={76} />
+            <Txt size="title" weight="medium" style={{ fontSize: 23, marginTop: space.sm, textAlign: 'center' }} numberOfLines={2}>{d.name}</Txt>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {d.kind !== 'direct' && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: p.greenSoft }}>
+                  <Icon name={d.kind === 'circle' ? 'heart' : 'group'} size={12} color={p.green} />
+                  <Txt size="caption" weight="heavy" color="green">{d.kind === 'circle' ? t.infoKindCircle : t.infoKindGroup}</Txt>
+                </View>
+              )}
+              <Muted style={{ fontSize: 13 }}>{d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(d.members.length))}</Muted>
             </View>
-          )}
-          <Muted style={{ fontSize: 13 }}>{d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(d.members.length))}</Muted>
-        </View>
+          </>
+        ) : (
+          // The photo, then the name line, then the description (as on the web).
+          <GroupFace circle={d} canEdit={manager || d.editPolicy === 'all'} reload={reload} title={
+            <>
+                <Txt size="title" weight="medium" style={{ fontSize: 23, marginTop: space.sm, textAlign: 'center' }} numberOfLines={2}>{d.name}</Txt>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {(
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 24, paddingHorizontal: 9, borderRadius: 12, backgroundColor: p.greenSoft }}>
+                      <Icon name={d.kind === 'circle' ? 'heart' : 'group'} size={12} color={p.green} />
+                      <Txt size="caption" weight="heavy" color="green">{d.kind === 'circle' ? t.infoKindCircle : t.infoKindGroup}</Txt>
+                    </View>
+                  )}
+                  <Muted style={{ fontSize: 13 }}>{d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(d.members.length))}</Muted>
+                </View>
+            </>
+          } />
+        )}
       </FadeIn>
 
       {/* The quick actions as one strip, like a phone's contact card. */}
@@ -102,6 +135,8 @@ export function CircleSettings(
       {sub === 'members' && (
         <>
           {d.inviteCode ? <InviteCard chat={chat} detail={d} manager={manager} reload={reload} /> : !d.inviteEnabled && <Muted style={{ textAlign: 'center' }}>{t.noInviteCode}</Muted>}
+          {/* WhatsApp's "Add members", from this phone's own contacts. Who may add is the group's invite policy. */}
+          {(manager || d.invitePolicy === 'members') && <Card><AddMembers chat={chat} detail={d} reload={reload} /></Card>}
           <Card padded={false}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md + 2, paddingBottom: space.sm }}>
               <Txt weight="medium" style={{ flex: 1 }}>{t.infoMembers}</Txt>
@@ -119,7 +154,7 @@ export function CircleSettings(
                   {m.id === me.id && <Muted style={{ fontSize: 12 }}>{t.you}</Muted>}
                 </View>
                 {m.role !== 'member' && <Badge tone="warn">{m.role === 'owner' ? t.owner : t.admin}</Badge>}
-                <Icon name="chevron" size={16} color={p.muted} rotate={-90} />
+                <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
               </Pressable>
             ))}
           </Card>
@@ -129,13 +164,27 @@ export function CircleSettings(
 
       {sub === 'media' && (
         media === null ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>{Array.from({ length: 9 }, (_, i) => <View key={i} style={{ width: '32.4%' }}><Skeleton height={110} radius={12} /></View>)}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>{Array.from({ length: 9 }, (_, i) => <View key={i} style={{ width: '32%' }}><Skeleton height={110} radius={12} /></View>)}</View>
+        ) : chat.encrypted ? (
+          !encMedia?.length
+            ? <View style={{ alignItems: 'center', gap: space.sm, paddingVertical: space.xxl }}><IconTile name="image" size={56} /><Muted>{t.infoMediaNone}</Muted></View>
+            : (
+              <View onLayout={e => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                {encMedia.map((it, i) => (
+                  <FadeIn key={it.att.id} delay={Math.min(i, 12) * 25} style={gridW ? { width: Math.floor((gridW - 8) / 3), aspectRatio: 1 } : { width: '32%', aspectRatio: 1 }}>
+                    <EncTile item={it} onPress={() => { if (it.att.kind === 'image') setEncViewing(encMedia.filter(x => x.att.kind === 'image').findIndex(x => x.att.id === it.att.id)); }} />
+                  </FadeIn>
+                ))}
+              </View>
+            )
         ) : media.filter(m => m.kind !== 'file').length === 0 ? (
           <View style={{ alignItems: 'center', gap: space.sm, paddingVertical: space.xxl }}><IconTile name="image" size={56} /><Muted>{t.infoMediaNone}</Muted></View>
         ) : (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+          // Three to a row, sized from the row's measured width: as percentages (32.6% each plus the gaps) a narrow
+          // Android screen came out 0.8 px short, and every row held two with a hole beside them.
+          <View onLayout={e => setGridW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
             {media.filter(m => m.kind !== 'file').map((m, i) => (
-              <FadeIn key={m.id} delay={Math.min(i, 12) * 25} style={{ width: '32.6%', aspectRatio: 1 }}>
+              <FadeIn key={m.id} delay={Math.min(i, 12) * 25} style={gridW ? { width: Math.floor((gridW - 8) / 3), aspectRatio: 1 } : { width: '32%', aspectRatio: 1 }}>
                 <Pressable onPress={() => m.kind === 'image' && setViewing(m)} style={{ flex: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: p.line }}>
                   {/* The full photo, not the 320px thumbnail: a grid tile on a phone is ~360 real pixels wide. */}
                   <Image source={mediaSource(`/api/media/${m.kind === 'video' ? (m.thumb ?? m.id) : m.id}`)} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
@@ -156,6 +205,7 @@ export function CircleSettings(
             {d.kind === 'circle' && onSealed && <ListRow icon="envelope" label={t.thekraSealed} onPress={onSealed} last />}
           </Card>
 
+          {manager && d.kind !== 'direct' && <GroupRules circle={d} patch={patch} reload={reload} />}
           {manager && (
             <Card style={{ gap: space.md }}>
               {d.kind === 'circle' && <Toggle value={!!d.agentActive} onChange={v => patch({ agentActive: v })} label={t.agentMode} note={t.agentModeHelp} />}
@@ -164,6 +214,20 @@ export function CircleSettings(
               )}
               {d.kind !== 'direct' && <SettingPick label={t.invitePolicy} value={t.invitePolicies[d.invitePolicy]} onPress={() => setPicker('policy')} />}
               {d.kind !== 'direct' && <Toggle value={d.inviteEnabled} onChange={v => patch({ inviteEnabled: v })} label={t.inviteEnabled} />}
+              {/* GRP-02: how long a link lives (the code stays, so extending one people already have keeps it working). */}
+              {d.kind !== 'direct' && d.inviteEnabled && (
+                <View style={{ gap: 6 }}>
+                  <Txt size="small" weight="medium">{t.priv.inviteLife}</Txt>
+                  <InviteLife expiresAt={d.inviteExpiresAt ?? null} onPick={days => { void setInviteLife(days); }} />
+                </View>
+              )}
+              {/* What a newcomer may read: an ordinary group can keep its past from them; a family circle's past is the point of it. */}
+              {d.kind === 'group' && (
+                <View style={{ gap: 6 }}>
+                  <SettingPick label={t.priv.historyHead} value={d.historyPolicy === 'since_join' ? t.priv.historySince : t.priv.historyAll} onPress={() => setPicker('history')} />
+                  <Muted style={{ fontSize: 12.5 }}>{t.priv.historyNote}</Muted>
+                </View>
+              )}
             </Card>
           )}
           {!manager && d.kind === 'circle' && (
@@ -194,14 +258,14 @@ export function CircleSettings(
           {/* Leaving, for everyone but the owner (an owner hands the circle over first). */}
           {d.kind !== 'direct' && d.role !== 'owner' && (
             <Card padded={false}>
-              <ListRow icon="arrow-back" label={t.leaveCircle} danger last onPress={() => ask(t.leaveCircle, t.leaveNote, t.leaveCircle, t.cancel, () => { void removeMember(me.id); })} />
+              <ListRow icon="arrow-back" label={t.leaveCircle} danger last onPress={() => { void askConfirm({ title: t.leaveCircle, body: t.leaveNote, ok: t.leaveCircle, danger: true }).then(yes => { if (yes) void removeMember(me.id); }); }} />
             </Card>
           )}
           {/* The owner's danger zone: deleting the circle, confirmed by typing its name, as on the web. */}
           {d.kind !== 'direct' && d.role === 'owner' && (
-            <Card style={{ gap: space.sm, borderColor: p.danger }}>
-              <Txt weight="heavy" color="danger">{t.dangerZone}</Txt>
-              <Button label={t.deleteCircle} kind="danger" icon="trash" onPress={() => setDeleting(true)} />
+            <Card padded={false} style={{ overflow: 'hidden' }}>
+              <Txt size="small" weight="heavy" color="danger" style={{ paddingHorizontal: space.lg, paddingTop: space.md, letterSpacing: isRtl ? 0 : 0.4 }}>{t.dangerZone}</Txt>
+              <ListRow icon="trash" danger last label={d.kind === 'group' ? t.deleteGroup : t.deleteCircle} note={t.deleteSoftNote} onPress={() => setDeleting(true)} />
             </Card>
           )}
         </>
@@ -209,14 +273,14 @@ export function CircleSettings(
 
       <MemberSheet member={member} detail={d} meId={me.id} onClose={() => setMember(null)}
         onMessage={async uid => {
-          try { const r = await api<{ id: number }>('/direct', { body: { userId: uid } }); const who = d.members.find(x => x.id === uid);
+          try { const r = await openDirect({ userId: uid }); const who = d.members.find(x => x.id === uid);
             onOpenChat?.({ id: r.id, kind: 'direct', name: who?.name ?? '', unread: 0, muted: false, pinned: false, lastText: '', lastKind: null, lastAt: '', lastAuthor: null, lastFromMe: false });
           } catch { Alert.alert(t.failed); }
         }}
         onRole={async (uid, role) => { try { await api(`/circles/${chat.id}/members/${uid}`, { method: 'PATCH', body: { role } }); reload(); } catch { Alert.alert(t.failed); } }}
         onTransfer={async uid => { try { await api(`/circles/${chat.id}/transfer`, { body: { userId: uid } }); reload(); } catch { Alert.alert(t.failed); } }}
         onRemove={uid => { void removeMember(uid); }} />
-      <DeleteCircleSheet open={deleting} name={d.name} onClose={() => setDeleting(false)}
+      <DeleteCircleSheet open={deleting} name={d.name} group={d.kind === 'group'} onClose={() => setDeleting(false)}
         onDelete={async typed => { await api(`/circles/${chat.id}`, { method: 'DELETE', body: { confirm: typed } }); setDeleting(false); onLeft?.(); }} />
 
       <Sheet open={muteOpen} onClose={() => setMuteOpen(false)} title={t.infoNotifications}>
@@ -233,7 +297,10 @@ export function CircleSettings(
         onPick={v => patch({ sensitivity: v })} />
       <Picker open={picker === 'policy'} onClose={() => setPicker(null)} title={t.invitePolicy} value={d.invitePolicy}
         options={(['admins', 'members'] as const).map(v => ({ value: v, label: t.invitePolicies[v] }))} onPick={v => patch({ invitePolicy: v })} />
+      <Picker open={picker === 'history'} onClose={() => setPicker(null)} title={t.priv.historyHead} value={d.historyPolicy ?? 'all'}
+        options={[{ value: 'all', label: t.priv.historyAll }, { value: 'since_join', label: t.priv.historySince }]} onPick={v => patch({ historyPolicy: v })} />
       <PhotoViewer item={viewing} onClose={() => setViewing(null)} />
+      {encViewing >= 0 && <Viewer items={(encMedia ?? []).filter(x => x.att.kind === 'image')} start={encViewing} onClose={() => setEncViewing(-1)} />}
     </ScrollView>
   );
 }
@@ -277,13 +344,15 @@ function InviteCard({ chat, detail, manager, reload }: { chat: Chat; detail: Cir
       const phones = (await c.getPhones()).filter(x => x.number);
       if (!phones.length) { flash(t.noNumber); return; }
       const name = await c.getFullName();
-      setPicked(prev => [...prev, { name: name || phones[0].number!, number: phones[0].number! }]);
+      const number = phones[0].number!;
+      // The same person picked again: already in the list, not a second row.
+      setPicked(prev => (prev.some(x => digits(x.number) === digits(number)) ? prev : [...prev, { name: name || number, number }]));
     } catch { flash(t.failed); }
   }
   const sms = (x: { number: string }) => Linking.openURL(`sms:${digits(x.number)}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`);
   const whatsapp = (x: { number: string }) => { const w = international(x.number); if (w) Linking.openURL(`https://wa.me/${w}?text=${encodeURIComponent(text)}`); };
   async function regenerate() {
-    try { await api(`/circles/${chat.id}/invite/regenerate`, { method: 'POST', body: {} }); reload(); } catch { flash(t.failed); }
+    try { await api(`/circles/${chat.id}/invite/regenerate`, { method: 'POST', body: {} }); reload(); flash(t.saved); } catch { flash(t.failed); }
   }
 
   const W = '#ffffff';
@@ -334,7 +403,7 @@ function InviteCard({ chat, detail, manager, reload }: { chat: Chat; detail: Cir
         {picked.map((x, i) => (
           <View key={`${x.number}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: '#ffffff14' }}>
             <Avatar name={x.name} size={34} />
-            <View style={{ flex: 1 }}><Txt size="small" weight="medium" numberOfLines={1} style={{ color: W }}>{x.name}</Txt><Txt size="caption" style={{ color: '#ffffffa0' }}>{x.number}</Txt></View>
+            <View style={{ flex: 1 }}><Txt size="small" weight="medium" numberOfLines={1} style={{ color: W }}>{iso(x.name)}</Txt><Txt size="caption" style={{ color: '#ffffffa0' }}>{ltr(x.number)}</Txt></View>
             <Pressable onPress={() => sms(x)} style={s.pill(p)}><Txt size="small" weight="medium" color="green">SMS</Txt></Pressable>
             {!!international(x.number) && <Pressable onPress={() => whatsapp(x)} style={s.pill(p)}><Txt size="small" weight="medium" color="green">WhatsApp</Txt></Pressable>}
           </View>
@@ -354,11 +423,11 @@ export function PhotoViewer({ item, onClose }: { item: { id: number } | null; on
   const inset = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   return (
-    <Modal visible={!!item} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={!!item} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
         {item && <Image source={mediaSource(`/api/media/${item.id}`)} style={{ width, height: height * 0.8 }} resizeMode="contain" />}
         <View style={{ position: 'absolute', top: inset.top + 8, right: 12 }}>
-          <IconButton name="x" label="close" onPress={onClose} style={{ backgroundColor: 'rgba(255,255,255,0.15)' }} />
+          <IconButton name="x" label={t.close} onPress={onClose} style={{ backgroundColor: 'rgba(255,255,255,0.15)' }} />
         </View>
       </Pressable>
     </Modal>
@@ -382,10 +451,16 @@ function MemberSheet({ member, detail, meId, onClose, onMessage, onRole, onTrans
   const owner = detail.role === 'owner';
   const manager = owner || detail.role === 'admin';
   const canRemove = !!m && !self && m.role !== 'owner' && (owner || (manager && m.role === 'member'));
-  // Confirmations are shown while this sheet is still up (iOS drops an alert over a closing sheet).
-  const confirm = (title: string, body: string, ok: string, fn: () => void) => ask(title, body, ok, t.cancel, () => { onClose(); fn(); });
+  // The sheet closes first and the in-app confirmation opens once it is gone (iOS shows one sheet at a time).
+  const pending = useRef<{ title: string; body: string; ok: string; fn: () => void } | null>(null);
+  const confirm = (title: string, body: string, ok: string, fn: () => void) => { pending.current = { title, body, ok, fn }; onClose(); };
+  const closed = () => {
+    const c = pending.current; pending.current = null;
+    if (c) void askConfirm({ title: c.title, body: c.body, ok: c.ok, danger: true }).then(yes => { if (yes) c.fn(); });
+  };
+  const isGroup = detail.kind === 'group';
   return (
-    <Sheet open={!!m} onClose={onClose} title={m?.name}>
+    <Sheet open={!!m} onClose={onClose} onClosed={closed} title={m?.name}>
       {m && (
         <>
           {!self && detail.kind !== 'direct' && <SheetRow icon="chats" label={t.messagePrivately} onPress={() => { onClose(); onMessage(m.id); }} />}
@@ -393,10 +468,10 @@ function MemberSheet({ member, detail, meId, onClose, onMessage, onRole, onTrans
             <SheetRow icon="shield" label={m.role === 'admin' ? t.demote : t.promote} onPress={() => { onClose(); onRole(m.id, m.role === 'admin' ? 'member' : 'admin'); }} />
           )}
           {owner && !self && m.role !== 'owner' && (
-            <SheetRow icon="key" label={t.transferOwner} onPress={() => confirm(t.transferOwner, t.confirmTransfer, t.transferOwner, () => onTransfer(m.id))} />
+            <SheetRow icon="key" label={t.transferOwner} onPress={() => confirm(t.transferOwner, isGroup ? t.confirmTransferGroup : t.confirmTransfer, t.transferOwner, () => onTransfer(m.id))} />
           )}
           {canRemove && (
-            <SheetRow icon="trash" danger label={t.removeMember} onPress={() => confirm(t.removeMember, t.removeConfirm.replace('{name}', m.name), t.removeMember, () => onRemove(m.id))} />
+            <SheetRow icon="trash" danger label={t.removeMember} onPress={() => confirm(t.removeMember, (isGroup ? t.removeConfirmGroup : t.removeConfirm).replace('{name}', iso(m.name)), t.removeMember, () => onRemove(m.id))} />
           )}
           {self && <Muted style={{ textAlign: 'center', paddingVertical: space.md }}>{t.youInCircle}</Muted>}
         </>
@@ -406,7 +481,7 @@ function MemberSheet({ member, detail, meId, onClose, onMessage, onRole, onTrans
 }
 
 /** Deleting a circle: typed name to confirm, as on the web; it can be restored for 90 days. */
-function DeleteCircleSheet({ open, name, onClose, onDelete }: { open: boolean; name: string; onClose: () => void; onDelete: (typed: string) => Promise<void> }) {
+function DeleteCircleSheet({ open, name, group, onClose, onDelete }: { open: boolean; name: string; group?: boolean; onClose: () => void; onDelete: (typed: string) => Promise<void> }) {
   const p = usePalette();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -414,8 +489,8 @@ function DeleteCircleSheet({ open, name, onClose, onDelete }: { open: boolean; n
   useEffect(() => { if (!open) { setTyped(''); setError(''); } }, [open]);
   const ok = typed.trim() === name.trim();
   return (
-    <Sheet open={open} onClose={busy ? () => {} : onClose} title={t.deleteCircle}>
-      <Muted style={{ lineHeight: 20 }}>{t.deleteCircleWarn}</Muted>
+    <Sheet open={open} onClose={busy ? () => {} : onClose} title={group ? t.deleteGroup : t.deleteCircle}>
+      <Muted style={{ lineHeight: 20 }}>{group ? t.deleteGroupWarn : t.deleteCircleWarn}</Muted>
       <Txt weight="heavy" style={{ marginTop: space.sm }}>{name}</Txt>
       <TextInput value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false} accessibilityLabel={name} placeholder={name} placeholderTextColor={p.muted}
         style={{ height: 50, borderWidth: 1, borderColor: ok ? p.danger : p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, color: p.ink, backgroundColor: p.paper, marginTop: space.sm }} />
@@ -426,5 +501,53 @@ function DeleteCircleSheet({ open, name, onClose, onDelete }: { open: boolean; n
           onPress={async () => { setBusy(true); setError(''); try { await onDelete(typed.trim()); } catch { setError(t.failed); } finally { setBusy(false); } }} />
       </View>
     </Sheet>
+  );
+}
+
+/** How long the invite link lives: four equal choices across the card; the current one is marked from the time left. */
+function InviteLife({ expiresAt, onPick }: { expiresAt: string | null; onPick: (days: number | null) => void }) {
+  const p = usePalette();
+  const end = expiresAt ? new Date(expiresAt.replace(' ', 'T') + 'Z') : null;
+  const left = end ? (end.getTime() - Date.now()) / 86_400_000 : null;
+  // The server sets the end from its own clock; allow a few minutes so a phone clock running behind still lights the chip just picked.
+  const current = left === null ? 'none' : left <= 1.01 ? '1' : left <= 7.01 ? '7' : '30';
+  const options = [
+    { value: 'none', label: t.priv.inviteForever }, { value: '1', label: t.priv.inviteDay1 },
+    { value: '7', label: t.priv.inviteDays.replace('{n}', '7') }, { value: '30', label: t.priv.inviteDays.replace('{n}', '30') },
+  ];
+  return (
+    <View style={{ gap: space.sm }}>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: space.sm }}>
+        {options.map(o => {
+          const on = o.value === current;
+          return (
+            <Pressable key={o.value} onPress={() => onPick(o.value === 'none' ? null : Number(o.value))} accessibilityRole="radio" accessibilityState={{ checked: on }}
+              style={({ pressed }) => ({ flex: 1, minHeight: 44, borderRadius: radius.md + 2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4,
+                borderWidth: on ? 1.5 : 1, borderColor: on ? p.green : p.line, backgroundColor: on ? p.greenSoft : pressed ? p.paper : p.card })}>
+              <Txt size="small" weight={on ? 'heavy' : 'medium'} numberOfLines={1} style={{ color: on ? p.green : p.ink }}>{o.label}</Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+      {end && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Icon name="clock" size={14} color={p.muted} />
+          <Muted style={{ fontSize: 12.5 }}>{t.priv.inviteEndsOn.replace('{date}', end.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }))}</Muted>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** One tile of an encrypted chat's media: the preview decrypted on this phone (a video shows its sender-made preview). */
+function EncTile({ item, onPress }: { item: ViewerItem; onPress: () => void }) {
+  const p = usePalette();
+  const img = useEncryptedImage(item.att);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={item.att.kind === 'video' ? t.attachVideo : t.photo}
+      style={{ flex: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: p.line }}>
+      {!!img.uri && <Image source={{ uri: img.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />}
+      {item.att.kind === 'video' && <View style={{ position: 'absolute', left: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}><Icon name="play" size={11} color="#fff" /></View>}
+    </Pressable>
   );
 }

@@ -1,0 +1,9 @@
+family.tamtim.night.tamtim-night-pngs-0 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/generated/res/pngs/release
+family.tamtim.night.tamtim-night-updated_navigation_xml-1 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/generated/updated_navigation_xml/release
+family.tamtim.night.tamtim-night-mergeReleaseResources-2 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+family.tamtim.night.tamtim-night-mergeReleaseResources-3 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+family.tamtim.night.tamtim-night-release-4 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/intermediates/merged_res/release/mergeReleaseResources
+family.tamtim.night.tamtim-night-release-5 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/build/intermediates/packaged_res/release/packageReleaseResources
+family.tamtim.night.tamtim-night-main-6 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/src/main/res
+family.tamtim.night.tamtim-night-release-7 /Users/mrcom/Desktop/MercurySols/Thikra/mobile/modules/tamtim-night/android/src/release/res
+gradleHome-0 /Users/mrcom/.gradle

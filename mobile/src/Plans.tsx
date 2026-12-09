@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
-import { t } from './i18n';
+import { isRtl, t, ltr } from './i18n';
 import { Icon, type IconName } from './icons';
 import { Button, FadeIn, IconButton, Muted, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
@@ -15,7 +15,8 @@ import { elevation, font, radius, space, usePalette } from './theme';
 interface PlanOption { id: string; quotaBytes: number; priceMonthly: number; priceYearly: number; currency: string }
 interface Billing { plan: string; quotaBytes: number; archivedBytes: number; request?: { status: string } | null }
 
-const fmtBytes = (n: number) => {
+/** Storage sizes, the same on the storage card and on this page (they used to read "1 KB of 5.0 GB" and "0 KB of 5 GB"). */
+export const fmtBytes = (n: number) => {
   const unit = (v: number, u: string) => `${v % 1 === 0 ? v : v.toFixed(1)} ${u}`;
   if (n >= 1024 ** 4) return unit(n / 1024 ** 4, 'TB');
   if (n >= 1024 ** 3) { const gb = n / 1024 ** 3; return gb >= 1024 ? unit(gb / 1024, 'TB') : unit(gb, 'GB'); }
@@ -76,7 +77,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
             <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
               {/* The promise, short: the page is about choosing, not reading. */}
               <FadeIn style={{ gap: 6 }}>
-                <Text style={{ fontSize: 12, letterSpacing: 1.4, textTransform: 'uppercase', fontFamily: font.bold, color: p.goldDark }}>{t.plansEyebrow}</Text>
+                <Text style={{ fontSize: 12, letterSpacing: isRtl ? 0 : 1.4, textTransform: 'uppercase', fontFamily: font.bold, color: p.goldDark }}>{t.plansEyebrow}</Text>
                 <Text style={{ fontSize: 28, lineHeight: 35, fontFamily: font.bold, color: p.ink }}>{t.plansTitle}</Text>
                 <Muted style={{ lineHeight: 21 }}>{t.storPlansLead}</Muted>
               </FadeIn>
@@ -95,7 +96,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                     <View style={{ height: 6, borderRadius: 3, backgroundColor: '#ffffff26', overflow: 'hidden' }} accessibilityRole="progressbar">
                       <View style={{ width: `${Math.max(used, 1.5)}%`, height: '100%', borderRadius: 3, backgroundColor: '#f0d9a0' }} />
                     </View>
-                    <Text style={{ fontSize: 12, fontFamily: font.regular, color: '#ffffffb3', writingDirection: 'ltr' }}>{t.storUsedOf.replace('{used}', fmtBytes(bill!.archivedBytes)).replace('{total}', fmtBytes(bill!.quotaBytes))}</Text>
+                    <Text style={{ fontSize: 12, fontFamily: font.regular, color: '#ffffffb3' }}>{t.storUsedOf.replace('{used}', ltr(fmtBytes(bill!.archivedBytes))).replace('{total}', ltr(fmtBytes(bill!.quotaBytes)))}</Text>
                   </View>
                 </View>
               </FadeIn>
@@ -111,7 +112,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                         <Text style={{ fontSize: 14, fontFamily: font.bold, color: on ? p.onBrand : p.muted }}>{k === 'month' ? t.payMonthly : t.payYearly}</Text>
                         {k === 'year' && bestSaving > 0 && (
                           <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: on ? '#f0d9a0' : '#c79a3b2e' }}>
-                            <Text style={{ fontSize: 10, fontFamily: font.bold, color: on ? p.brand : p.goldDark }}>-{bestSaving}%</Text>
+                            <Text style={{ fontSize: 10, fontFamily: font.bold, color: on ? p.brand : p.goldDark }}>{ltr(`-${bestSaving}%`)}</Text>
                           </View>
                         )}
                       </Pressable>
@@ -144,7 +145,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <Text style={{ fontSize: 17, fontFamily: font.bold, color: p.ink }}>{t.plans[x.id] ?? x.id}</Text>
-                            <Text style={{ fontSize: 17, fontFamily: font.bold, color: p.green, writingDirection: 'ltr' }}>{fmtBytes(x.quotaBytes)}</Text>
+                            <Text style={{ fontSize: 17, fontFamily: font.bold, color: p.green, writingDirection: 'ltr' }}>{ltr(fmtBytes(x.quotaBytes))}</Text>
                           </View>
                           <Muted numberOfLines={1} style={{ fontSize: 12 }}>{x.id === 'free' ? t.plansFreeNote : t.storPhotosAbout.replace('{n}', roughPhotos(x.quotaBytes))}</Muted>
                           {best && (
@@ -164,7 +165,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                             <Text style={{ fontSize: 15, fontFamily: font.bold, color: p.ink }}>{t.plans.free ?? 'Free'}</Text>
                           ) : (
                             <>
-                              <Text style={{ fontSize: 18, fontFamily: font.bold, color: p.ink, writingDirection: 'ltr' }}>{money(amount, x.currency)}</Text>
+                              <Text style={{ fontSize: 18, fontFamily: font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(money(amount, x.currency))}</Text>
                               <Muted style={{ fontSize: 11 }}>{yearly ? t.storPerYearShort : t.storPerMonthShort}</Muted>
                             </>
                           )}
@@ -183,7 +184,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
               {/* What every plan gives, said once. */}
               <FadeIn delay={380}>
                 <View style={{ gap: 12, padding: space.md, borderRadius: 18, backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
-                  <Text style={{ fontSize: 12, letterSpacing: 1.2, textTransform: 'uppercase', fontFamily: font.bold, color: p.muted }}>{t.plansIncluded}</Text>
+                  <Text style={{ fontSize: 12, letterSpacing: isRtl ? 0 : 1.2, textTransform: 'uppercase', fontFamily: font.bold, color: p.muted }}>{t.plansIncluded}</Text>
                   {([['memory', t.plansInc1], ['envelope', t.plansInc2], ['group', t.plansInc3]] as Array<[IconName, string]>).map(([icon, label]) => (
                     <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
                       <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={16} color={p.green} /></View>

@@ -1,6 +1,6 @@
 # The phone app (`mobile/`)
 
-Expo SDK 58, React Native 0.88, a development build (`app.thekra.family`). It talks to the same server as
+Expo SDK 58, React Native 0.88, a development build (`family.tamtim.app`). It talks to the same server as
 the web app, so server-side settings (SMS provider, AI model, Stripe) need nothing here.
 
 ## Settings

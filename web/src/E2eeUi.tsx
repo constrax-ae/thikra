@@ -243,7 +243,19 @@ export function EncryptionPanel({ me }: { me: Me }) {
   const [policy, setPolicy] = useState<'ask' | 'auto'>('ask');
   const reload = () => { if (!e2ee) return; e2ee.devices().then(setDevices).catch(() => {}); e2ee.myCode().then(setMine).catch(() => {}); e2ee.backup.enabled().then(setBk).catch(() => {}); };
   useEffect(reload, [e2ee]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!e2ee) return; e2ee.linkPending().then(c => { if (c) e2ee.linkRequest().then(setMineLink).catch(() => {}); }).catch(() => {}); e2ee.newDevicePolicy().then(setPolicy).catch(() => {}); }, [e2ee]);
+  // A pairing left open: the old device may already have confirmed and sent the history while this page was closed or the countdown
+  // ran out. Collect it first; asking for a new code would reset the pairing on the server and strand what was sent.
+  useEffect(() => {
+    if (!e2ee) return;
+    e2ee.linkPending().then(async c => {
+      if (!c) return;
+      const got = await e2ee.receiveHistory().catch(() => null);
+      if (got) { setMsg(t.e2ee.linkReceived); reload(); e2ee.syncAll().catch(() => {}); return; }
+      if (c.expiresAt <= Date.now() / 1000) { await e2ee.linkForget(); return; }   // ran out long ago: do not start a new one unasked
+      e2ee.linkRequest().then(setMineLink).catch(() => {});
+    }).catch(() => {});
+    e2ee.newDevicePolicy().then(setPolicy).catch(() => {});
+  }, [e2ee]);
   // The new device waits for the older one to confirm and hand the history over.
   useEffect(() => {
     if (!e2ee || !mineLink) return;
@@ -257,7 +269,13 @@ export function EncryptionPanel({ me }: { me: Me }) {
   }, [e2ee, mineLink]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // the pairing runs out after a few minutes: say so, and show a fresh one only when asked
     if (!mineLink) return;
-    const id = setInterval(() => { const s = Math.round(mineLink.expiresAt - Date.now() / 1000); setLeft(s); if (s <= 0) { setMineLink(null); setMsg(t.e2ee.linkExpired); } }, 1000);
+    const id = setInterval(() => {
+      const s = Math.round(mineLink.expiresAt - Date.now() / 1000); setLeft(s);
+      if (s > 0) return;
+      // Time is up here, but the old device may have confirmed in the last seconds: one last look before saying so.
+      setMineLink(null);
+      e2ee?.receiveHistory().then(r => { if (r) { setMsg(t.e2ee.linkReceived); reload(); e2ee.syncAll().catch(() => {}); } else { setMsg(t.e2ee.linkExpired); e2ee.linkForget().catch(() => {}); } }).catch(() => setMsg(t.e2ee.linkExpired));
+    }, 1000);
     setLeft(Math.round(mineLink.expiresAt - Date.now() / 1000));
     return () => clearInterval(id);
   }, [mineLink]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -266,20 +284,30 @@ export function EncryptionPanel({ me }: { me: Me }) {
   const others = devices.filter(d => !d.mine);
   const myId = devices.find(d => d.mine)?.deviceId ?? 0;
   const needsMe = (d: DeviceInfo) => !d.mine && !d.approved && d.deviceId > myId;   // only a device made after this one waits for this one's yes
+  // An OLDER device of mine is not waiting for this one, but chats started here leave it out until approved here too.
+  const olderUnapproved = (d: DeviceInfo) => !d.mine && !d.approved && d.deviceId < myId;
   const waiting = others.filter(needsMe);
   return (
     <section className="rounded-2xl bg-card border border-line elevated-1 p-4 mt-4 animate-fade-in">
       <h2 className="flex items-center gap-3 text-lg font-bold text-ink"><span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="lock" className="w-5 h-5" /></span><span className="min-w-0">{t.e2ee.devicesTitle}</span></h2>
       <p className="text-sm text-muted mt-2">{t.e2ee.devicesHelp}</p>
       <p className="mt-2 flex items-start gap-2 rounded-xl bg-gold/15 text-ink text-xs px-3 py-2"><Icon name="alert" className="w-4 h-4 shrink-0 text-gold-dark" /><span>{t.e2ee.notAudited}</span></p>
+      {/* Removed from another device: this one is no longer on the list. Until it starts fresh it can neither read nor be linked. */}
+      {devices.length > 0 && !devices.some(d => d.mine) && (
+        <div role="status" className="mt-2 rounded-xl bg-gold/15 text-ink text-sm px-3 py-2">
+          <p>{t.e2ee.thisRemoved}</p>
+          <button type="button" className="btn !py-1 text-sm mt-2" onClick={async () => { if (await askConfirm(t.e2ee.startFreshConfirm, { danger: true })) { try { await e2ee.startFresh(); reload(); } catch { setMsg(t.e2ee.startFreshFailed); } } }}>{t.e2ee.startFresh}</button>
+        </div>
+      )}
       <ul className="mt-3 divide-y divide-line">
         {devices.map(d => (
           <li key={d.deviceId} className="py-2.5 text-sm text-ink">
             <b>{d.label ?? '—'}</b>{d.mine && <span className="ms-2 text-xs text-green">{t.e2ee.thisDevice}</span>}
             {d.code && <span dir="ltr" className="block text-xs text-muted">{t.e2ee.deviceCode.replace('{code}', d.code)}</span>}
             {needsMe(d) && <span className="block text-xs text-gold-dark">{t.e2ee.awaiting} — {t.e2ee.approveHelp}</span>}
+            {olderUnapproved(d) && <span className="block text-xs text-gold-dark">{t.e2ee.olderUnapproved}</span>}
             {!d.mine && <span className="flex gap-2 mt-1">
-              {needsMe(d) && <button className="btn !py-1 text-xs" onClick={async () => { await e2ee.approveDevice(d.deviceId); reload(); }}>{t.e2ee.approve}</button>}
+              {(needsMe(d) || olderUnapproved(d)) && <button className="btn !py-1 text-xs" onClick={async () => { await e2ee.approveDevice(d.deviceId); reload(); }}>{t.e2ee.approve}</button>}
               <button className="btn btn-ghost !py-1 text-xs" onClick={async () => { if (await askConfirm(t.e2ee.revokeConfirm, { danger: true })) { await e2ee.revokeDevice(d.deviceId); reload(); } }}>{t.e2ee.revoke}</button>
             </span>}
           </li>
@@ -348,7 +376,7 @@ export function EncryptionPanel({ me }: { me: Me }) {
       {bk && !shown && <p className="text-sm text-green mt-2 flex items-center gap-1.5"><Icon name="check" className="w-4 h-4 shrink-0" />{t.e2ee.recoveryOn}</p>}
       <div className="flex flex-wrap gap-2 mt-2">
         {!bk && <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { setShown(await e2ee.backup.enable()); setBk(true); } catch (e) { fail(e); } finally { setBusy(false); } }}>{t.e2ee.recoveryEnable}</button>}
-        {bk && <button className="btn btn-ghost" onClick={async () => { await e2ee.backup.disable(); setBk(false); setShown(''); }}>{t.e2ee.recoveryDisable}</button>}
+        {bk && <button className="btn btn-ghost" onClick={async () => { if (!(await askConfirm(t.e2ee.recoveryDisableConfirm, { danger: true }))) return; await e2ee.backup.disable(); setBk(false); setShown(''); }}>{t.e2ee.recoveryDisable}</button>}
       </div>
       {bk === false && (
         <form className="mt-3 flex gap-2" onSubmit={async e => {

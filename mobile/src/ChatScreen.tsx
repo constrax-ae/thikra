@@ -1,18 +1,49 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { textScale, usePrefs } from './prefs';
+import { alignOwn } from './textDir';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
+import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, avatarSource, type Chat, type CircleDetail, type Me, type Msg } from './api';
+import { api, avatarSource, type Chat, type CircleDetail, type Me, type Msg, mediaSource } from './api';
 import { Bubble, DayDivider, SystemNote, toDate } from './Bubble';
-import { ForwardSheet, MessageActions } from './MessageActions';
+import { setVoiceOrder } from './Voice';
+import { ForwardSheet, InfoSheet, MessageActions } from './MessageActions';
 import { TodayBanner } from './CircleExtras';
-import { AttachMenu, AttachTray, type Picked } from './Attach';
-import { Recorder } from './Recorder';
+import { AttachMenu, AttachTray, type Picked, type UploadState } from './Attach';
+import { discard as discardUpload, retry as retryUpload, useUploads } from './uploads';
+import { PollComposer } from './Poll';
+import { SharePanel } from './Stickers';
+import { ContactSheet, LinkCard, LocationSheet, previewsOn, useLinkPreview } from './Cards';
+import { LockGate, useChatLock } from './ChatLockUi';
+import { chatLock } from './chatLock';
+import { firstLink } from '../../core/links';
+import { beginShare } from './livelocation';
+import { Recorder, readVoiceDraft, type VoiceDraft } from './Recorder';
 import { Archive } from './Archive';
 import { CircleSettings } from './CircleSettings';
 import { live } from './live';
-import { systemText, t } from './i18n';
+import { E2eeError, NetError, e2eeProblem, getE2ee, onChatChange, useE2ee } from './e2ee';
+import { askConfirm } from './feedback';
+import { toast } from './feedback';
+import { typingLabel, useTyping } from './typing';
+import { getSending } from './sending';
+import { RequestBar } from './Requests';
+import { ChatOptions } from './ChatOptions';
+import { Wallpaper } from './Wallpaper';
+import { Viewer, type ViewerItem } from './Viewer';
+import { VideoPlayer } from './VideoPlayer';
+import { mentionQuery, mentionedIds, pickMention } from '../../core/mentions';
+import { plainText } from '../../core/format';
+import { Storage } from 'expo-sqlite/kv-store';
+import { ChatSecuritySheet, NoticeLine, useNotices } from './Security';
+import { cardWord, systemText, t, locale, ltr, lang, isRtl } from './i18n';
+import { usePresence } from './presence';
+import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
-import { Avatar, Badge, IconButton, MessagesSkeleton, Muted, Txt, ask } from './ui';
+import { Avatar, Badge, Button, IconButton, MessagesSkeleton, Muted, Sheet, Txt } from './ui';
 import { dur, elevation, font, radius, space, useIsDark, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 type Tab = 'chat' | 'archive' | 'settings';
@@ -20,31 +51,139 @@ type Tab = 'chat' | 'archive' | 'settings';
 // The last page seen of each chat, kept for this session: reopening a chat paints at once
 // and is then brought up to date (the web does the same).
 const pageCache = new Map<number, Msg[]>();
+// The latest messages of plain chats, kept on the phone so a chat opened with no connection still shows them (T31), as the
+// chat list does. Never encrypted chats: their words would then sit decrypted in ordinary storage. Cleared on sign-out.
+const SAVED_KEY = 'thekra.msgs';
+type Saved = Array<[number, Msg[]]>;   // oldest first; a list, not an object, so the order is kept (number keys sort themselves)
+const savedChats = async (): Promise<Saved> => { try { const x = await Storage.getItem(SAVED_KEY); const v = x ? JSON.parse(x) : []; return Array.isArray(v) ? v : []; } catch { return []; } };
+async function saveChat(id: number, rows: Msg[]) {
+  const keep = (await savedChats()).filter(([c]) => c !== id).slice(-29);   // the 30 most recently opened chats
+  await Storage.setItem(SAVED_KEY, JSON.stringify([...keep, [id, rows.slice(-60)]])).catch(() => {});
+}
 const detailCache = new Map<number, CircleDetail>();
 
-export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: Chat; me: Me; onBack: () => void; onSealed?: (circleId: number) => void; onOpenChat?: (c: Chat) => void }) {
+/** What an encryption mistake says to the person (the web's wording). */
+function encFail(err: unknown): string {
+  const code = err instanceof E2eeError || err instanceof NetError ? err.code : 'generic';
+  if (code === 'untrusted_commit' || code === 'bad_commit') return t.encStuck;
+  if (code === 'not_member') return t.encNotMember;
+  if (['not_ready', 'no_key_packages', 'send_failed', 'device_gone', 'device_unconfirmed'].includes(code)) return t.encNotReady;
+  return t.failed;
+}
+/** A message's client id: random, from the phone's secure source (Hermes has no crypto.randomUUID). */
+const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+
+export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: { chat: Chat; me: Me; onBack: () => void; onSealed?: (circleId: number) => void; onOpenChat?: (c: Chat) => void;
+  /** Open at this message (a reminder or a notification pointed at it). */ focusId?: number }) {
   const p = usePalette();
   const dark = useIsDark();
   const inset = useSafeAreaInsets();
+  // The box rides on the keyboard frame by frame (react-native-keyboard-controller); while the keyboard is up it covers the
+  // home indicator / navigation bar, so the room kept for them shrinks away in step with it.
+  const kb = useReanimatedKeyboardAnimation();
+  const restPad = Math.max(inset.bottom, space.sm);
+  // Shrink only by what the keyboard really covers: a floating keyboard bar (Android) covers nothing, so the room stays.
+  const barPad = useAnimatedStyle(() => ({ paddingBottom: Math.max(space.sm, restPad - Math.abs(kb.height.value)) }));
+  useEffect(() => {
+    // Keep the newest message in sight when the keyboard opens.
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => {
+      setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 80);
+    });
+    return () => show.remove();
+  }, []);
   const s = useMemo(() => styles(p), [p]);
   const [detail, setDetail] = useState<CircleDetail | null>(() => detailCache.get(chat.id) ?? null);
-  const [msgs, setMsgs] = useState<Msg[]>(() => pageCache.get(chat.id) ?? []);
-  const [loaded, setLoaded] = useState(() => pageCache.has(chat.id));
-  const [text, setText] = useState('');
+  // An encrypted chat is decrypted on this phone, and nothing readable from it is cached outside the engine's sealed store.
+  const enc = !!chat.encrypted;
+  const { e2ee } = useE2ee();
+  const removed = !e2ee && e2eeProblem() === 'device_revoked';
+  const [encState, setEncState] = useState<'ok' | 'stuck' | 'waiting' | 'not_member'>('ok');
+  const [security, setSecurity] = useState(false);
+  const [profile, setProfile] = useState(false);
+  const [infoFor, setInfoFor] = useState<Msg | null>(null);
+  const [viewing, setViewing] = useState(-1);
+  const [playing, setPlaying] = useState<import('./api').Attachment | null>(null);
+  // Photos and files on their way (encrypting and uploading can take a while): shown as a sending bubble.
+  const [uploading, setUploading] = useState<UploadState | null>(null);
+  const [isRequest, setIsRequest] = useState(!!chat.request);
+  const [options, setOptions] = useState(false);
+  // Choosing several messages (the web's "select messages"): null = off; a Set (even empty) = on.
+  const [chosen, setChosen] = useState<Set<number> | null>(null);
+  const toggleChosen = (m: Msg) => setChosen(cur => { const n = new Set(cur ?? []); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; });
+  // What waits in the outbox for this chat, redrawn whenever the sender moves something.
+  const [outboxTick, setOutboxTick] = useState(0);
+  const typersOf = useTyping(me.id);
+  const lastTypingSent = useRef(0);
+  // Hear this chat live even if it was created after the socket opened (the server checks membership).
+  useEffect(() => { live.join([chat.id]); const off = live.on(f => { if (f.t === 'open') live.join([chat.id]); }); return off; }, [chat.id]);
+  /** The box changed: "typing…" to the others, at most one frame every 2.5 s (the web's rule). */
+  const typed = (v: string) => {
+    setText(v);
+    if (v && Date.now() - lastTypingSent.current > 2500) { lastTypingSent.current = Date.now(); live.send({ t: 'typing', circle: chat.id, on: true, kind: 'text' }); }
+  };
+  const notices = useNotices(chat.id, enc);
+  const encDraft = useRef<{ body: string; reply: number | null; cid: string } | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>(() => (enc ? [] : pageCache.get(chat.id) ?? []));
+  const [loaded, setLoaded] = useState(() => !enc && pageCache.has(chat.id));
+  const draftKey = `tamtim_draft_${me.id}_${chat.id}`;
+  const [text, setText] = useState(() => { if (enc) return ''; try { return Storage.getItemSync(draftKey) ?? ''; } catch { return ''; } });
+  // Where the caret is, for @mentions; `place` moves it once after a name is picked in.
+  const [caret, setCaret] = useState(0);
+  const [place, setPlace] = useState<{ start: number; end: number } | undefined>(undefined);
   const [acting, setActing] = useState<Msg | null>(null);   // the message a long press opened
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
+  // Choosing Reply or Edit puts the cursor in the box with the keyboard up, as every messenger does. The short wait
+  // lets the menu's sheet finish closing first (Android will not raise the keyboard for a field under a closing modal).
+  const prefsNow = usePrefs();
+  const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const [editing, setEditing] = useState<Msg | null>(null);
+  // The message menu takes the box's focus away first: Android hands focus back to the last focused field when a sheet
+  // closes, and with it the keyboard, so every React / Copy / Pin / Select raised the keyboard by itself. Reply and Edit
+  // still bring it up, on purpose, through the effect below.
+  const openActions = (m: Msg) => { composer.current?.blur(); Keyboard.dismiss(); setActing(m); };
+  useEffect(() => {
+    if (!replyTo && !editing) return;
+    const id = setTimeout(() => composer.current?.focus(), 350);
+    return () => clearTimeout(id);
+  }, [replyTo, editing]);
+  // A draft is kept per chat as it is typed (plain chats only), and cleared when it is sent.
+  useEffect(() => {
+    if (enc) return;
+    const id = setTimeout(() => { try { if (text.trim() && !editing) Storage.setItemSync(draftKey, text); else Storage.removeItemSync(draftKey); } catch { /* no draft, the chat still works */ } }, 400);
+    return () => clearTimeout(id);
+  }, [text, editing, enc, draftKey]);
   const [attachOpen, setAttachOpen] = useState(false);
   const [picked, setPicked] = useState<Picked[]>([]);
-  const [recording, setRecording] = useState(false);
+  const [polling, setPolling] = useState(false);
+  // Chat lock: the gate before locking (or before showing a locked chat that is not open on this phone).
+  const { unlocked: unlockedNow } = useChatLock();
+  const [gate, setGate] = useState<null | 'lock' | 'open'>(null);
+  const lockedHere = !!(detail?.locked ?? chat.locked);
+  async function setLocked(lock: boolean) {
+    try { await api(`/circles/${chat.id}/prefs`, { method: 'PATCH', body: { locked: lock } }); await loadDetail(); toast(lock ? t.priv.lockChat : t.priv.unlockChat); }
+    catch { toast(t.failed); }
+  }
+  const [sharing, setSharing] = useState(false);
+  const [placing, setPlacing] = useState(false);   // the location sheet
+  const [carding, setCarding] = useState(false);   // the contact sheet
+  // A recording left unsent in this chat comes back, ready to listen to and send or delete (the web's voice drafts).
+  const [voiceDraft, setVoiceDraft] = useState<VoiceDraft | null>(() => readVoiceDraft(chat.id));
+  const [recording, setRecording] = useState(() => !!readVoiceDraft(chat.id));
+  // Hold to record (the web's gesture): while the mic is held the recorder only listens; letting go sends, sliding toward the
+  // middle cancels, sliding up locks it (then it is the same as a tap). `end` carries the finger's decision to the recorder.
+  const [holding, setHolding] = useState(false);
+  const [recEnd, setRecEnd] = useState<{ kind: 'send' | 'cancel'; n: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Msg[]>([]);
+  const [looking, setLooking] = useState(false);   // a search is on its way: no "nothing matches" yet
   const [failed, setFailed] = useState(false);
   const [pins, setPins] = useState<Msg[]>([]);
   const [pinIdx, setPinIdx] = useState(0);
   const [forwarding, setForwarding] = useState<Msg | null>(null);
   const [starredOnly, setStarredOnly] = useState(false);   // the search panel's "Starred" view
+  // Scrolled up into the past: a round "jump to the latest" button, as on the web.
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const [tab, setTab] = useState<Tab>(chat.openInvite ? 'settings' : chat.openArchive ? 'archive' : 'chat');
   const list = useRef<FlatList<Msg>>(null);
   const sending = useRef(false);
@@ -53,24 +192,50 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
   /** The pinned messages, newest first, as the web loads them. */
   const loadPins = useCallback(() => api<Msg[]>(`/circles/${chat.id}/pins`).then(l => { setPins(l); setPinIdx(0); }).catch(() => {}), [chat.id]);
   useEffect(() => { void loadPins(); }, [loadPins]);
+  // Your stars in this chat, as ids (the web's starredIds): the message list itself carries no star, so the bubbles,
+  // the menu's Star/Unstar and the selection bar's Star/Unstar all read this set.
+  const [starredIds, setStarredIds] = useState<Set<number>>(new Set());
+  const loadStars = useCallback(() => api<Array<{ id: number }>>(`/circles/${chat.id}/starred`).then(r => setStarredIds(new Set(r.map(x => x.id)))).catch(() => {}), [chat.id]);
+  useEffect(() => { void loadStars(); }, [loadStars]);
   // Roles and members change without a live event (a transfer, a promotion on another phone):
   // opening Settings always shows the circle as it is now.
-  useEffect(() => { if (tab === 'settings') void loadDetail(); }, [tab]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (tab === 'settings') void loadDetail(); }, [tab]);
+  // Android's back button / gesture: from group info or the archive it returns to the chat, as the arrow at the top does.
+  useEffect(() => {
+    if (tab === 'chat') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setTab('chat'); return true; });
+    return () => sub.remove();
+  }, [tab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDetail = useCallback(() => api<CircleDetail>(`/circles/${chat.id}`).then(d => { detailCache.set(chat.id, d); setDetail(d); }).catch(() => {}), [chat.id]);
 
   /** Everything from the start: a reaction, an edit or a delete changes a message already on screen. */
   const reload = useCallback(async () => {
     try {
-      const all = await api<Msg[]>(`/circles/${chat.id}/messages`);
-      setMsgs(all); pageCache.set(chat.id, all);
+      const rows = await api<Msg[]>(`/circles/${chat.id}/messages`);
+      if (enc && !e2ee) return;   // the engine is still opening: the skeleton stays until it can decrypt
+      const all = enc ? (await e2ee!.decryptRows(chat.id, rows as never)) as unknown as Msg[] : rows;
+      setMsgs(all); if (!enc) { pageCache.set(chat.id, all); void saveChat(chat.id, all); }
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);
       const top = Math.max(0, ...all.map(m => m.seq ?? 0));
       if (top) api(`/circles/${chat.id}/read`, { body: { seq: top } }).catch(() => {});
-    } catch { setFailed(true); }
-    finally { setLoaded(true); }
-  }, [chat.id]);
+    } catch {
+      setFailed(true);
+      if (!enc) { const saved = (await savedChats()).find(([c]) => c === chat.id)?.[1]; if (saved?.length) setMsgs(m => (m.length ? m : saved)); }
+    }
+    finally { if (!enc || e2ee) setLoaded(true); }
+  }, [chat.id, enc, e2ee]);
+
+  // The engine's view of this chat (paused, waiting for keys, not yet a member), and a reload whenever it learns something about it.
+  useEffect(() => {
+    if (!enc || !e2ee) return;
+    let on = true;
+    const look = () => { e2ee.status(chat.id).then(s => { if (on) setEncState(s); }).catch(() => {}); };
+    look();
+    const off = onChatChange(c => { if (c === chat.id || c === null) { look(); void reload(); } });
+    return () => { on = false; off(); };
+  }, [enc, e2ee, chat.id, reload]);
 
   useEffect(() => {
     loadDetail(); reload();
@@ -78,6 +243,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
     const off = live.on(f => {
       if (f.t === 'open') { reload(); return; }
       if (f.circle !== chat.id) return;
+      // The group itself changed (name, photo, rules, members) or someone asks to join: its details again, as on the web.
+      if (f.t === 'circle' || f.t === 'join_requests') { loadDetail(); return; }
       if (f.t === 'receipt') loadDetail(); else { reload(); void loadPins(); }
     });
     const id = setInterval(reload, 12000);
@@ -86,22 +253,81 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
 
   // Search inside the chat, as the web's search panel does.
   useEffect(() => {
-    if (searching && starredOnly) { api<Msg[]>(`/circles/${chat.id}/starred`).then(setResults).catch(() => setResults([])); return; }
-    if (!searching || !query.trim()) { setResults([]); return; }
-    const h = setTimeout(() => api<Msg[]>(`/circles/${chat.id}/search?q=${encodeURIComponent(query.trim())}`).then(setResults).catch(() => setResults([])), 250);
-    return () => clearTimeout(h);
-  }, [query, searching, starredOnly, chat.id]);
+    // An encrypted chat: the starred list comes back as ciphertext and is decrypted here; search runs over this phone's
+    // own decrypted copy (the server cannot search what it cannot read), as on the web.
+    if (searching && starredOnly) { setLooking(true); api<Msg[]>(`/circles/${chat.id}/starred`).then(r => (enc && e2ee ? e2ee.decryptRows(chat.id, r as never) as unknown as Promise<Msg[]> : r)).then(setResults).catch(() => setResults([])).finally(() => setLooking(false)); return; }
+    if (!searching || !query.trim()) { setResults([]); setLooking(false); return; }
+    setLooking(true);
+    let gone = false;
+    const h = setTimeout(() => (enc && e2ee ? e2ee.search(chat.id, query.trim()) as unknown as Promise<Msg[]> : api<Msg[]>(`/circles/${chat.id}/search?q=${encodeURIComponent(query.trim())}`))
+      .then(r => { if (!gone) setResults(r); }).catch(() => { if (!gone) setResults([]); })
+      .finally(() => { if (!gone) setLooking(false); }), 250);
+    return () => { gone = true; clearTimeout(h); };
+  }, [query, searching, starredOnly, chat.id, enc, e2ee]);
 
-  const shown = useMemo(() => msgs.filter(m => !m.deleted), [msgs]);
+  useEffect(() => {
+    const s = getSending();
+    if (!s || enc) return;
+    return s.sender.subscribe(e => {
+      if (e.circle !== undefined && e.circle !== chat.id) return;
+      if (e.type === 'sent') void reload();
+      if (e.type === 'failed') toast(t.failed);
+      setOutboxTick(n => n + 1);
+    });
+  }, [enc, chat.id, reload]);
+  const waiting = useMemo<Msg[]>(() => {
+    const s = getSending();
+    if (!s || enc) return [];
+    return s.box.list(chat.id).map((i, n) => ({
+      id: -(n + 1), cid: i.cid, userId: me.id, author: me.name, kind: 'text' as const, body: i.body, deleted: 0,
+      createdAt: new Date(i.at).toISOString(), replyToId: i.replyTo, pending: !i.failed, failed: i.failed,
+    }));
+  }, [enc, chat.id, me.id, me.name, outboxTick, msgs]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const uploadingMsg = useMemo<Msg | null>(() => uploading && {
+    id: -1000, cid: 'uploading', userId: me.id, author: me.name, kind: 'text', body: uploading.caption, deleted: 0, createdAt: new Date().toISOString(),
+    pending: !uploading.failed, failed: uploading.failed ? 'upload' : undefined,
+    attachments: uploading.items.map((x, i) => ({ id: -1000 - i, kind: x.isFile ? 'file' : x.isVideo ? 'video' : 'image', name: x.name, w: x.w ?? null, h: x.h ?? null, thumb: null, localUri: x.isFile ? undefined : x.uri })),
+  }, [uploading, me.id, me.name]);
+  // Deleted messages stay in place as a note ("This message was deleted"), as on the web.
+  // Photos, videos and files of a plain chat in the resumable outbox (uploads.ts): one sending bubble each, until the server has the message.
+  const queued = useUploads(chat.id);
+  const queuedMsgs = useMemo<Msg[]>(() => queued.map(({ job }, k) => ({
+    id: -2000 - k * 10, cid: job.cid, userId: me.id, author: me.name, kind: 'text', body: job.caption, deleted: 0, createdAt: new Date(job.at).toISOString(),
+    pending: !job.failed, failed: job.failed ? 'upload' : undefined,
+    attachments: job.files.map((f, i) => ({ id: -2000 - k * 10 - i, kind: f.isFile ? 'file' : f.isVideo ? 'video' : 'image', name: f.name, w: f.w, h: f.h, thumb: null, localUri: f.isFile ? undefined : f.path })),
+  }) as Msg), [queued, me.id, me.name]);
+  const queuedState = (cid?: string) => { const q = cid ? queued.find(x => x.job.cid === cid) : undefined; return q && { progress: q.progress, waiting: q.waiting, failed: !!q.job.failed, cancel: () => { void discardUpload(q.job.cid); }, retry: () => retryUpload(q.job.cid) }; };
+  const shown = useMemo(() => [...msgs.map(m => (starredIds.has(m.id) !== !!m.starred ? { ...m, starred: starredIds.has(m.id) } : m)), ...waiting, ...(uploadingMsg ? [uploadingMsg] : []), ...queuedMsgs], [msgs, waiting, uploadingMsg, queuedMsgs, starredIds]);
+  // The "N unread messages" line where the person stopped (the web's unreadMark). Fixed at the count the chat was opened with,
+  // so it stays put while they read on; only other people's messages count, and with nothing older loaded there is no line.
+  const openedUnread = useRef(chat.unread ?? 0);
+  const unreadAt = useMemo(() => {
+    const n = openedUnread.current;
+    if (!n) return { id: 0, count: 0 };
+    const others = shown.filter(m => !m.pending && m.kind !== 'system' && m.userId !== me.id);
+    const first = others[others.length - Math.min(n, others.length)];
+    return first && shown.indexOf(first) > 0 ? { id: first.id, count: Math.min(n, others.length) } : { id: 0, count: 0 };
+  }, [shown, me.id]);
   // Newest first for the inverted list: it opens at the latest message with no jump from the top.
   const rev = useMemo(() => [...shown].reverse(), [shown]);
+  // The order voice notes play on in (one ends, the next voice note right after it starts). A view-once note never plays on.
+  useEffect(() => { setVoiceOrder(shown.map(m => ({ id: m.id, voice: m.kind === 'voice' && !m.viewOnce }))); }, [shown]);
+  useEffect(() => () => setVoiceOrder([]), []);
   // A pinned message you deleted for yourself is not shown in the banner either.
-  const visiblePins = useMemo(() => (loaded ? pins.filter(x => shown.some(m => m.id === x.id)) : pins), [pins, shown, loaded]);
+  // In an encrypted chat the server's copy of a pin is ciphertext: show the message as this phone decrypted it.
+  const visiblePins = useMemo(() => {
+    const ps = loaded ? pins.filter(x => shown.some(m => m.id === x.id)) : enc ? [] : pins;
+    return enc ? ps.map(x => shown.find(m => m.id === x.id) ?? x) : ps;
+  }, [pins, shown, loaded, enc]);
   const members = detail?.members ?? [];
   const kind = detail?.kind ?? chat.kind;
   // A one-to-one chat: the other person, and whether you blocked them (the web's Block button).
   const other = kind === 'direct' ? detail?.members.find(m => m.id !== me.id) : undefined;
   const [blocked, setBlocked] = useState(false);
+  // Online now, or when they were last seen (the server applies their privacy choice and blocks), under the name.
+  // Asked again the moment a block ends (the server hides it across a block), not at the next minute's check.
+  const presence = usePresence(other && !blocked ? [other.id] : []).get(other?.id ?? -1);
+  const presenceLine = !other || blocked || !presence ? '' : presence.online ? t.online : presence.lastSeen ? lastSeenText(presence.lastSeen, new Date(), lang, t) : '';
   useEffect(() => {
     if (!other) return;
     api<Array<{ id: number }>>('/me/blocks').then(l => setBlocked(l.some(x => x.id === other.id))).catch(() => {});
@@ -111,30 +337,132 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
     setBlocked(on);
     try { await api(`/users/${other.id}/block`, { body: { on } }); } catch { setBlocked(!on); }
   }
-  const toggleBlock = () => (blocked ? void setBlock(false) : ask(t.block, `${t.block} ${other?.name ?? ''}?`, t.block, t.cancel, () => { void setBlock(true); }));
+  const toggleBlock = () => (blocked ? void setBlock(false) : void askConfirm({ title: t.block, body: t.req.blockConfirm.replace('{name}', other?.name ?? ''), ok: t.block, danger: true }).then(yes => { if (yes) void setBlock(true); }));
   const tabs: Tab[] = kind === 'direct' ? ['chat'] : kind === 'group' ? ['chat', 'settings'] : ['chat', 'archive', 'settings'];
+
+  // A group where only admins send: members see a notice instead of the message box.
+  const adminsOnly = kind !== 'direct' && detail?.sendPolicy === 'admins' && detail.role !== 'owner' && detail.role !== 'admin';
+  // A link being written gets its preview from the server (not while editing, and not in an encrypted chat, as on the web).
+  const linkPreview = useLinkPreview(editing || enc ? null : firstLink(text), previewsOn(), chat.id);
+
+  /** A sticker or a GIF: a card message (the server's /cards; in an encrypted chat, inside the encrypted message). */
+  async function sendCard(card: { type: 'sticker'; pack: string; id: string } | { type: 'gif'; id: string } | { type: 'contact'; name: string; phones: string[] }
+    | { type: 'location'; lat: number; lng: number; accuracy: number | null; label: string | null }) {
+    const quote = replyTo;
+    setSharing(false); setReplyTo(null); setPlacing(false); setCarding(false);
+    try {
+      if (enc) {
+        if (card.type === 'gif') { toast(t.noGifEnc); return; }
+        if (!e2ee) throw new E2eeError('not_ready');
+        await e2ee.sendText(chat.id, '', { replyTo: quote?.id ?? null, card: card as never });
+      } else await api(`/circles/${chat.id}/cards`, { body: { ...card, client_msg_id: newCid(), reply_to: quote?.id ?? null } });
+      await reload();
+      setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+    } catch (e) { setReplyTo(quote); toast(enc ? encFail(e) : t.failed); }
+  }
+
+  /** Live location (not in encrypted chats): the card is sent, then this phone keeps it moving until it ends. */
+  async function sendLive(fix: { lat: number; lng: number; accuracy: number }, minutes: number) {
+    setPlacing(false);
+    try {
+      const r = await api<{ id: number }>(`/circles/${chat.id}/cards`, { body: { type: 'live', lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, minutes, client_msg_id: newCid() } });
+      beginShare(r.id, chat.id, Date.now() + minutes * 60_000);
+      await reload();
+      setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+    } catch { toast(t.failed); }
+  }
 
   async function send() {
     const body = text.trim();
     if (!body || sending.current) return;
+    // An edit that changes nothing just closes: saving it would mark the message "edited" for everyone.
+    if (editing && body === (editing.body ?? '').trim()) { setEditing(null); setText(''); return; }
     sending.current = true;
     const wasEditing = editing, wasReply = replyTo;
     setText(''); setEditing(null); setReplyTo(null);
     try {
-      if (wasEditing) await api(`/messages/${wasEditing.id}`, { method: 'PATCH', body: { body } });
-      else await api(`/circles/${chat.id}/messages`, { body: { body, client_msg_id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, reply_to: wasReply?.id ?? null } });
+      if (enc) {
+        // Encrypted on this phone, then sent. The same words sent again after a failure keep the same id, so a message
+        // the server already holds is never made twice.
+        if (!e2ee) throw new E2eeError('not_ready');
+        if (wasEditing) await e2ee.edit(chat.id, wasEditing.id, body);
+        else {
+          const reply = wasReply?.id ?? null;
+          const d = encDraft.current && encDraft.current.body === body && encDraft.current.reply === reply ? encDraft.current : { body, reply, cid: newCid() };
+          encDraft.current = d;
+          await e2ee.sendText(chat.id, body, { cid: d.cid, replyTo: reply, mentions: kind === 'direct' ? [] : mentionedIds(body, members.filter(x => x.id !== me.id)) });
+          encDraft.current = null;
+        }
+      } else if (wasEditing) await api(`/messages/${wasEditing.id}`, { method: 'PATCH', body: { body } });
+      else {
+        // Into the outbox (kept on the phone) and on screen at once; the sender takes it from there, now or when the signal returns.
+        const s = getSending();
+        if (!s) throw new Error('not signed in');
+        s.box.add({ cid: newCid(), circle: chat.id, body, replyTo: wasReply?.id ?? null, at: Date.now(), mentions: kind === 'direct' ? [] : mentionedIds(body, members.filter(x => x.id !== me.id)),
+          preview: linkPreview.found && body.includes(linkPreview.found.asked) ? linkPreview.found.asked : undefined });
+        setOutboxTick(n => n + 1);
+        s.sender.kick();
+        setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+        return;
+      }
       await reload();
       setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
-    } catch { setText(body); setEditing(wasEditing); setReplyTo(wasReply); }
+    } catch (e) { setText(body); setEditing(wasEditing); setReplyTo(wasReply); if (enc) toast(encFail(e)); }
     finally { sending.current = false; }
   }
 
+  // Going to a message (a starred one, a reply, a pin, a reminder): the rows have different heights and those not yet
+  // drawn are unmeasured, so the first scroll can land a screen away (#21). On a miss: move near it by the average
+  // height, then aim again once those rows are drawn, a few times. The message then glows briefly so the eye finds it.
+  const [flash, setFlash] = useState<number | null>(null);
+  const aim = useRef({ index: -1, tries: 0 });
   const jumpTo = (id: number) => {
     setSearching(false); setQuery('');
     const index = rev.findIndex(m => m.id === id);
-    if (index >= 0) setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 }), 80);
+    if (index < 0) return;
+    aim.current = { index, tries: 0 };
+    setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 }), 80);
+    setFlash(id); setTimeout(() => setFlash(f => (f === id ? null : f)), 2000);
   };
+  const missed = (e: { index: number; averageItemLength: number }) => {
+    list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false });
+    if (aim.current.index !== e.index || aim.current.tries++ >= 5) return;
+    setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: true, viewPosition: 0.4 }), 220);
+  };  // Opened for one message (a reminder rang): go to it once the messages are there.
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focusId || focused.current || !loaded || !rev.some(m => m.id === focusId)) return;
+    focused.current = true;
+    jumpTo(focusId);
+  }, [focusId, loaded, rev]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+
+  // Who an "@…" being typed could be: other members whose name contains what was typed after the "@".
+  const asking = kind !== 'direct' && !editing ? mentionQuery(text, caret) : null;
+  const candidates = asking ? members.filter(m => m.id !== me.id && m.name.toLowerCase().includes(asking.query.toLowerCase())).slice(0, 5) : [];
+  const pick = (name: string) => {
+    if (!asking) return;
+    const r = pickMention(text, caret, asking.start, name);
+    setText(r.text); setCaret(r.caret); setPlace({ start: r.caret, end: r.caret });
+  };
+  // The chosen messages, and what may be done to all of them at once.
+  const chosenMsgs = chosen ? shown.filter(x => chosen.has(x.id)) : [];
+  const allStarred = chosenMsgs.length > 0 && chosenMsgs.every(x => x.starred);
+  const manager = detail?.role === 'owner' || detail?.role === 'admin';
+  const canDeleteAll = (x: Msg) => {
+    const age = Date.now() - toDate(x.createdAt).getTime();
+    return manager && kind !== 'direct' ? age < 7 * 24 * 3600_000 : x.userId === me.id && age < 48 * 3600_000;
+  };
+  const bulk = async (fn: (x: Msg) => Promise<unknown>) => {
+    try { for (const x of chosenMsgs) await fn(x); } catch { toast(t.failed); }
+    setChosen(null); void reload(); void loadPins(); void loadStars();
+  };
+  // Every photo in the chat, oldest first, for the viewer's swiping.
+  // An encrypted chat's photos and videos for its info screen's media grid (the server's list cannot show them).
+  const encMedia = useMemo<ViewerItem[]>(() => shown.flatMap(m => (m.attachments ?? []).filter(a => (a.kind === 'image' || a.kind === 'video') && !!a.enc && !a.localUri && a.id > 0 && !m.viewOnce)
+    .map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))).reverse(), [shown]);
+  const photos = useMemo<ViewerItem[]>(() => shown.flatMap(m => (m.attachments ?? []).filter(a => a.kind === 'image' && !a.localUri && a.id > 0).map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))), [shown]);
+  const typingNow = typingLabel(typersOf(chat.id), t, kind !== 'direct');
   const subtitle = kind === 'direct' ? '' : members.length === 1 ? t.oneMember : `${members.length || chat.members || 1} ${t.members}`;
   const sameBlock = (a?: Msg, b?: Msg) =>
     !!a && !!b && a.kind !== 'system' && b.kind !== 'system' && a.userId === b.userId &&
@@ -142,36 +470,83 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
   const dayKey = (m?: Msg) => (m ? toDate(m.createdAt).toDateString() : '');
 
   return (
-    <KeyboardAvoidingView style={s.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {/* Header: back, who this is, and what you can do here. */}
+    <KeyboardAvoidingView style={s.wrap} behavior="padding">
+      {/* Header: back, who this is, and what you can do here. While choosing messages: what to do with them. */}
       <View style={[s.head, { paddingTop: inset.top + 4 }]}>
+        {chosen ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: space.sm, minHeight: 56 }}>
+            <IconButton name="x" label={t.pick.cancel} onPress={() => setChosen(null)} />
+            <Txt weight="medium" style={{ flex: 1 }} accessibilityLiveRegion="polite">{chosen.size ? t.pick.count.replace('{n}', String(chosen.size)) : t.pick.none}</Txt>
+            <IconButton name="forward" label={t.pick.forward} onPress={() => { const f = chosenMsgs.find(x => x.kind === 'text' && !!x.body); if (f) { setForwarding(f); setChosen(null); } }} />
+            <IconButton name={allStarred ? 'star-fill' : 'star'} label={allStarred ? t.pick.unstar : t.pick.star} onPress={() => bulk(x => api(`/messages/${x.id}/star`, { body: { on: !allStarred } }))} />
+            <IconButton name="hide" label={t.pick.delMe} onPress={() => bulk(x => api(`/messages/${x.id}/hide`, { body: {} }))} />
+            {chosenMsgs.length > 0 && chosenMsgs.every(canDeleteAll) && (
+              <IconButton name="trash" label={t.pick.delAll} onPress={async () => {
+                if (await askConfirm({ title: t.pick.delAll, body: '', ok: t.pick.delAll, danger: true })) await bulk(x => (enc ? getE2ee()!.remove(chat.id, x.id) : api(`/messages/${x.id}`, { method: 'DELETE' })));
+              }} />
+            )}
+          </View>
+        ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
-          <IconButton name="arrow-back" label={t.back} onPress={onBack} />
-          <Avatar name={detail?.name ?? chat.name} kind={kind} size={40} photo={other ? avatarSource(other.id, other.avatarAt) : undefined} />
+          <IconButton name="arrow-back" label={t.back} onPress={tab === 'chat' ? onBack : () => setTab('chat')} />
+          {/* Tapping the photo or name opens the group's info and settings (as in WhatsApp); back returns to the chat. */}
+          {tab !== 'chat' ? (
+            <Txt accessibilityRole="header" size="bodyLg" weight="heavy" numberOfLines={1} style={{ flex: 1 }}>
+              {tab === 'archive' ? t.archiveTab : kind === 'group' ? t.groupInfo : t.circleInfo}
+            </Txt>
+          ) : (
+          <Pressable disabled={tabs.length < 2 && !other} onPress={() => (other ? setProfile(true) : setTab('settings'))} accessibilityRole="button" accessibilityLabel={other ? detail?.name ?? chat.name : `${detail?.name ?? chat.name} · ${t.settingsTab}`}
+            style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: pressed ? 0.6 : 1 })}>
+          <Avatar name={detail?.name ?? chat.name} kind={kind} size={40} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Txt size="bodyLg" weight="medium" numberOfLines={1}>{detail?.name ?? chat.name}</Txt>
-            {!!subtitle && <Muted numberOfLines={1}>{subtitle}</Muted>}
-          </View>
-          {kind === 'circle' && !!detail?.agentActive && <View style={{ marginEnd: tab === 'chat' ? 0 : space.sm }}><Badge tone="warn">{t.agentDocumenting}</Badge></View>}
-          {!!other && tab === 'chat' && <IconButton name="ban" label={blocked ? t.unblock : t.block} onPress={toggleBlock} active={blocked} />}
-          {tab === 'chat' && <IconButton name={searching ? 'x' : 'search'} label={t.searchChats} onPress={() => { setSearching(v => !v); setQuery(''); setStarredOnly(false); }} active={searching} />}
-        </View>
-        {tabs.length > 1 && (
-          <View style={{ flexDirection: 'row', paddingHorizontal: space.md }}>
-            {tabs.map(k => (
-              <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} onPress={() => setTab(k)}
-                style={{ paddingHorizontal: space.md, paddingVertical: space.sm + 2, borderBottomWidth: 2.5, borderBottomColor: tab === k ? p.green : 'transparent' }}>
-                <Txt weight={tab === k ? 'heavy' : 'medium'} color={tab === k ? 'green' : 'muted'}>
-                  {k === 'chat' ? t.chatTab : k === 'archive' ? t.archiveTab : t.settingsTab}
-                </Txt>
+            {enc && other ? (
+              // One to one and encrypted: the lock sits by the name (it still opens the security panel), so the line under
+              // the name has its full width for "last seen today at 2:49 pm".
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Txt size="bodyLg" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{detail?.name ?? chat.name}</Txt>
+                <Pressable onPress={() => setSecurity(true)} accessibilityRole="button" accessibilityLabel={t.e2ee.headerMore} hitSlop={8}>
+                  <Icon name="lock" size={13} color={p.green} />
+                </Pressable>
+              </View>
+            ) : <Txt size="bodyLg" weight="medium" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{detail?.name ?? chat.name}</Txt>}
+            {typingNow ? (
+              <Txt size="caption" color="green" numberOfLines={1} accessibilityLiveRegion="polite">{typingNow}</Txt>
+            ) : enc && !other ? (
+              <Pressable onPress={() => setSecurity(true)} accessibilityRole="button" accessibilityLabel={t.e2ee.headerMore} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Icon name="lock" size={12} color={p.green} />
+                <Txt size="caption" color="green" numberOfLines={1} style={{ flexShrink: 1 }}>{subtitle ? `${t.encPrivate} · ${subtitle}` : t.encPrivate}</Txt>
               </Pressable>
-            ))}
+            ) : other ? (!!presenceLine && (
+              // The column's full width, not the text's measured one: Android measures mixed Arabic and digits ("2:49 م") a
+              // little short and cut the line although the space was there.
+              <Txt size="caption" color={presence?.online ? 'green' : 'muted'} numberOfLines={1} style={{ alignSelf: 'stretch' }}>{presenceLine}</Txt>))
+              : !!subtitle && <Muted numberOfLines={1}>{subtitle}</Muted>}
+            {!!detail?.disappearSeconds && !typingNow && (
+              // Disappearing messages are on: said under the name, as the web's badge does.
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Icon name="clock" size={11} color={p.muted} />
+                <Txt size="caption" color="muted" numberOfLines={1}>{detail.disappearSeconds >= 7776000 ? t.priv.d90 : detail.disappearSeconds >= 604800 ? t.priv.d7 : t.priv.d1}</Txt>
+              </View>
+            )}
           </View>
+          </Pressable>
+          )}
+          {kind === 'circle' && !!detail?.agentActive && <View style={{ marginEnd: tab === 'chat' ? 0 : space.sm }}><Badge tone="warn">{t.agentDocumenting}</Badge></View>}
+          {/* The tools sit close together (40 wide, no gap; still a 46-pt touch area with the hit slop) so the name keeps
+              room: with the gaps of 44-wide buttons a circle's name was cut to "QA Andr…" (#31). */}
+          {tab === 'chat' && (
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {kind === 'circle' && <IconButton size={40} name="archive" label={t.archiveTab} onPress={() => setTab('archive')} />}
+              <IconButton size={40} name={searching ? 'x' : 'search'} label={t.searchChats} onPress={() => { setSearching(v => !v); setQuery(''); setStarredOnly(false); }} active={searching} />
+              {!isRequest && <IconButton size={40} name="more" label={t.priv.chatOptions} onPress={() => { if (!detail) void loadDetail(); setOptions(true); }} />}
+            </View>
+          )}
+        </View>
         )}
       </View>
 
       {tab === 'settings' ? (
-        <CircleSettings chat={chat} detail={detail} me={me} reload={loadDetail} openInvite={chat.openInvite} onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} onOpenChat={onOpenChat} />
+        <CircleSettings chat={chat} detail={detail} me={me} reload={loadDetail} openInvite={chat.openInvite} onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} onOpenChat={onOpenChat} encMedia={chat.encrypted ? encMedia : undefined} />
       ) : tab === 'archive' ? (
         <Archive chat={chat} detail={detail} />
       ) : (
@@ -191,12 +566,12 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
                 <Txt size="small" weight="medium" style={{ color: starredOnly ? p.onBrand : p.green }}>{t.starred}</Txt>
               </Pressable>
               <FlatList data={results} keyExtractor={m => `r${m.id}`} keyboardShouldPersistTaps="handled"
-                ListEmptyComponent={starredOnly ? <Muted style={{ textAlign: 'center', padding: space.sm }}>{t.starredNone}</Muted>
+                ListEmptyComponent={looking ? <ActivityIndicator color={p.green} style={{ padding: space.sm }} /> : starredOnly ? <Muted style={{ textAlign: 'center', padding: space.sm }}>{t.starredNone}</Muted>
                   : query.trim() ? <Muted style={{ textAlign: 'center', padding: space.sm }}>{t.chatNoMatch}</Muted> : undefined}
                 renderItem={({ item: m }) => (
                   <Pressable onPress={() => jumpTo(m.id)} style={({ pressed }) => [{ padding: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.greenSoft }]}>
-                    <Muted>{m.author} · {toDate(m.createdAt).toLocaleDateString()}</Muted>
-                    <Txt size="small" numberOfLines={2}>{m.body || m.transcript}</Txt>
+                    <Muted>{m.author} · {ltr(toDate(m.createdAt).toLocaleDateString(locale()))}</Muted>
+                    <Txt size="small" numberOfLines={2}>{m.body ? plainText(m.body) : m.transcript}</Txt>
                   </Pressable>
                 )} />
             </View>
@@ -214,117 +589,303 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat }: { chat: C
                 <Icon name="pin" size={16} color={p.goldDark} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Txt size="caption" weight="heavy" style={{ color: p.goldDark }}>{t.pinnedLabel}{visiblePins.length > 1 ? ` ${Math.min(pinIdx, visiblePins.length - 1) + 1}/${visiblePins.length}` : ''}</Txt>
-                  <Txt size="small" numberOfLines={1}>{pm.kind === 'voice' ? t.voice : pm.body || pm.transcript || '📎'}</Txt>
+                  <Txt size="small" numberOfLines={1}>{pm.waiting ? t.encWaiting : pm.undecryptable ? t.encCantRead : pm.kind === 'voice' ? t.voice : pm.body || pm.transcript || cardWord(pm.card?.type) || '📎'}</Txt>
                 </View>
               </Pressable>
             );
           })()}
 
+          {enc && (!e2ee || encState !== 'ok') && (
+            // The encryption's state as a strip at the top, under the header like the pinned bar (it used to sit above the
+            // box and push it and the messages up): setting up, paused, not yet a member, or this phone was removed.
+            <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm,
+              backgroundColor: encState === 'stuck' || removed ? p.dangerSoft : p.greenSoft, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+              <Icon name="lock" size={15} color={encState === 'stuck' || removed ? p.danger : p.green} />
+              <Txt size="caption" numberOfLines={removed ? 4 : 2} color={encState === 'stuck' || removed ? 'danger' : 'ink'} style={{ flex: 1, lineHeight: 17 }}>
+                {!e2ee ? (removed ? t.e2ee.thisRemoved : t.encSetup) : encState === 'stuck' ? t.e2ee.stuck : encState === 'not_member' ? t.e2ee.notMember : t.e2ee.waiting}
+              </Txt>
+              {/* Removed from the account (on another device): the way back is on My devices, not a wait. */}
+              {!e2ee && removed && <Button label={t.e2ee.devicesTitle} kind="soft" onPress={() => router.push('/devices')} style={{ minHeight: 32, paddingHorizontal: space.sm }} />}
+            </View>
+          )}
+
           <View style={{ flex: 1, backgroundColor: p.wall }}>
+            <Wallpaper value={detail?.wallpaper} />
             {!loaded && shown.length === 0 ? <MessagesSkeleton /> : (
               <FlatList
-                ref={list} data={rev} keyExtractor={m => String(m.id)} inverted
-                onScrollToIndexFailed={e => setTimeout(() => list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: true }), 50)}
+                ref={list} data={rev} keyExtractor={m => m.cid ?? String(m.id)} inverted
+                onScroll={e => { const away = e.nativeEvent.contentOffset.y > 600; if (away !== awayFromLatest) setAwayFromLatest(away); }} scrollEventThrottle={100}
+                onScrollToIndexFailed={missed} extraData={flash}
                 contentContainerStyle={{ padding: space.md, paddingTop: space.lg, flexGrow: 1 }}
                 keyboardDismissMode="interactive"
+                // The phone's own notices for this chat (keys changed, a device waiting), at the newest end where they are seen.
+                ListHeaderComponent={notices.length ? (
+                  <View>{notices.slice(-3).map(n => <NoticeLine key={n.id} n={n} me={me.id} circle={chat.id} names={new Map(members.map(x => [x.id, x.name]))} onCompare={() => setSecurity(true)} />)}</View>
+                ) : undefined}
                 ListEmptyComponent={
                   <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingVertical: 80 }}>
                     <View style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="chats" size={28} color={p.green} /></View>
-                    <Txt weight="medium" color="green">{t.chatEmptyTitle}</Txt>
-                    <Muted style={{ textAlign: 'center' }}>{t.chatEmptyBody}</Muted>
-                    {kind === 'circle' && <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.chatEmptyCircle}</Muted>}
+                    {/* Not loaded (no connection, nothing kept on the phone) is not the same as an empty chat. */}
+                    <Txt weight="medium" color="green">{failed ? t.chatLoadFailTitle : t.chatEmptyTitle}</Txt>
+                    <Muted style={{ textAlign: 'center' }}>{failed ? t.chatLoadFailBody : t.chatEmptyBody}</Muted>
+                    {kind === 'circle' && !failed && <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.chatEmptyCircle}</Muted>}
                   </View>
                 }
                 renderItem={({ item: m, index }) => {
                   // The list is newest-first: the message before this one in time is the next item.
                   const prev = rev[index + 1], next = rev[index - 1];
                   const newDay = dayKey(prev) !== dayKey(m);
-                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}<SystemNote text={systemText(m.body)} p={p} /></View>;
+                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}<SystemNote text={systemText(m.body)} p={p} /></View>;
+                  if (m.deleted) {
+                    const mineDel = m.userId === me.id;
+                    return (
+                      <View>
+                        {newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}
+                        <View style={{ alignSelf: mineDel ? 'flex-end' : 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
+                          paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: p.line, maxWidth: '80%', backgroundColor: p.card }}>
+                          <Icon name="ban" size={14} color={p.muted} />
+                          {/* No italic on Android: Tajawal has none, the slant is faked and Android then measures the line short. */}
+                          <Txt size="small" color="muted" style={{ flexShrink: 1, fontStyle: Platform.OS === 'ios' ? 'italic' : 'normal' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
+                        </View>
+                      </View>
+                    );
+                  }
                   // One View per row: the inverted list reverses loose siblings, which put each
                   // day's label under its first message instead of above it.
                   return (
                     <View>
-                      {newDay && <DayDivider iso={m.createdAt} p={p} />}
+                      {newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}
+                      {/* The glow of a message jumped to sits on the message only, not on the day label above it. */}
+                      <View style={m.id === flash ? { backgroundColor: p.greenSoft, borderRadius: radius.md } : undefined}>
                       <Bubble
                         msg={m} mine={m.userId === me.id} dark={dark} p={p} meId={me.id} members={members}
                         showAuthor={newDay || !sameBlock(prev, m)} lastOfBlock={!sameBlock(m, next) || dayKey(next) !== dayKey(m)}
-                        isGroup={kind !== 'direct'} onLongPress={setActing}
+                        isGroup={kind !== 'direct'} onLongPress={openActions}
+                        onSwipeReply={x => { setEditing(null); setReplyTo(x); }} onJump={jumpTo}
+                        selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={toggleChosen}
+                        onOpenPhoto={a => setViewing(photos.findIndex(x => x.att.id === a.id))} onOpenVideo={setPlaying} onChanged={() => { void reload(); }} circleId={chat.id}
+                        onRetry={x => { if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
+                        upload={m.cid === 'uploading' ? uploading ?? undefined : queuedState(m.cid)}
                         onOpenArchive={kind === 'circle' ? () => setTab('archive') : undefined}
                       />
+                      </View>
                     </View>
                   );
                 }}
               />
             )}
-            {failed && <Txt size="small" color="danger" style={{ position: 'absolute', top: 8, alignSelf: 'center' }}>{t.offline}</Txt>}
+            {awayFromLatest && (
+              <Pressable onPress={() => { list.current?.scrollToOffset({ offset: 0, animated: true }); setAwayFromLatest(false); }} accessibilityRole="button" accessibilityLabel={t.jumpToLatest} hitSlop={6}
+                style={[{ position: 'absolute', bottom: space.md, end: space.md, width: 42, height: 42, borderRadius: 21, backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }, elevation(p, 2)]}>
+                <Icon name="down" size={20} color={p.green} />
+              </Pressable>
+            )}
+            {failed && (
+              // A pill of its own over the conversation, so it never runs into a notice under it.
+              <View accessibilityLiveRegion="polite" style={[{ position: 'absolute', top: 8, alignSelf: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: p.dangerSoft, borderWidth: 1, borderColor: p.line }, elevation(p, 1)]}>
+                <Txt size="small" color="danger">{t.offline}</Txt>
+              </View>
+            )}
           </View>
 
+          {/* @mentions: while a name is being typed after "@", the members it could be, above the box (the web's picker). */}
+          {candidates.length > 0 && (
+            <View accessibilityRole="menu" style={[s.context, { flexDirection: 'column', alignItems: 'stretch', gap: 0, paddingVertical: 4 }]}>
+              {candidates.map(m => (
+                <Pressable key={m.id} accessibilityRole="menuitem" onPress={() => pick(m.name)}
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.greenSoft }]}>
+                  <Avatar name={m.name} size={32} photo={avatarSource(m.id, m.avatarAt)} />
+                  <Txt weight="medium" numberOfLines={1} style={{ flex: 1 }}>{m.name}</Txt>
+                </Pressable>
+              ))}
+            </View>
+          )}
           {/* What you are answering, or the message you are fixing, sits above the box. */}
           {(replyTo || editing) && (
             <View style={s.context}>
               <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: p.green }} />
-              <Icon name={editing ? 'pen' : 'forward'} size={18} color={p.green} />
+              <Icon name={editing ? 'pen' : 'reply'} size={18} color={p.green} />
               <View style={{ flex: 1 }}>
-                <Txt size="caption" weight="heavy" color="green">{editing ? t.edit : `${t.replyingTo} ${replyTo?.author ?? ''}`}</Txt>
-                <Muted numberOfLines={1}>{(editing ?? replyTo)?.body || t.photo}</Muted>
+                <Txt size="caption" weight="heavy" color="green">{editing ? t.edit : replyTo && replyTo.userId === me.id ? t.replyingToMine : `${t.replyingTo} ${replyTo?.author ?? ''}`}</Txt>
+                <Muted numberOfLines={1} style={alignOwn((editing ?? replyTo)?.body)}>{(editing ?? replyTo)?.body || t.photo}</Muted>
               </View>
               <IconButton name="x" label={t.cancel} size={36} onPress={() => { setReplyTo(null); setEditing(null); if (editing) setText(''); }} />
             </View>
           )}
 
-          {/* Blocked: say so where you would type, with the way back. */}
-          {blocked && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: p.dangerSoft }}>
-              <Icon name="ban" size={16} color={p.danger} />
-              <Txt size="small" color="danger" style={{ flex: 1 }}>{t.errors.blocked}</Txt>
-              <Pressable onPress={() => { void setBlock(false); }} accessibilityRole="button" hitSlop={8}>
-                <Txt size="small" weight="heavy" color="danger">{t.unblock}</Txt>
+          {isRequest ? (
+            // A message request: the answers stand in for the box (they do not see you read it until you accept).
+            <View style={{ paddingBottom: inset.bottom }}>
+              <RequestBar circleId={chat.id} encrypted={enc}
+                name={(kind === 'direct' ? other?.name : detail?.requestFrom) ?? chat.name}
+                chatName={kind === 'direct' ? undefined : (detail?.name ?? chat.name)}
+                lastText={[...shown].reverse().find(x => x.userId !== me.id && !!x.body)?.body ?? ''}
+                onAccepted={() => setIsRequest(false)} onGone={onBack} />
+            </View>
+          ) : blocked && kind === 'direct' ? (
+            // Blocked: neither side can send, so the note and the way back stand in for the box (the web's blocked bar).
+            <View accessibilityRole="text" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md,
+              paddingBottom: Math.max(inset.bottom, space.md), backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+              <Icon name="ban" size={16} color={p.muted} />
+              <Txt size="small" color="muted" style={{ flexShrink: 1 }}>{t.blockedNote}</Txt>
+              <Pressable onPress={() => { void setBlock(false); }} accessibilityRole="button" hitSlop={8} style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: space.sm }}>
+                <Txt size="small" weight="heavy" color="green">{t.unblock}</Txt>
               </Pressable>
             </View>
+          ) : adminsOnly ? (
+            // Only admins send here (the group's rule): a calm notice in place of the box, as on the web.
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md,
+              paddingBottom: Math.max(inset.bottom, space.md), backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+              <Icon name="lock" size={16} color={p.muted} />
+              <Txt size="small" color="muted" style={{ textAlign: 'center' }}>{t.adminsOnlySend}</Txt>
+            </View>
+        ) : (
+          <View>
+          {/* The preview of the link being written, above the box (✕ sends the message without it). */}
+          {!recording && linkPreview.found && (
+            <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, backgroundColor: p.card }}>
+              <LinkCard url={linkPreview.found.url} title={linkPreview.found.title} description={linkPreview.found.description} site={linkPreview.found.site}
+                image={linkPreview.found.image ? `/api/link-preview/image/${linkPreview.found.image}` : null} p={p} onRemove={linkPreview.dismiss} />
+            </View>
           )}
-          <View style={[s.bar, { paddingBottom: Math.max(inset.bottom, space.sm) }]}>
+          <Reanimated.View style={[s.bar, barPad]}>
             {recording ? (
-              <Recorder circleId={chat.id} onSent={() => { setRecording(false); void reload(); }} onCancel={() => setRecording(false)} />
+              <Recorder enc={enc} circleId={chat.id} draft={voiceDraft} holding={holding} end={recEnd}
+                onSent={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); void reload(); }} onCancel={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); }} />
             ) : (
               <>
                 {/* One pill holding attach, the text and the mic, with a round send button
                     beside it: the shape people already know from every chat app. */}
                 <View style={s.pill}>
-                  <IconButton name="attach" label={t.attachPhoto} size={40} onPress={() => setAttachOpen(true)} />
-                  <TextInput style={s.input} value={text} onChangeText={setText} placeholder={t.write} placeholderTextColor={p.muted} multiline maxLength={4000} />
+                  <IconButton name="attach" label={t.attach} size={40} onPress={() => { composer.current?.blur(); setAttachOpen(true); }} />
+                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round(16 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed} placeholder={t.write} placeholderTextColor={p.muted} multiline maxLength={4000}
+                    selection={place} onSelectionChange={e => { setCaret(e.nativeEvent.selection.end); if (place) setPlace(undefined); }} />
+                  <IconButton name="sticker" label={t.stickersAndGifs} size={40} onPress={() => { composer.current?.blur(); setSharing(true); }} />
                 </View>
-                <SendButton active={!!text.trim()} onPress={() => (text.trim() ? send() : setRecording(true))} />
               </>
             )}
+            {/* Outside the switch on purpose: the held mic must stay the same view while the recorder takes the bar, or the gesture is lost. */}
+            {(!recording || holding) && (
+              <SendButton active={!recording && !!text.trim()} onPress={() => { if (text.trim()) send(); else { setRecEnd(null); setRecording(true); } }}
+                onHoldStart={() => { setRecEnd(null); setHolding(true); setRecording(true); }}
+                onHoldEnd={kind => { if (kind === 'lock') setHolding(false); else setRecEnd(e => ({ kind, n: (e?.n ?? 0) + 1 })); }} />
+            )}
+          </Reanimated.View>
           </View>
+          )}
         </>
       )}
 
-      <AttachMenu open={attachOpen} onClose={() => setAttachOpen(false)} onPick={setPicked} />
-      <AttachTray circleId={chat.id} items={picked} replyTo={replyTo?.id}
+      <AttachMenu open={attachOpen} onClose={() => setAttachOpen(false)} onPick={setPicked} chatName={detail?.name ?? chat.name}
+        onPoll={kind !== 'direct' ? () => setPolling(true) : undefined} onLocation={() => setPlacing(true)} onContact={() => setCarding(true)} />
+      <LocationSheet open={placing} onClose={() => setPlacing(false)}
+        onSend={(fix, label) => { void sendCard({ type: 'location', lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, label: label || null }); }}
+        onSendLive={enc ? undefined : (fix, minutes) => { void sendLive(fix, minutes); }} />
+      <ContactSheet open={carding} onClose={() => setCarding(false)} onSend={(name, phones) => { void sendCard({ type: 'contact', name, phones }); }} />
+      <SharePanel open={sharing} enc={enc} onClose={() => setSharing(false)}
+        onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }}
+        onEmoji={e => setText(v => v + e)} />
+      <PollComposer open={polling} circleId={chat.id} enc={enc} onClose={() => setPolling(false)} onSent={() => { void reload(); }} />
+      <AttachTray onUploading={setUploading} enc={enc} circleId={chat.id} items={picked} replyTo={replyTo?.id} chatName={detail?.name ?? chat.name}
+        onAdd={more => setPicked(cur => [...cur, ...more].slice(0, 10))}
         onClose={() => setPicked([])} onSent={() => { setPicked([]); setReplyTo(null); void reload(); }} />
-      <MessageActions
+      <MessageActions onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} onInfo={setInfoFor}
         msg={acting} mine={acting?.userId === me.id} meId={me.id} kind={kind} pinned={!!acting && pins.some(x => x.id === acting.id)}
-        onClose={() => setActing(null)} onReply={setReplyTo} onEdit={m => { setEditing(m); setText(m.body); }} onChanged={reload}
+        onClose={() => setActing(null)} onReply={setReplyTo} onEdit={m => { setEditing(m); setText(m.body); }} onChanged={() => { void reload(); void loadStars(); }}
         onForward={setForwarding} onPinsChanged={() => { void loadPins(); }}
       />
-      <ForwardSheet msg={forwarding} onClose={() => setForwarding(null)} />
+      <ForwardSheet msg={forwarding} enc={enc} onClose={() => setForwarding(null)} />
+      <InfoSheet msg={infoFor} onClose={() => setInfoFor(null)} />
+      <ChatSecuritySheet open={security} onClose={() => setSecurity(false)} circle={detail} meId={me.id} encrypted={enc} />
+      {/* The other person's card (the web's): their picture, name, online or last seen, and what they wrote About themselves. */}
+      {!!other && (
+        <Sheet open={profile} onClose={() => setProfile(false)}>
+          <View style={{ alignItems: 'center', gap: space.xs, paddingTop: space.xs }}>
+            <Avatar name={detail?.name ?? chat.name} size={96} photo={avatarSource(other.id, other.avatarAt)} />
+            <Txt size="title" weight="heavy" style={{ marginTop: space.sm, textAlign: 'center' }}>{detail?.name ?? chat.name}</Txt>
+            {!!presenceLine && <Txt size="small" color={presence?.online ? 'green' : 'muted'}>{presenceLine}</Txt>}
+          </View>
+          {!!other.about && (
+            <View style={{ marginTop: space.lg, padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper, gap: 2 }}>
+              <Muted style={{ fontSize: 12 }}>{t.aboutLabel}</Muted>
+              {/* Aligned by what they wrote, as the web's dir="auto": Arabic on the right even in an English layout. */}
+              <Txt style={!isRtl && /^[^A-Za-z]*[\u0590-\u08FF]/.test(other.about) ? { textAlign: 'right', writingDirection: 'rtl' } : undefined}>{other.about}</Txt>
+            </View>
+          )}
+          <Button label={t.close} kind="ghost" onPress={() => setProfile(false)} style={{ marginTop: space.lg, marginBottom: space.sm }} />
+        </Sheet>
+      )}
+      <ChatOptions meId={me.id} open={options} onClose={() => setOptions(false)} circle={detail} reload={() => { void loadDetail(); }} onCleared={() => { void reload(); toast(t.priv.clearHistory); }}
+        onLock={lock => { if (!lock || chatLock.isUnlocked()) void setLocked(lock); else setTimeout(() => setGate('lock'), 450); }}
+        blocked={blocked} onBlock={other ? toggleBlock : undefined} />
+      <LockGate open={gate !== null} onClose={() => { if (gate === 'open') onBack(); setGate(null); }}
+        onDone={() => { const g = gate; setGate(null); if (g === 'lock') void setLocked(true); }} />
+      {/* A locked chat that is not unlocked on this phone (opened from a link or a notification): nothing shows until Face ID / the PIN. */}
+      {lockedHere && !unlockedNow && gate === null && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={28} color="#fff" /></View>
+          <Txt size="title" weight="medium">{t.priv.lockedChats}</Txt>
+          <Button label={t.priv.pinOpen} onPress={() => setGate('open')} style={{ alignSelf: 'stretch' }} />
+          <Button label={t.back} kind="ghost" onPress={onBack} style={{ alignSelf: 'stretch' }} />
+        </View>
+      )}
+      {viewing >= 0 && <Viewer items={photos} start={viewing} onClose={() => setViewing(-1)} onShowInChat={id => { setTimeout(() => jumpTo(id), 300); }} />}
+      <VideoPlayer att={playing} onClose={() => setPlaying(null)} />
     </KeyboardAvoidingView>
   );
 }
 
 /** Round send button that fills with the brand colour once there is something to send. */
-function SendButton({ active, onPress }: { active: boolean; onPress: () => void }) {
+function SendButton({ active, onPress, onHoldStart, onHoldEnd }: { active: boolean; onPress: () => void; onHoldStart?: () => void; onHoldEnd?: (kind: 'send' | 'cancel' | 'lock') => void }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(active ? 1 : 0)).current;
-  useEffect(() => { Animated.timing(v, { toValue: active ? 1 : 0, duration: dur.quick, useNativeDriver: NATIVE_DRIVER }).start(); }, [active, v]);
+  // When the send arrow has just turned back into the mic (the message went), a second tap meant for "send" must not
+  // start a recording: the mic ignores taps and holds for a moment after the switch.
+  const switched = useRef(0), was = useRef(active);
+  useEffect(() => { if (was.current && !active) switched.current = Date.now(); was.current = active; Animated.timing(v, { toValue: active ? 1 : 0, duration: dur.quick, useNativeDriver: NATIVE_DRIVER }).start(); }, [active, v]);
+  const justSent = () => !latest.current.active && Date.now() - switched.current < 1200;
+  // The mic (not the send arrow): a short tap records hands-free; held for a moment it records while held.
+  const held = useRef<'idle' | 'waiting' | 'holding' | 'locking' | 'ignored'>('idle');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef({ active, onPress, onHoldStart, onHoldEnd });
+  latest.current = { active, onPress, onHoldStart, onHoldEnd };
+  const [pressed, setPressed] = useState(false);
+  const finish = (kind: 'send' | 'cancel' | 'lock') => { held.current = 'idle'; setPressed(false); latest.current.onHoldEnd?.(kind); };
+  const pan = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => held.current !== 'holding' && held.current !== 'locking',
+    onPanResponderGrant: () => {
+      setPressed(true);
+      if (justSent()) { held.current = 'ignored'; return; }
+      if (latest.current.active || !latest.current.onHoldStart) { held.current = 'idle'; return; }
+      held.current = 'waiting';
+      timer.current = setTimeout(() => { held.current = 'holding'; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); latest.current.onHoldStart?.(); }, 250);
+    },
+    onPanResponderMove: (_e, g) => {
+      if (held.current !== 'holding' && held.current !== 'locking') return;
+      const towardMiddle = I18nManager.isRTL ? g.dx : -g.dx;
+      if (towardMiddle > 90) finish('cancel');
+      // Locked when the finger lifts, not now: taking the held mic off the screen mid-gesture would swallow the next tap.
+      else if (-g.dy > 70) { held.current = 'locking'; Haptics.selectionAsync().catch(() => {}); }
+    },
+    onPanResponderRelease: () => {
+      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+      if (held.current === 'holding') finish('send');
+      else if (held.current === 'locking') finish('lock');
+      else if (held.current === 'ignored') { held.current = 'idle'; setPressed(false); }
+      else { held.current = 'idle'; setPressed(false); latest.current.onPress(); }
+    },
+    // Something else took the touch (a scroll, a system gesture): keep what was recorded, as a locked recording.
+    onPanResponderTerminate: () => { if (timer.current) { clearTimeout(timer.current); timer.current = null; } if (held.current === 'holding' || held.current === 'locking') finish('lock'); else { held.current = 'idle'; setPressed(false); } },
+  }), []);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={active ? t.send : t.voice}
-      style={({ pressed }) => [{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.greenSoft },
-        elevation(p, active ? 2 : 1), pressed && { transform: [{ scale: 0.94 }] }]}>
+    <View {...pan.panHandlers} accessible accessibilityRole="button" accessibilityLabel={active ? t.send : t.voice} accessibilityHint={active ? undefined : t.holdToRecord}
+      onAccessibilityTap={onPress}
+      style={[{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.greenSoft },
+        elevation(p, active ? 2 : 1), pressed && { transform: [{ scale: held.current === 'holding' ? 1.15 : 0.94 }] }]}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: p.brand, opacity: v }]} />
       <Icon name={active ? 'send' : 'mic'} size={21} color={active ? p.onBrand : p.green} />
-    </Pressable>
+    </View>
   );
 }
 
@@ -339,3 +900,17 @@ const styles = (p: Palette) => StyleSheet.create({
   input: { flex: 1, maxHeight: 120, minHeight: 40, ...({ outlineStyle: 'none' } as object), paddingHorizontal: 4, paddingTop: Platform.OS === 'ios' ? 10 : 8, paddingBottom: 8, fontSize: 16, fontFamily: font.regular, color: p.ink },
 });
 
+
+/** The line above the first message the person has not read (the web's UnreadLine). */
+function UnreadLine({ count, p }: { count: number; p: Palette }) {
+  const label = count === 1 ? t.unread1 : t.unread.replace('{n}', String(count));
+  return (
+    <View accessibilityRole="text" accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.md }}>
+      <View style={{ height: StyleSheet.hairlineWidth * 2, flex: 1, backgroundColor: `${p.green}66` }} />
+      <View style={{ backgroundColor: p.greenSoft, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 4 }}>
+        <Txt size="caption" color="green">{label}</Txt>
+      </View>
+      <View style={{ height: StyleSheet.hairlineWidth * 2, flex: 1, backgroundColor: `${p.green}66` }} />
+    </View>
+  );
+}

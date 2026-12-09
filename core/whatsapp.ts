@@ -36,15 +36,24 @@ const ANDROID_RE = new RegExp(String.raw`^${DATE},?\s+${TIME}\s+[-–]\s(.*)$`);
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 
-/** Drops direction marks, unifies spaces, Arabic digits and the Arabic comma. */
+/** Drops direction marks and unifies spaces: safe for the whole line, the message text included. */
 function clean(line: string): string {
   return line
     .replace(/[‎‏‪-‮⁦-⁩﻿]/g, '')
     .replace(/[  ]/g, ' ')
+    .replace(/\r$/, '');
+}
+
+/**
+ * Arabic and Persian digits and the Arabic comma as plain ones, for reading the date and time at the start of a line
+ * (an Arabic phone writes them so). Never applied to what people wrote: "مبروك يا يوسف، ..." keeps its comma and "٣"
+ * stays "٣". One character for one, so a position in this copy is the same position in the line.
+ */
+function plainDigits(line: string): string {
+  return line
     .replace(/[٠-٩]/g, d => String(ARABIC_DIGITS.indexOf(d)))
     .replace(/[۰-۹]/g, d => String(PERSIAN_DIGITS.indexOf(d)))
-    .replace(/،/g, ',')
-    .replace(/\r$/, '');
+    .replace(/،/g, ',');
 }
 
 interface RawEntry { date: string; time: string; rest: string; format: 'ios' | 'android' }
@@ -110,10 +119,12 @@ export function parseWhatsApp(input: string): ParsedChat {
   let ios = 0, android = 0;
 
   for (const line of lines) {
-    const m = IOS_RE.exec(line);
-    if (m) { ios++; entries.push({ date: m[1], time: m[2], rest: m[3], format: 'ios' }); continue; }
-    const a = ANDROID_RE.exec(line);
-    if (a) { android++; entries.push({ date: a[1], time: a[2], rest: a[3], format: 'android' }); continue; }
+    // The header is read from the plain-digit copy; the text after it is taken from the line as written.
+    const plain = plainDigits(line);
+    const m = IOS_RE.exec(plain);
+    if (m) { ios++; entries.push({ date: m[1], time: m[2], rest: line.slice(plain.length - m[3].length), format: 'ios' }); continue; }
+    const a = ANDROID_RE.exec(plain);
+    if (a) { android++; entries.push({ date: a[1], time: a[2], rest: line.slice(plain.length - a[3].length), format: 'android' }); continue; }
     entries.push({ continuation: line });
   }
 

@@ -1,16 +1,22 @@
 {
   "expo": {
-    "name": "تمتم · Tamtim",
-    "slug": "thekra",
+    "name": "Tamtim",
+    "slug": "tamtim",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.thekra.family",
+      "bundleIdentifier": "family.tamtim.app",
       "buildNumber": "1",
-      "userInterfaceStyle": "automatic"
+      "userInterfaceStyle": "automatic",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "CFBundleAllowMixedLocalizations": true
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -20,7 +26,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "app.thekra.family",
+      "package": "family.tamtim.app",
       "versionCode": 1,
       "userInterfaceStyle": "automatic"
     },
@@ -32,13 +38,13 @@
       [
         "expo-contacts",
         {
-          "contactsPermission": "Thekra opens your contact picker only to send an invite link. Your contacts are never uploaded."
+          "contactsPermission": "Tamtim compares your contacts' numbers with Tamtim's to show which of the people you know are here, and so you can invite one or send one in a chat. Only the numbers travel, never the names, and none of them are stored."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "Thekra uses the microphone only to record a voice message you choose to send to your family."
+          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family."
         }
       ],
       "expo-font",
@@ -46,19 +52,67 @@
         "expo-splash-screen",
         {
           "image": "./assets/splash-light.png",
-          "imageWidth": 300,
+          "imageWidth": 320,
           "resizeMode": "contain",
           "backgroundColor": "#f5f1e8",
           "dark": {
             "image": "./assets/splash-dark.png",
             "backgroundColor": "#0d1411"
+          },
+          "android": {
+            "image": "./assets/splash-android-light.png",
+            "imageWidth": 288,
+            "resizeMode": "contain",
+            "backgroundColor": "#f5f1e8",
+            "dark": {
+              "image": "./assets/splash-android-dark.png",
+              "backgroundColor": "#0d1411"
+            }
           }
         }
       ],
       "expo-status-bar",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-sqlite",
+      "expo-router",
+      "expo-video",
+      "expo-image",
+      "expo-asset",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Tamtim opens your photos only when you choose one to share with your family.",
+          "cameraPermission": "Tamtim uses the camera only when you choose to take a photo or video for your family, or to scan a code to link a device.",
+          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Tamtim uses the camera only when you choose to take a photo or video for your family, or to scan a code to link a device.",
+          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Tamtim uses your location only when you choose to share it with your family in a chat."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Tamtim uses Face ID to unlock the chats you have locked."
+        }
+      ],
+      "expo-notifications"
     ],
-    "scheme": "thekra",
-    "backgroundColor": "#f5f1e8"
+    "scheme": "tamtim",
+    "backgroundColor": "#f5f1e8",
+    "locales": {
+      "ar": "./locales/ar.json",
+      "en": "./locales/en.json"
+    }
   }
 }

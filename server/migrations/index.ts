@@ -33,6 +33,7 @@ import { listsAndNotify } from './0031_lists_notify.ts';
 import { reportOutcome } from './0032_report_outcome.ts';
 import { specGaps } from './0033_spec_gaps.ts';
 import { aboutLine } from './0034_about.ts';
+import { contacts } from './0035_contacts.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -75,6 +76,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 32, name: 'report_outcome', up: reportOutcome },
   { version: 33, name: 'spec_gaps', up: specGaps },
   { version: 34, name: 'about_line', up: aboutLine },
+  { version: 35, name: 'contacts', up: contacts },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

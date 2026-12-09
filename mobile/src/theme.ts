@@ -1,5 +1,5 @@
-import { useColorScheme } from 'react-native';
-import { textScale, usePrefs } from './prefs';
+import { Animated, useColorScheme } from 'react-native';
+import { motionOn, textScale, usePrefs } from './prefs';
 
 /**
  * The same palette the web app uses, token for token (web/src/styles.css).
@@ -18,6 +18,8 @@ const light = {
   dangerFill: '#b91c1c', onBrand: '#ffffff', mine: '#d9f2d6', focus: '#1f4d3f',
   /** My bubble's edge, and the quiet recess the conversation sits on (web: .bubble-mine, .chat-wall). */
   mineEdge: '#bfe3bb', other: '#ffffff', otherEdge: '#e6e1d6', wall: '#ece9df', shadow: '#1f3028',
+  /** Text on my bubble, and the voice-note accent (play button, played part of the waveform) on it (web: .bubble-mine, --voice-accent). */
+  mineInk: '#2b3832', mineMuted: '#3f4f47', voiceAccent: '#1f4d3f', voiceAccentInk: '#ffffff', tick: '#12924a',
 };
 
 const dark: typeof light = {
@@ -25,8 +27,10 @@ const dark: typeof light = {
   green: '#f0b957', greenSoft: '#2b2415', brand: '#3d3624', mutedFill: '#5a5148',
   gold: '#e8a33d', goldDark: '#f0b957', danger: '#ff8f8f', dangerSoft: '#3b1d1d',
   // White on #ff8f8f is about 2:1. A destructive button keeps the solid red in both themes.
-  dangerFill: '#b91c1c', onBrand: '#ffffff', mine: '#24352b', focus: '#f0b957',
-  mineEdge: '#2f4a3a', other: '#1b2520', otherEdge: '#2c3a32', wall: '#0a100d', shadow: '#000000',
+  // My bubble in the dark theme is the web's warm bronze (its gradient #4b3514 → #31230d, here the middle tone).
+  dangerFill: '#b91c1c', onBrand: '#ffffff', mine: '#3b2a10', focus: '#f0b957',
+  mineEdge: '#5c4419', other: '#1b2520', otherEdge: '#2c3a32', wall: '#0a100d', shadow: '#000000',
+  mineInk: '#f7ecd6', mineMuted: '#dcc7a0', voiceAccent: '#e8a33d', voiceAccentInk: '#2a1c05', tick: '#f0b957',
 };
 
 export type Palette = typeof light;
@@ -95,8 +99,17 @@ export const elevation = (p: Palette, level: 1 | 2 | 3) => ({
  */
 export const NATIVE_DRIVER = false;
 
-/** How long a motion lasts. Short enough to feel instant, long enough to be followed. */
-export const dur = { instant: 120, quick: 180, normal: 260, slow: 400 };
+/** How long a motion lasts. Short enough to feel instant, long enough to be followed. Zero with animations off (Appearance). */
+export const dur = {
+  get instant() { return motionOn() ? 120 : 0; },
+  get quick() { return motionOn() ? 180 : 0; },
+  get normal() { return motionOn() ? 260 : 0; },
+  get slow() { return motionOn() ? 400 : 0; },
+};
+
+/** A spring to `toValue`, or a jump there with animations off. */
+export const move = (v: Animated.Value, toValue: number, spring: Omit<Animated.SpringAnimationConfig, 'toValue' | 'useNativeDriver'> = {}) =>
+  motionOn() ? Animated.spring(v, { toValue, useNativeDriver: NATIVE_DRIVER, ...spring }) : Animated.timing(v, { toValue, duration: 0, useNativeDriver: NATIVE_DRIVER });
 
 /** A member's name colour. Stable per person, so the same cousin is the same colour every time. */
 const nameColors = ['#8A3B2E', '#1F5A8C', '#6B4A8E', '#2E6B4F', '#9A5B13', '#2F6B7A', '#8E3A5E', '#4D5A1F', '#5A3E8C', '#7A4A2A'];

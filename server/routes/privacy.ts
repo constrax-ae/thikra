@@ -129,7 +129,8 @@ app.post('/api/transcribe', bodyLimit({ maxSize: MAX_AUDIO + 64 * 1024, onError:
   const form = await c.req.parseBody().catch(() => null);
   const file = form?.audio;
   const mime = isFile(file) ? file.type.split(';')[0].trim().toLowerCase() : '';
-  if (!isFile(file) || file.size === 0 || file.size > MAX_AUDIO || !AUDIO_MIME.has(mime)) return c.json({ error: 'invalid_audio' }, 400);
+  // Not ADTS (audio/aac, a voice note joined from pieces): the speech provider takes MP4, not bare AAC.
+  if (!isFile(file) || file.size === 0 || file.size > MAX_AUDIO || !AUDIO_MIME.has(mime) || mime === 'audio/aac') return c.json({ error: 'invalid_audio' }, 400);
   // The provider costs money and sees the audio: a few a day per person.
   if (await limited(`transcribe:${c.get('user').id}`, 10, 24 * 3600_000)) return c.json({ error: 'too_many_requests' }, 429);
   const lang = typeof form?.lang === 'string' ? form.lang.slice(0, 3).toLowerCase() : undefined;

@@ -3,7 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from './icons';
 import { t } from './i18n';
-import { font, usePalette, NATIVE_DRIVER } from './theme';
+import { font, move, usePalette } from './theme';
 
 export type Tab = 'chats' | 'memory' | 'you';
 
@@ -27,7 +27,7 @@ export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => vo
 function Item({ on, icon, label, onPress, badge }: { on: boolean; icon: IconName; label: string; onPress: () => void; badge?: number }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(on ? 1 : 0)).current;
-  useEffect(() => { Animated.spring(v, { toValue: on ? 1 : 0, useNativeDriver: NATIVE_DRIVER, speed: 20, bounciness: 6 }).start(); }, [on, v]);
+  useEffect(() => { move(v, on ? 1 : 0, { speed: 20, bounciness: 6 }).start(); }, [on, v]);
   return (
     <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
       style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 54 }}>

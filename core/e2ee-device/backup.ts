@@ -45,7 +45,9 @@ export async function gunzip(b: Uint8Array): Promise<Uint8Array> {
 }
 
 /** Keys that are never part of a backup: the backup's own key and anything in flight. */
-const SKIP = (k: string) => k === 'bk' || k.startsWith('pend:');
+// Not kept: the backup's own key, messages still being sent, and a pairing in progress (it belongs to that moment and that device: restored,
+// it would show a link picture nobody asked for, and its private half has no business sitting in a backup).
+const SKIP = (k: string) => k === 'bk' || k === 'link' || k.startsWith('pend:');
 const idOf = (k: string) => Number(k.split(':')[2]) || 0;
 
 /** Everything this device stores, as one encrypted blob. If it would be too big, the oldest decrypted history goes first (the keys and chat states always stay). */

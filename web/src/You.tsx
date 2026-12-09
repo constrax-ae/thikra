@@ -76,7 +76,7 @@ function SupportBox() {
         <ul className="space-y-2">
           {cases.map(k => (
             <li key={k.id} className="border border-line rounded-xl p-3 space-y-2">
-              <div className="flex items-center gap-2"><b className="flex-1 truncate">{k.subject}</b><span className="text-[11px] px-2 py-0.5 rounded-full bg-line text-muted">{t.supportStatus[k.status]}</span></div>
+              <div className="flex items-center gap-2"><b className="flex-1 truncate">{k.subject === 'Your report' || k.subject === 'بلاغك' ? t.yourReport : k.subject}</b><span className="text-[11px] px-2 py-0.5 rounded-full bg-line text-muted">{t.supportStatus[k.status]}</span></div>
               <ul className="space-y-1">{k.messages.map((m, i) => <li key={i} className={`text-sm rounded-lg p-2 ${m.fromStaff ? 'bg-green-soft' : 'bg-card'}`}><span className="text-xs text-muted block">{m.fromStaff ? t.supportTeam : t.supportYou}</span><span className="whitespace-pre-wrap break-words">{m.body}</span></li>)}</ul>
               {k.status !== 'closed' && <div className="flex gap-2"><input className="field !py-1" value={reply[k.id] ?? ''} placeholder={t.supportReply} onChange={e => setReply(r => ({ ...r, [k.id]: e.target.value }))} /><button className="btn btn-ghost !py-1" onClick={() => answer(k.id)}>{t.supportSend}</button></div>}
             </li>

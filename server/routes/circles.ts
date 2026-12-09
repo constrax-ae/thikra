@@ -21,7 +21,7 @@ app.get('/api/circles', c => {
        c.encrypted, c.sensitivity, c.agent_active AS agentActive, cm.role, c.created_at AS createdAt, c.photo_media_id AS photo,
        CASE WHEN c.kind = 'direct' THEN (SELECT o.user_id FROM circle_members o WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerId,
        CASE WHEN c.kind = 'direct' THEN (SELECT u.avatar_at FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerAvatarAt,
-       (SELECT COUNT(*) FROM circle_members WHERE circle_id = c.id) AS members,
+       (SELECT COUNT(*) FROM circle_members WHERE circle_id = c.id AND (c.kind = 'direct' OR request = 0)) AS members,   -- an unanswered group invitation is not a member yet
        (SELECT id FROM messages WHERE circle_id = c.id AND kind != 'system' AND expired_at IS NULL AND COALESCE(enc_kind, '') NOT IN ('edit', 'ctl')
           AND seq > MAX(COALESCE(p.clear_through, 0), CASE WHEN c.history_policy = 'since_join' THEN COALESCE(cm.joined_seq, 0) ELSE 0 END)
         ORDER BY id DESC LIMIT 1) AS lastId,
@@ -123,8 +123,10 @@ app.post('/api/direct', async c => {
   if (b.userId !== undefined) {
     // From a member list: allowed only for someone who shares a circle or group with you (no phone number is exposed or needed).
     const uid = Number(b.userId);
+    // Both have to be really in that group: an invitation nobody has answered yet is not a shared chat.
     const shared = Number.isInteger(uid) && one(`SELECT 1 FROM circle_members a JOIN circle_members o ON o.circle_id = a.circle_id
-      JOIN circles ci ON ci.id = a.circle_id WHERE a.user_id = ? AND o.user_id = ? AND ci.kind != 'direct' AND ci.deleted_at IS NULL LIMIT 1`, u.id, uid);
+      JOIN circles ci ON ci.id = a.circle_id WHERE a.user_id = ? AND o.user_id = ? AND ci.kind != 'direct' AND ci.deleted_at IS NULL
+        AND a.request = 0 AND o.request = 0 LIMIT 1`, u.id, uid);
     other = shared ? one('SELECT id, name FROM users WHERE id = ?', uid) : undefined;
   } else {
     const phone = normPhone(String(b.phone ?? ''));
@@ -187,14 +189,18 @@ app.get('/api/circles/:id', c => {
   const members = all(
     `SELECT u.id, u.name, cm.role, cm.delivered_seq AS deliveredSeq, cm.read_seq AS readSeq, u.read_receipts AS shares, u.avatar_at AS avatarAt,
             CASE WHEN EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = u.id AND b.blocked_id = ?) THEN NULL ELSE u.about END AS about   -- someone who blocked you shows you no profile line
-       FROM circle_members cm JOIN users u ON u.id = cm.user_id WHERE cm.circle_id = ? ORDER BY cm.joined_at`, a.user.id, a.circleId)
+       FROM circle_members cm JOIN users u ON u.id = cm.user_id
+      WHERE cm.circle_id = ? AND (? = 'direct' OR cm.request = 0) ORDER BY cm.joined_at`, a.user.id, a.circleId, circle.kind)
     .map(({ shares, ...m }) => ({ ...m, readSeq: m.id === a.user.id || (mine && shares === 1) ? m.readSeq : null }));
   // The invite code is shown to managers, or to every member if the circle lets anyone invite. Never when invites are off.
   const sees = circle.inviteEnabled && (isManager(a.role) || circle.invitePolicy === 'members');
   // How many people wait for approval: managers only.
   const joinRequests = isManager(a.role) ? one('SELECT COUNT(*) AS n FROM join_requests WHERE circle_id = ?', a.circleId)!.n as number : undefined;
-  const request = (one('SELECT request FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, a.user.id)?.request ?? 0) === 1;   // a message request still waiting for your answer
-  return c.json({ ...circle, request, encrypted: !!circle.encrypted, joinApproval: !!circle.joinApproval, joinRequests, inviteEnabled: !!circle.inviteEnabled, inviteCode: sees ? circle.inviteCode : undefined, role: a.role, members, muted: !!pref?.muted, mutedUntil: pref?.muted ? pref.mutedUntil ?? null : null, favourite: !!pref?.favourite, locked: !!pref?.locked, wallpaper: pref?.wallpaper ?? null, notify: (pref?.notify as string | null) ?? 'all',
+  // A message request, or an invitation into this group, still waiting for your answer — with the name of whoever sent it.
+  const mem = one('SELECT request, invited_by AS by FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, a.user.id);
+  const request = (mem?.request ?? 0) === 1;
+  const requestFrom = request && mem?.by ? (one('SELECT name FROM users WHERE id = ?', mem.by)?.name as string ?? null) : null;
+  return c.json({ ...circle, request, requestFrom, encrypted: !!circle.encrypted, joinApproval: !!circle.joinApproval, joinRequests, inviteEnabled: !!circle.inviteEnabled, inviteCode: sees ? circle.inviteCode : undefined, role: a.role, members, muted: !!pref?.muted, mutedUntil: pref?.muted ? pref.mutedUntil ?? null : null, favourite: !!pref?.favourite, locked: !!pref?.locked, wallpaper: pref?.wallpaper ?? null, notify: (pref?.notify as string | null) ?? 'all',
     lastSeq: one('SELECT COALESCE(MAX(seq), 0) AS m FROM messages WHERE circle_id = ?', a.circleId)!.m });
 });
 app.patch('/api/circles/:id', async c => {
@@ -332,9 +338,9 @@ app.get('/api/people', c => {
        FROM circle_members mine
        JOIN circles ci ON ci.id = mine.circle_id AND ci.kind != 'direct' AND ci.deleted_at IS NULL
        LEFT JOIN chat_prefs cp ON cp.circle_id = mine.circle_id AND cp.user_id = mine.user_id
-       JOIN circle_members other ON other.circle_id = mine.circle_id AND other.user_id != mine.user_id
+       JOIN circle_members other ON other.circle_id = mine.circle_id AND other.user_id != mine.user_id AND other.request = 0
        JOIN users u ON u.id = other.user_id
-      WHERE mine.user_id = ? AND COALESCE(cp.locked, 0) = 0 AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)   -- a locked chat's name and members do not show up here
+      WHERE mine.user_id = ? AND mine.request = 0 AND COALESCE(cp.locked, 0) = 0 AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)   -- a locked chat's name and members do not show up here; nor does an invitation nobody answered
       GROUP BY u.id ORDER BY u.name LIMIT 300`, me, me);
   return c.json(rows.map(r => ({
     id: r.id, name: r.name, avatarAt: r.avatarAt ?? null, via: String(r.via ?? '').split(',').slice(0, 2).join('، '),

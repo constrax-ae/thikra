@@ -37,16 +37,48 @@ export function saveSubscription(userId: number, sub: { endpoint: string; keys: 
 }
 export const removeSubscription = (userId: number, endpoint: string) => run('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', userId, endpoint);
 
+// ---- the phone app (iOS / Android) -----------------------------------------------------------------------------
+// A phone's push token is kept in the same table as a browser's subscription, its endpoint written `expo:<token>`, so
+// every rule about who is woken (muted chats, "mentions only", blocks, requests, previews, encrypted chats) applies to
+// phones unchanged. It is sent through Expo's push service, which hands it to Apple (APNs) or Google (FCM); for that the
+// app's build must be registered with Expo (EAS) with the Apple push key / Google credentials. Nothing else is needed here.
+export const PHONE_PREFIX = 'expo:';
+export const isPhoneToken = (t: unknown): t is string => typeof t === 'string' && /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/.test(t);
+export type PhoneTransport = (token: string, payload: PushPayload) => Promise<void>;
+/** Thrown by a phone transport when the token is no longer valid (the app was removed, the token replaced). */
+export class GoneToken extends Error {}
+const defaultPhoneTransport: PhoneTransport = async (token, p) => {
+  const res = await fetch('https://exp.host/--/api/v2/push/send', {
+    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ to: token, title: p.title, body: p.body, sound: 'default', priority: 'high', threadId: p.tag,
+      data: { circle: p.circle, ...(p.enc ? { enc: 1 } : {}), ...(p.url ? { url: p.url } : {}) } }),
+  });
+  const json: any = await res.json().catch(() => ({}));
+  const ticket = Array.isArray(json?.data) ? json.data[0] : json?.data;
+  if (ticket?.status === 'error') {
+    if (ticket?.details?.error === 'DeviceNotRegistered') throw new GoneToken();
+    throw new Error(ticket?.message ?? 'expo_push_error');
+  }
+  if (!res.ok) throw new Error(`expo_push_${res.status}`);
+};
+let phoneTransport: PhoneTransport = defaultPhoneTransport;
+export const setPhoneTransport = (t: PhoneTransport | null) => { phoneTransport = t ?? defaultPhoneTransport; };
+export function savePhoneToken(userId: number, token: string, ua: string) {
+  saveSubscription(userId, { endpoint: PHONE_PREFIX + token, keys: { p256dh: '', auth: '' } }, ua);
+}
+export const removePhoneToken = (userId: number, token: string) => removeSubscription(userId, PHONE_PREFIX + token);
+
 /** Send one notification to every device of a user. Dead subscriptions (gone/expired) are removed. Returns how many went out. */
 export async function pushToUser(userId: number, payload: PushPayload): Promise<number> {
   let sent = 0;
   for (const s of all('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', userId)) {
     try {
-      await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload));
+      if (String(s.endpoint).startsWith(PHONE_PREFIX)) await phoneTransport(String(s.endpoint).slice(PHONE_PREFIX.length), payload);
+      else await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload));
       run("UPDATE push_subscriptions SET last_ok_at = datetime('now') WHERE endpoint = ?", s.endpoint);
       sent++;
     } catch (e: any) {
-      if (e?.statusCode === 404 || e?.statusCode === 410) run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint);
+      if (e?.statusCode === 404 || e?.statusCode === 410 || e instanceof GoneToken) run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint);
       else console.error('[push]', e?.statusCode ?? e?.message);
     }
   }

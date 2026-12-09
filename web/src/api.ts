@@ -47,8 +47,10 @@ export interface CircleDetail {
   id: number; kind: Kind; name: string; sensitivity: 'strict' | 'medium' | 'lenient'; agentActive: number; role: string; ownerId: number;
   /** End-to-end encrypted: set once at creation, never changes. */
   encrypted?: boolean;
-  /** A message request waiting for YOUR answer (see CircleSummary.request). */
+  /** A message request, or an invitation into this group, waiting for YOUR answer (see CircleSummary.request). */
   request?: boolean;
+  /** Who invited you into this group, when `request` is an invitation rather than a one-to-one message request. */
+  requestFrom?: string | null;
   inviteCode?: string; invitePolicy: 'admins' | 'members'; inviteExpiresAt?: string | null;
   historyPolicy?: 'all' | 'since_join';
   inviteEnabled: boolean;

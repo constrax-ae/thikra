@@ -70,3 +70,17 @@ test('what the box shows is read back as the same number', () => {
     assert.equal(normalizePhone(`+${callingCode(country)}${digits}`), normalizePhone(`+${callingCode(country)}${formatTyped(digits, country)}`));
   }
 });
+
+test('a number as an address book keeps it is read in the device\'s country, and only then', () => {
+  // The common case: a Saudi contact stored the local way, with and without the trunk zero.
+  assert.equal(normalizePhone('055 789 8998', 'SA'), '+966557898998');
+  assert.equal(normalizePhone('55 789 8998', 'SA'), '+966557898998');
+  assert.equal(normalizePhone('٠٥٥٧٨٩٨٩٩٨', 'SA'), '+966557898998');
+  // Without a country there is nothing to read it against: the server gets null rather than a guess.
+  assert.equal(normalizePhone('055 789 8998'), null);
+  // An international number that lost its +, or kept it, is read the same way with a country as without one.
+  assert.equal(normalizePhone('966557898998', 'SA'), '+966557898998');
+  assert.equal(normalizePhone('+971 50 123 4567', 'SA'), '+971501234567');
+  assert.equal(normalizePhone('00971501234567', 'SA'), '+971501234567');
+  assert.equal(normalizePhone('not a number', 'SA'), null);
+});

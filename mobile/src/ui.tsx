@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FORWARD, Icon, type IconName } from './icons';
-import { dur, elevation, font, radius, space, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
+import { isRtl, t } from './i18n';
+import { useMotion } from './prefs';
+import { dur, elevation, font, move, radius, space, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 /**
  * The controls every screen shares — the phone's copy of the web's design system
@@ -32,7 +35,7 @@ export function Txt(
 }
 
 export function Title({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) {
-  return <Txt size="display" weight="medium" style={[{ letterSpacing: -0.4 }, style]}>{children}</Txt>;
+  return <Txt size="display" weight="medium" style={[{ letterSpacing: isRtl ? 0 : -0.4 }, style]}>{children}</Txt>;
 }
 
 export function Muted({ children, style, ...rest }: { children: ReactNode; style?: StyleProp<TextStyle> } & Omit<React.ComponentProps<typeof Text>, 'style' | 'children'>) {
@@ -41,7 +44,7 @@ export function Muted({ children, style, ...rest }: { children: ReactNode; style
 
 /** The small uppercase label over a heading ("YOUR PEOPLE"). */
 export function Eyebrow({ children, color = 'muted', style }: { children: ReactNode; color?: Tone; style?: StyleProp<TextStyle> }) {
-  return <Txt size="caption" weight="heavy" color={color} style={[{ textTransform: 'uppercase', letterSpacing: 1.6 }, style]}>{children}</Txt>;
+  return <Txt size="caption" weight="heavy" color={color} style={[{ textTransform: 'uppercase', letterSpacing: isRtl ? 0 : 1.6 }, style]}>{children}</Txt>;
 }
 
 /** A page title block: eyebrow, big heading, optional action on the end. */
@@ -71,7 +74,7 @@ export function AppHeader({ eyebrow, title, action, sub }: { eyebrow: string; ti
         <Image source={require('../assets/logo.png')} style={[{ width: 48, height: 48, borderRadius: 14 }, elevation(p, 1)]} accessibilityIgnoresInvertColors />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Eyebrow>{eyebrow}</Eyebrow>
-          <Txt size="display" weight="medium" numberOfLines={1} style={{ letterSpacing: -0.4, lineHeight: 34 }}>{title}</Txt>
+          <Txt size="display" weight="medium" numberOfLines={1} style={{ letterSpacing: isRtl ? 0 : -0.4, lineHeight: 34 }}>{title}</Txt>
         </View>
         {action}
       </View>
@@ -105,7 +108,7 @@ export function Press(
   },
 ) {
   const s = useRef(new Animated.Value(1)).current;
-  const to = (v: number) => Animated.spring(s, { toValue: v, useNativeDriver: NATIVE_DRIVER, speed: 40, bounciness: 4 }).start();
+  const to = (v: number) => move(s, v, { speed: 40, bounciness: 4 }).start();
   // How the control sits in its row (flex: 1, width, margins…) belongs on the outer Pressable;
   // on the inner view a "flex: 1" button shrank to its label instead of sharing the row.
   const flat = StyleSheet.flatten(style) ?? {};
@@ -189,8 +192,8 @@ export function IconTile({ name, size = 40, tone = 'soft' }: { name: IconName; s
 // ---- input ---------------------------------------------------------------------------
 
 export function Field(
-  { value, onChange, placeholder, label, invalid, icon, ...rest }:
-  { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; invalid?: boolean; icon?: IconName }
+  { value, onChange, placeholder, label, invalid, icon, clearable, ...rest }:
+  { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; invalid?: boolean; icon?: IconName; clearable?: boolean }
   & Omit<React.ComponentProps<typeof TextInput>, 'value' | 'onChangeText' | 'onChange' | 'style'>,
 ) {
   const p = usePalette();
@@ -212,6 +215,12 @@ export function Field(
           style={{ flex: 1, minHeight: 48, fontSize: type.body, fontFamily: font.regular, color: p.ink, paddingVertical: 10, ...({ outlineStyle: 'none' } as object) }}
           {...rest}
         />
+        {clearable && !!value && (
+          <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={10}
+            style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: p.line }}>
+            <Icon name="x" size={14} color={p.muted} />
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -255,14 +264,15 @@ export function Avatar({ name, size = 48, kind = 'direct', photo }: { name: stri
   photo?: { uri: string; headers?: Record<string, string> } }) {
   const p = usePalette();
   const round = kind === 'direct' ? size / 2 : size * 0.3;
-  if (photo && kind === 'direct') {
-    return (
-      <View style={{ width: size, height: size, borderRadius: round, overflow: 'hidden', backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ position: 'absolute', color: p.green, fontSize: size * 0.4, fontFamily: font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>
-        <Image source={photo} style={{ width: size, height: size }} resizeMode="cover" accessibilityIgnoresInvertColors />
-      </View>
-    );
-  }
+  // A picture (a person's, or a group's own photo): shown instead of the initial, with the initial behind it while it loads.
+  const pic = photo && (
+    <View style={{ width: size, height: size, borderRadius: round, overflow: 'hidden', backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ position: 'absolute', color: p.green, fontSize: size * 0.4, fontFamily: font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>
+      <Image source={photo} style={{ width: size, height: size }} resizeMode="cover" accessibilityIgnoresInvertColors />
+    </View>
+  );
+  if (pic && kind !== 'circle') return pic;
+  if (pic) return <View style={{ padding: 2, borderRadius: round + 4, borderWidth: 2, borderColor: '#c79a3b80' }}>{pic}</View>;
   const core = (
     <View style={{ width: size, height: size, borderRadius: round, alignItems: 'center', justifyContent: 'center',
       backgroundColor: kind === 'circle' ? p.brand : p.greenSoft }}>
@@ -299,7 +309,7 @@ export function ListRow(
       <IconTile name={icon} tone={danger ? 'danger' : 'soft'} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt weight="medium" color={danger ? 'danger' : 'ink'}>{label}</Txt>
-        {!!note && <Muted numberOfLines={2} style={{ marginTop: 1 }}>{note}</Muted>}
+        {!!note && <Muted style={{ marginTop: 1 }}>{note}</Muted>}
       </View>
       {!!value && <Muted>{value}</Muted>}
       {right ?? (onPress ? <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} /> : null)}
@@ -331,10 +341,10 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 }
 
 /** A filter tab on the chat list: tinted when on, with an optional count. */
-export function Chip({ label, on, count, onPress }: { label: string; on: boolean; count?: number; onPress: () => void }) {
+export function Chip({ label, on, count, onPress, onLayout }: { label: string; on: boolean; count?: number; onPress: () => void; onLayout?: (e: LayoutChangeEvent) => void }) {
   const p = usePalette();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}
+    <Pressable onPress={onPress} onLayout={onLayout} accessibilityRole="button" accessibilityState={{ selected: on }}
       style={[{ height: 36, paddingHorizontal: 14, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', gap: 6 },
         on && [{ backgroundColor: p.greenSoft }, elevation(p, 1)]]}>
       <Txt size="small" weight={on ? 'heavy' : 'medium'} color={on ? 'green' : 'muted'}>{label}</Txt>
@@ -353,21 +363,23 @@ export function Chip({ label, on, count, onPress }: { label: string; on: boolean
 export function Skeleton({ height = 16, width = '100%', radius: r = radius.sm }: { height?: number; width?: number | `${number}%`; radius?: number }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(0.45)).current;
+  const moving = useMotion();
   useEffect(() => {
+    if (!moving) { v.setValue(0.6); return; }   // animations off: a still placeholder
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(v, { toValue: 0.9, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
       Animated.timing(v, { toValue: 0.45, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [v]);
+  }, [v, moving]);
   return <Animated.View style={{ height, width, borderRadius: r, backgroundColor: p.line, opacity: v }} />;
 }
 
 /** The chat list while it loads: the real row's shape, so nothing jumps when it arrives. */
 export function ListSkeleton({ rows = 6 }: { rows?: number }) {
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading" style={{ paddingVertical: space.sm, gap: space.lg }}>
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading} style={{ paddingVertical: space.sm, gap: space.lg }}>
       {Array.from({ length: rows }, (_, i) => (
         <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md }}>
           <Skeleton height={50} width={50} radius={16} />
@@ -393,22 +405,28 @@ function SkelCard({ children, style }: { children: ReactNode; style?: StyleProp<
  * rounded avatar, the name with its time, the preview), a second section, the invite card.
  */
 export function ChatListSkeleton() {
-  const row = (w1: `${number}%`, w2: `${number}%`, i: number) => (
+  // Measured from the real list (Chats.tsx): rows use the same margins and padding as `s.row`, a family circle's
+  // avatar is a rounded square (radius 0.3 x size) and a chat's is round; the filter chips sit above the first label.
+  const row = (w1: `${number}%`, w2: `${number}%`, i: number, round: boolean) => (
     <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.sm, paddingHorizontal: space.md, paddingVertical: space.md }}>
-      <Skeleton width={50} height={50} radius={15} />
-      <View style={{ flex: 1, gap: 9 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Skeleton height={14} width={w1} /><Skeleton height={10} width={52} /></View>
+      <Skeleton width={50} height={50} radius={round ? 25 : 15} />
+      <View style={{ flex: 1, gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Skeleton height={15} width={w1} /><Skeleton height={10} width={46} /></View>
         <Skeleton height={12} width={w2} />
       </View>
     </View>
   );
-  const label = (w: number) => <View style={{ paddingHorizontal: space.lg + 4, marginTop: space.md, marginBottom: 2 }}><Skeleton height={10} width={w} /></View>;
+  // the real section label: a caption-size line (about 15pt tall) with space.md above and space.sm below
+  const label = (w: number) => <View style={{ paddingHorizontal: space.lg + 4, marginTop: space.md + 4, marginBottom: space.sm + 5, height: 15, justifyContent: 'center' }}><Skeleton height={10} width={w} /></View>;
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading">
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading}>
+      <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: space.lg, marginTop: space.sm + 3 }}>
+        {[44, 70, 92, 84].map((w, i) => <Skeleton key={i} height={36} width={w} radius={radius.md} />)}
+      </View>
       {label(80)}
-      {row('48%', '82%', 0)}
+      {row('42%', '62%', 0, false)}
       {label(54)}
-      {row('36%', '60%', 1)}{row('52%', '44%', 2)}{row('30%', '50%', 3)}
+      {row('36%', '70%', 1, false)}{row('40%', '76%', 2, true)}{row('34%', '72%', 3, true)}
       <View style={{ padding: space.lg, paddingTop: space.md }}>
         <SkelCard style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Skeleton width={44} height={44} radius={13} />
@@ -426,7 +444,7 @@ export function ChatListSkeleton() {
 export function TimelineSkeleton({ summary = true, rows = 3 }: { summary?: boolean; rows?: number }) {
   const p = usePalette();
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading" style={{ gap: space.md }}>
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading} style={{ gap: space.md }}>
       {summary && (
         <View style={{ borderRadius: radius.lg + 4, padding: space.lg, gap: space.md, backgroundColor: p.line, opacity: 0.55 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -460,7 +478,7 @@ export function TimelineSkeleton({ summary = true, rows = 3 }: { summary?: boole
 /** A chat's Settings tab while it loads: the big avatar and name, the three quick actions, the switcher, rows. */
 export function SettingsSkeleton() {
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading" style={{ padding: space.lg, gap: space.lg }}>
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading} style={{ padding: space.lg, gap: space.lg }}>
       <View style={{ alignItems: 'center', gap: 10, paddingTop: space.sm }}>
         <Skeleton width={84} height={84} radius={26} />
         <Skeleton width={160} height={20} />
@@ -486,7 +504,7 @@ export function SettingsSkeleton() {
 export function EnvelopeSkeleton({ rows = 2 }: { rows?: number }) {
   const p = usePalette();
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading" style={{ gap: space.sm }}>
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading} style={{ gap: space.sm }}>
       {Array.from({ length: rows }, (_, i) => (
         <SkelCard key={i} style={{ flexDirection: 'row', gap: space.md, borderStartWidth: 4, borderStartColor: p.line }}>
           <Skeleton width={40} height={40} radius={20} />
@@ -501,7 +519,7 @@ export function EnvelopeSkeleton({ rows = 2 }: { rows?: number }) {
 export function MessagesSkeleton() {
   const rows: Array<[boolean, number, number]> = [[false, 170, 40], [true, 140, 40], [false, 230, 64], [true, 200, 92], [false, 130, 40], [true, 160, 40]];
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel="loading" style={{ padding: space.md, gap: space.md }}>
+    <View accessibilityRole="progressbar" accessibilityLabel={t.loading} style={{ padding: space.md, gap: space.md }}>
       {rows.map(([mine, w, h], i) => (
         <View key={i} style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}><Skeleton width={w} height={h} radius={18} /></View>
       ))}
@@ -513,14 +531,16 @@ export function MessagesSkeleton() {
 export function HeroArt({ icon = 'group', size = 1 }: { icon?: IconName; size?: number }) {
   const p = usePalette();
   const pulse = useRef(new Animated.Value(0.5)).current;
+  const moving = useMotion();
   useEffect(() => {
+    if (!moving) { pulse.setValue(0.8); return; }
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: NATIVE_DRIVER }),
       Animated.timing(pulse, { toValue: 0.45, duration: 900, useNativeDriver: NATIVE_DRIVER }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [pulse]);
+  }, [pulse, moving]);
   const k = size;
   return (
     <FadeIn from={12} style={{ width: 168 * k, height: 132 * k }}>
@@ -558,7 +578,13 @@ export function EmptyState({ icon, title, body, action, art }: { icon: IconName;
  * fades while the sheet slides up on a spring; it clears the home indicator, follows the
  * keyboard, and scrolls when its content is tall.
  */
-export function Sheet({ open, onClose, onClosed, title, children }: { open: boolean; onClose: () => void; title?: string; children: ReactNode;
+// Drawn inside every open sheet's window (feedback.tsx sets it): iOS will not lay a window from the root over an open sheet, so a
+// confirm or a toast asked for while a sheet is up must live in that sheet's window to be seen at all.
+let sheetExtras: ((open: boolean) => ReactNode) | null = null;
+export function setSheetExtras(f: ((open: boolean) => ReactNode) | null): void { sheetExtras = f; }
+
+export function Sheet({ open, onClose, onClosed, title, children, bare }: { open: boolean; onClose: () => void; title?: string; children: ReactNode;
+  /** The confirm sheet itself: no confirm or toast host inside it. */ bare?: boolean;
   /** Once it has fully left the screen: the moment iOS will let another screen (a picker, another sheet) appear. */
   onClosed?: () => void }) {
   const p = usePalette();
@@ -566,18 +592,28 @@ export function Sheet({ open, onClose, onClosed, title, children }: { open: bool
   const y = useRef(new Animated.Value(600)).current;
   const fade = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState(open);
+  // Slid in once the system says the sheet is on screen (onShow). On Android its window appears a moment after it mounts,
+  // and an animation started before that was lost: the sheet stayed below the screen, unseen, catching every tap.
+  const slideIn = () => {
+    Animated.parallel([
+      move(y, 0, { damping: 22, stiffness: 220, mass: 0.9 }),
+      Animated.timing(fade, { toValue: 1, duration: dur.quick, useNativeDriver: NATIVE_DRIVER }),
+    ]).start();
+  };
+  // Opened again while it was still sliding away: the window is still up, so no onShow comes.
+  const closing = useRef(false);
+  useEffect(() => { if (open && shown && closing.current) { closing.current = false; slideIn(); } }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (open) {
       setShown(true);
-      Animated.parallel([
-        Animated.spring(y, { toValue: 0, useNativeDriver: NATIVE_DRIVER, damping: 22, stiffness: 220, mass: 0.9 }),
-        Animated.timing(fade, { toValue: 1, duration: dur.quick, useNativeDriver: NATIVE_DRIVER }),
-      ]).start();
     } else if (shown) {
+      closing.current = true;
       Animated.parallel([
         Animated.timing(y, { toValue: 600, duration: dur.quick, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
         Animated.timing(fade, { toValue: 0, duration: dur.quick, useNativeDriver: NATIVE_DRIVER }),
-      ]).start(() => {
+      ]).start(({ finished }) => {
+        if (!finished) return;   // opened again before it had gone: stays
+        closing.current = false;
         setShown(false);
         // iOS needs a beat after the Modal unmounts before it will present anything else.
         if (onClosed) setTimeout(onClosed, Platform.OS === 'ios' ? 350 : 0);
@@ -586,10 +622,10 @@ export function Sheet({ open, onClose, onClosed, title, children }: { open: bool
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!shown) return null;
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible transparent animationType="none" onRequestClose={onClose} onShow={slideIn} statusBarTranslucent navigationBarTranslucent>
+      <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'flex-end' }} behavior="padding">
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(10,16,13,0.45)', opacity: fade }]}>
-          <Pressable accessibilityLabel="close" onPress={onClose} style={{ flex: 1 }} />
+          <Pressable accessibilityLabel={t.close} onPress={onClose} style={{ flex: 1 }} />
         </Animated.View>
         <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%',
           paddingBottom: Math.max(inset.bottom, space.lg), transform: [{ translateY: y }] }, elevation(p, 3)]}>
@@ -598,6 +634,7 @@ export function Sheet({ open, onClose, onClosed, title, children }: { open: bool
           <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: title ? 0 : space.md }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         </Animated.View>
       </KeyboardAvoidingView>
+      {!bare && sheetExtras?.(open)}
     </Modal>
   );
 }

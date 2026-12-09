@@ -1,0 +1,341 @@
+// Contact, location and live-location cards, the phone's counterparts of web/src/Cards.tsx (ContactCard, ContactSheet,
+// LocationCard, LiveCard, LocationSheet). A place is shown as a pin and its coordinates, with Google / Apple Maps to open
+// it; no map picture is fetched from anyone. A contact opens a chat with that number if it is on Tamtim, or is saved
+// to the phone's contacts through the share sheet (a .vcf file).
+import { useEffect, useRef, useState } from 'react';
+import { alignOwn } from './textDir';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import * as Contacts from 'expo-contacts';
+import * as Location from 'expo-location';
+import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
+import { mapLinks, vcard } from '../../core/links';
+import type { Card, LinkPreview } from '../../core/chat-types';
+import { api, ApiError, mediaSource } from './api';
+import { Storage } from 'expo-sqlite/kv-store';
+import { toast } from './feedback';
+import { locale, ltr, t } from './i18n';
+import { Icon, type IconName } from './icons';
+import { isSharing, onShareChange, stopSharing } from './livelocation';
+import { Sheet } from './ui';
+import { elevation, font, radius, space, usePalette, type Palette } from './theme';
+
+const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
+const hhmm = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
+
+function CardButton({ label, onPress, p, mine, danger }: { label: string; onPress: () => void; p: Palette; mine: boolean; danger?: boolean }) {
+  return (
+    // A long press must not end as a tap (it would open Maps or save a contact while the person meant the menu).
+    <Pressable onPress={onPress} onLongPress={() => {}} accessibilityRole="button"
+      style={({ pressed }) => ({ flex: 1, minHeight: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm,
+        backgroundColor: pressed ? `${mine ? p.mineInk : p.ink}1f` : `${mine ? p.mineInk : p.ink}10` })}>
+      <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 13.5, color: danger ? p.danger : p.green }}>{label}</Text>
+    </Pressable>
+  );
+}
+function Head({ icon, title, lines, p, mine, dot }: { icon: IconName; title: string; lines: string[]; p: Palette; mine: boolean; dot?: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.greenSoft }}>
+      <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: mine ? '#00000012' : p.card, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={22} color={p.green} />
+        {dot && <View style={{ position: 'absolute', top: -2, end: -2, width: 11, height: 11, borderRadius: 6, backgroundColor: p.danger, borderWidth: 2, borderColor: p.card }} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
+        {lines.filter(Boolean).map((l, i) => <Text key={i} numberOfLines={1} style={{ fontFamily: font.regular, fontSize: 12.5, color: mine ? p.mineMuted : p.muted, fontVariant: ['tabular-nums'] }}>{l}</Text>)}
+      </View>
+    </View>
+  );
+}
+const coords = (lat: number, lng: number) => ltr(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+const openMap = (url: string) => { Linking.openURL(url).catch(() => toast(t.failed)); };
+
+// Apple Maps exists only on iPhone, so Android gets the one Google Maps button.
+function MapButtons({ links, p, mine }: { links: ReturnType<typeof mapLinks>; p: Palette; mine: boolean }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: space.sm }}>
+      {Platform.OS === 'ios' && <CardButton label={t.openAppleMaps} onPress={() => openMap(links.apple)} p={p} mine={mine} />}
+      <CardButton label={t.openGoogleMaps} onPress={() => openMap(links.google)} p={p} mine={mine} />
+    </View>
+  );
+}
+
+export function LocationCard({ card, mine, p }: { card: Extract<Card, { type: 'location' }>; mine: boolean; p: Palette }) {
+  const links = mapLinks(card.lat, card.lng);
+  return (
+    <View style={{ minWidth: 240, gap: space.sm }}>
+      <Head icon="location" title={card.label || t.locationWord} p={p} mine={mine}
+        lines={[coords(card.lat, card.lng), card.accuracy !== null ? fill(t.locationAccuracy, { m: card.accuracy }) : '']} />
+      <MapButtons links={links} p={p} mine={mine} />
+    </View>
+  );
+}
+
+export function LiveCard({ card, mine, mid, p, onChanged }: { card: Extract<Card, { type: 'live' }>; mine: boolean; mid: number; p: Palette; onChanged?: () => void }) {
+  const [, redraw] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  // Stopped here: shown as ended at once, not when the chat next refreshes (about ten seconds later on Android).
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => onShareChange(() => redraw(n => n + 1)), []);
+  // Redraw when it runs out, so "Live until" turns into "Sharing ended" without a reload.
+  useEffect(() => {
+    const left = Date.parse(card.until) - Date.now();
+    if (card.ended || !(left > 0)) return;
+    const timer = setTimeout(() => redraw(n => n + 1), Math.min(left + 500, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [card.until, card.ended]);
+  const links = mapLinks(card.lat, card.lng);
+  const over = card.ended || stopped || !(Date.parse(card.until) > Date.now());
+  return (
+    <View style={{ minWidth: 240, gap: space.sm }}>
+      <Head icon="location" title={t.liveWord} p={p} mine={mine} dot={!over}
+        lines={[over ? t.liveEnded : fill(t.liveUntil, { time: hhmm(card.until) }), coords(card.lat, card.lng), card.at ? fill(t.liveUpdated, { time: hhmm(card.at) }) : '']} />
+      <MapButtons links={links} p={p} mine={mine} />
+      {mine && !over && isSharing(mid) && (
+        <Pressable disabled={stopping} onPress={() => { setStopping(true); stopSharing(mid).then(() => { setStopped(true); onChanged?.(); }).finally(() => setStopping(false)); }} accessibilityRole="button"
+          style={({ pressed }) => ({ minHeight: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: p.danger, opacity: pressed || stopping ? 0.7 : 1 })}>
+          {stopping ? <ActivityIndicator color={p.danger} /> : <Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.danger }}>{t.liveStop}</Text>}
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+export function ContactCard({ card, mine, p }: { card: Extract<Card, { type: 'contact' }>; mine: boolean; p: Palette }) {
+  async function message() {
+    try { const r = await api<{ id: number }>('/direct', { body: { phone: card.phones[0] } }); router.push({ pathname: '/chat/[id]', params: { id: String(r.id) } }); }
+    catch (e) { toast(e instanceof ApiError && e.code === 'user_not_found' ? t.contactNotOnApp : (t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed); }
+  }
+  async function save() {
+    try {
+      const f = new File(Paths.cache, `${card.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'contact'}.vcf`);
+      if (f.exists) f.delete();
+      f.create(); f.write(vcard(card.name, card.phones));
+      await Sharing.shareAsync(f.uri, { mimeType: 'text/vcard', UTI: 'public.vcard', dialogTitle: card.name });
+    } catch (e) { console.warn('[contact] save', (e as Error)?.message); toast(t.failed); }
+  }
+  return (
+    <View style={{ minWidth: 240, gap: space.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.greenSoft }}>
+        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#3d6680', alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontFamily: font.heavy, fontSize: 17, color: '#fff' }}>{(card.name.trim()[0] ?? '?').toUpperCase()}</Text>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(card.name) }}>{card.name}</Text>
+          {card.phones.map(ph => (
+            <Text key={ph} onPress={() => { Linking.openURL(`tel:${ph.replace(/[^\d+]/g, '')}`).catch(() => {}); }} accessibilityRole="link"
+              style={{ fontFamily: font.regular, fontSize: 13.5, color: p.green, textDecorationLine: 'underline', writingDirection: 'ltr', textAlign: 'left' }}>{ltr(ph)}</Text>
+          ))}
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        {!mine && <CardButton label={t.messageContact} onPress={() => { void message(); }} p={p} mine={mine} />}
+        <CardButton label={t.saveContact} onPress={() => { void save(); }} p={p} mine={mine} />
+      </View>
+    </View>
+  );
+}
+
+// ---- the sheets for sending them --------------------------------------------------------------------------------
+function SheetHead({ icon, tint, title, onClose }: { icon: IconName; tint: string; title: string; onClose: () => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg }}>
+      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color="#fff" /></View>
+      <Text accessibilityRole="header" style={{ flex: 1, fontFamily: font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
+      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
+        style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
+        <Icon name="x" size={20} color={p.ink} />
+      </Pressable>
+    </View>
+  );
+}
+function BigButton({ label, icon, onPress, disabled, ghost }: { label: string; icon?: IconName; onPress: () => void; disabled?: boolean; ghost?: boolean }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
+      style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: ghost ? p.paper : p.brand, borderWidth: ghost ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, !ghost && elevation(p, 1)]}>
+      {icon && <Icon name={icon} size={19} color={ghost ? p.green : '#fff'} />}
+      <Text style={{ fontFamily: font.heavy, fontSize: 15.5, color: ghost ? p.green : '#fff' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+type Fix = { lat: number; lng: number; accuracy: number };
+/** Sending where I am now: asks for the best reading and keeps improving it while the sheet is open. */
+export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boolean; onClose: () => void; onSend: (fix: Fix, label: string) => void; onSendLive?: (fix: Fix, minutes: number) => void }) {
+  const p = usePalette();
+  const [fix, setFix] = useState<Fix | null>(null);
+  const [problem, setProblem] = useState<'denied' | 'unavailable' | null>(null);
+  const [label, setLabel] = useState('');
+  const [round, setRound] = useState(0);
+  const best = useRef<Fix | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let sub: Location.LocationSubscription | null = null, gone = false;
+    setProblem(null); setFix(null); best.current = null;
+    (async () => {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (gone) return;
+      if (!perm.granted) { setProblem('denied'); return; }
+      const take = (pos: Location.LocationObject) => {
+        const f = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy ?? 9999) };
+        if (!best.current || f.accuracy <= best.current.accuracy) { best.current = f; setFix(f); }
+      };
+      // Something to show at once while a better reading comes (a recent one only: an old place would mislead).
+      Location.getLastKnownPositionAsync({ maxAge: 2 * 60_000 }).then(pos => { if (pos && !gone) take(pos); }).catch(() => {});
+      try {
+        const opts = { accuracy: Location.Accuracy.Highest, timeInterval: 2000, distanceInterval: 0 };
+        // Android first offers Google's "Location Accuracy"; turning that down fails the request although the GPS works,
+        // so it is asked again without the offer.
+        sub = await Location.watchPositionAsync(opts, take)
+          .catch(() => Location.watchPositionAsync({ ...opts, mayShowUserSettingsDialog: false }, take));
+        if (gone) sub.remove();
+        setTimeout(() => { if (!gone && !best.current) setProblem('unavailable'); }, 20_000);
+      } catch { if (!gone) setProblem('unavailable'); }
+    })();
+    return () => { gone = true; sub?.remove(); };
+  }, [open, round]);
+  useEffect(() => { if (!open) setLabel(''); }, [open]);
+
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <SheetHead icon="location" tint="#2f7d6d" title={t.shareLocation} onClose={onClose} />
+      {problem ? (
+        <View style={{ gap: space.lg, paddingBottom: space.sm }}>
+          <View style={{ flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: p.dangerSoft }}>
+            <Icon name="alert" size={20} color={p.danger} />
+            <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14.5, lineHeight: 21, color: p.danger }}>{problem === 'denied' ? t.locationDeniedPhone : t.locationUnavailable}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            {problem === 'denied'
+              ? <BigButton label={t.openSettings} onPress={() => { void Linking.openSettings(); }} />
+              : <BigButton label={t.tryAgain} onPress={() => setRound(n => n + 1)} />}
+            <BigButton label={t.cancel} ghost onPress={onClose} />
+          </View>
+        </View>
+      ) : !fix ? (
+        <View style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl }}>
+          <ActivityIndicator color={p.green} size="large" />
+          <Text style={{ fontFamily: font.medium, fontSize: 15, color: p.muted }}>{t.locating}</Text>
+        </View>
+      ) : (
+        <View style={{ gap: space.md, paddingBottom: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }}>
+            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="location" size={22} color={p.green} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: font.heavy, fontSize: 16, color: p.ink, fontVariant: ['tabular-nums'] }}>{coords(fix.lat, fix.lng)}</Text>
+              <Text accessibilityLiveRegion="polite" style={{ fontFamily: font.regular, fontSize: 13, color: p.muted }}>{fill(t.locationAccuracy, { m: fix.accuracy })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</Text>
+            </View>
+          </View>
+          <TextInput value={label} onChangeText={setLabel} maxLength={100} placeholder={t.locationLabelHint} placeholderTextColor={p.muted} accessibilityLabel={t.locationLabelHint}
+            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper }} />
+          <Text style={{ fontFamily: font.regular, fontSize: 12.5, color: p.muted }}>{t.locationPrivacyNote}</Text>
+          <BigButton label={t.sendLocation} icon="send" onPress={() => onSend(fix, label.trim())} />
+          {onSendLive && (
+            <View style={{ marginTop: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: p.line, gap: space.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: p.danger }} />
+                <Text style={{ fontFamily: font.heavy, fontSize: 15, color: p.ink }}>{t.liveFor}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                {[15, 60, 480].map((m, i) => <BigButton key={m} ghost label={t.liveMins[i]} onPress={() => onSendLive(fix, m)} />)}
+              </View>
+              <Text style={{ fontFamily: font.regular, fontSize: 12.5, lineHeight: 18, color: p.muted }}>{t.liveNotePhone}</Text>
+            </View>
+          )}
+        </View>
+      )}
+    </Sheet>
+  );
+}
+
+/** Choosing a contact to send: from the phone's contacts (the system picker, no permission needed) or typed in. */
+export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose: () => void; onSend: (name: string, phones: string[]) => void }) {
+  const p = usePalette();
+  const [name, setName] = useState('');
+  const [phones, setPhones] = useState(['']);
+  useEffect(() => { if (!open) { setName(''); setPhones(['']); } }, [open]);
+  async function pick() {
+    try {
+      const c = await Contacts.presentContactPickerAsync();
+      const tel = (c?.phoneNumbers ?? []).map(x => x.number ?? '').filter(Boolean).slice(0, 5);
+      if (!c || !tel.length) return;
+      setName(c.name || tel[0]); setPhones(tel);
+    } catch { /* cancelled */ }
+  }
+  const clean = phones.map(x => x.trim()).filter(Boolean);
+  const ok = name.trim().length > 0 && clean.length > 0 && clean.every(x => /^\+?[\d\s().-]{3,30}$/.test(x) && x.replace(/\D/g, '').length >= 3);
+  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <SheetHead icon="you" tint="#3d6680" title={t.shareContact} onClose={onClose} />
+      <View style={{ gap: space.sm, paddingBottom: space.sm }}>
+        <BigButton ghost icon="phone" label={t.pickFromPhone} onPress={() => { void pick(); }} />
+        <Text style={{ fontFamily: font.medium, fontSize: 13, color: p.muted, textAlign: 'center', marginVertical: 2 }}>{t.orTypeIt}</Text>
+        <TextInput value={name} onChangeText={setName} maxLength={100} placeholder={t.contactName} placeholderTextColor={p.muted} accessibilityLabel={t.contactName} style={field} />
+        {phones.map((ph, i) => (
+          <TextInput key={i} value={ph} onChangeText={v => setPhones(l => l.map((x, j) => (j === i ? v : x)))} maxLength={30} keyboardType="phone-pad"
+            placeholder={t.contactPhone} placeholderTextColor={p.muted} accessibilityLabel={t.contactPhone} style={[field, { writingDirection: 'ltr', textAlign: 'left' }]} />
+        ))}
+        {phones.length < 5 && (
+          <Pressable onPress={() => setPhones(l => [...l, ''])} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 6 }}>
+            <Icon name="plus" size={18} color={p.green} /><Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.green }}>{t.addAnotherPhone}</Text>
+          </Pressable>
+        )}
+        <View style={{ flexDirection: 'row', marginTop: space.sm }}>
+          <BigButton label={t.sendContact} icon="send" disabled={!ok} onPress={() => onSend(name.trim(), clean)} />
+        </View>
+      </View>
+    </Sheet>
+  );
+}
+
+// ---- link preview ---------------------------------------------------------------------------------------------
+/** Link previews on or off (the web's "previews" setting), kept on this phone. On unless turned off. */
+export const previewsOn = () => { try { return Storage.getItemSync('tamtim_previews') !== 'off'; } catch { return true; } };
+
+/** The card of a link: in a bubble (`image` is a media path of the message) or above the message box (with ✕).
+ *  The line under the title is the real address the link goes to, never the name the page gives itself. */
+export function LinkCard({ url, title, description, site, image, mine, p, onRemove, onLongPress }:
+  { url: string; title: string; description?: string; site: string; image: string | null; mine?: boolean; p: Palette; onRemove?: () => void;
+    /** The message's menu. Without it a long press would end as a tap and open the page. */ onLongPress?: () => void }) {
+  let host = site; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* keep the page's name */ }
+  return (
+    <View style={{ flexDirection: 'row', borderRadius: radius.md, overflow: 'hidden', borderStartWidth: 4, borderStartColor: mine ? `${p.mineInk}55` : p.green,
+      backgroundColor: mine ? '#0000000d' : p.greenSoft, marginTop: onRemove ? 0 : 6, minWidth: 220 }}>
+      <Pressable onPress={() => { Linking.openURL(url).catch(() => toast(t.failed)); }} onLongPress={onLongPress ?? (() => {})} delayLongPress={280} accessibilityRole="link" accessibilityLabel={`${title}, ${host}`}
+        style={({ pressed }) => ({ flex: 1, flexDirection: 'row', opacity: pressed ? 0.8 : 1 })}>
+        {image && <Image source={mediaSource(image)} style={{ width: 76, height: 76 }} resizeMode="cover" />}
+        <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space.md, paddingVertical: space.sm, gap: 2 }}>
+          <Text numberOfLines={2} style={{ fontFamily: font.heavy, fontSize: 14, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
+          {!!description && <Text numberOfLines={2} style={{ fontFamily: font.regular, fontSize: 12.5, lineHeight: 17, color: mine ? p.mineMuted : p.muted, ...alignOwn(description) }}>{description}</Text>}
+          <Text numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 11.5, color: mine ? p.mineMuted : p.muted, writingDirection: 'ltr', textAlign: 'left' }}>{ltr(host)}</Text>
+        </View>
+      </Pressable>
+      {onRemove && (
+        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={t.removePreview} hitSlop={6} style={{ paddingHorizontal: space.md, paddingTop: space.sm }}>
+          <Icon name="x" size={16} color={p.muted} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** While a link is being written: ask the server for its preview after a pause in typing. Nothing is asked when off. */
+export function useLinkPreview(link: string | null, on: boolean, circleId: number) {
+  const [found, setFound] = useState<(LinkPreview & { asked: string }) | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  useEffect(() => {
+    setFound(null);
+    if (!on || !link || link === dismissed) return;
+    let gone = false;
+    const timer = setTimeout(() => {
+      api<{ preview: LinkPreview | null }>('/link-preview', { body: { url: link, circleId } }).then(r => { if (!gone && r.preview) setFound({ ...r.preview, asked: link }); }).catch(() => {});
+    }, 600);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [link, on, dismissed, circleId]);
+  return { found: found && found.asked === link ? found : null, dismiss: () => setDismissed(link) };
+}

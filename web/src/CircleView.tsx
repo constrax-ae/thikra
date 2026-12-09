@@ -963,6 +963,16 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     } catch (err) { fail(err instanceof ApiError ? err.code : 'generic'); }
   }
 
+  // An emoji from the panel goes into the message box where the cursor is (the panel stays open, as in WhatsApp).
+  function insertEmoji(emoji: string) {
+    const ta = box2.current, a = ta?.selectionStart ?? text.length, b = ta?.selectionEnd ?? text.length;
+    const next = text.slice(0, a) + emoji + text.slice(b);
+    if (next.length > MAX_TEXT) return;
+    const at = a + emoji.length;
+    typed(next, at); setSelEnd(at);
+    requestAnimationFrame(() => { const el = box2.current; if (el) { el.setSelectionRange(at, at); } });
+  }
+
   // "Typing…" to the others: at most one frame every 2.5 s while keys are pressed.
   function typed(value: string, at = value.length) {
     setText(value); setCaret(at);
@@ -1628,7 +1638,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               ))}
             </ul>
           )}
-          {sharing === 'panel' && <div className="pointer-events-auto self-end"><SharePanel onClose={() => setSharing(null)} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? setError(t.e2ee.noGif) : sendCard({ type: 'gif', id }))} /></div>}
+          {sharing === 'panel' && <div className="pointer-events-auto self-end"><SharePanel onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? setError(t.e2ee.noGif) : sendCard({ type: 'gif', id }))} /></div>}
           </div>
           {/* One pill holding attach, the text, stickers and view-once, with the send or record
               button separate and round: the shape people already know from every chat app. */}
@@ -1925,7 +1935,9 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
   const [error, setError] = useState('');
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [reporting, setReporting] = useState(false);
-  const name = circle.members.find(x => x.id !== me.id)?.name ?? circle.name;
+  // A one-to-one request is from the only other person in the chat; a group invitation names whoever sent it.
+  const group = circle.kind !== 'direct';
+  const name = (group ? circle.requestFrom : circle.members.find(x => x.id !== me.id)?.name) ?? circle.name;
   async function answer(kind: 'accept' | 'decline' | 'block' | 'report', reason?: string) {
     setBusy(kind); setError('');
     try {
@@ -1935,12 +1947,12 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
     } catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); setBusy(''); }
   }
   return (
-    <section aria-label={t.req.title} className="mt-2 rounded-2xl bg-card border border-line elevated-1 p-4 animate-fade-in">
+    <section aria-label={group ? t.req.groupTitle : t.req.title} className="mt-2 rounded-2xl bg-card border border-line elevated-1 p-4 animate-fade-in">
       <div className="flex items-start gap-3">
-        <span aria-hidden className="w-10 h-10 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="envelope" className="w-5 h-5" /></span>
+        <span aria-hidden className="w-10 h-10 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name={group ? 'group' : 'envelope'} className="w-5 h-5" /></span>
         <div className="min-w-0">
-          <p className="font-bold text-ink">{fill(t.req.banner, { name })}</p>
-          <p className="text-sm text-muted mt-0.5">{t.req.bannerHelp}</p>
+          <p className="font-bold text-ink">{group ? fill(t.req.groupBanner, { name, chat: circle.name }) : fill(t.req.banner, { name })}</p>
+          <p className="text-sm text-muted mt-0.5">{group ? t.req.groupBannerHelp : t.req.bannerHelp}</p>
         </div>
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
@@ -2056,6 +2068,143 @@ function ContactInvite({ circle }: { circle: CircleDetail }) {
       <p className="text-xs text-muted">{t.invitePrivacy}</p>
       {note && <p role="status" className="text-xs text-green">{note}</p>}
     </div>
+  );
+}
+
+type Looked = { phone: string; e164: string; onTamtim: boolean; id?: number; name?: string; avatarAt?: string | null };
+/**
+ * WhatsApp's "Add members", as far as a browser can go. A browser cannot read the address book (only Chrome on
+ * Android has the Contact Picker), so numbers are typed or pasted — a list, a comma-separated line, a column
+ * copied out of a spreadsheet — and looked up. Those on Tamtim are chosen with a tick and added; the rest are
+ * handed back as invite links to send by SMS or WhatsApp.
+ */
+function AddMembers({ circle, reload }: { circle: CircleDetail; reload: () => void }) {
+  const { t, lang } = useI18n();
+  const [text, setText] = useState('');
+  const [looked, setLooked] = useState<Looked[] | null>(null);
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState<'' | 'look' | 'add'>('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<string[]>([]);
+  const canPick = typeof navigator !== 'undefined' && 'contacts' in navigator && 'ContactsManager' in window;
+  const link = `${location.origin}/#/join/${circle.inviteCode}`;
+  const inviteText = t.inviteLinkText.replace('{name}', circle.name).replace('{link}', link);
+
+  /** Anything a person might paste: one per line, separated by commas or semicolons, with spaces and dashes inside. */
+  const split = (s: string) => [...new Set(s.split(/[\n,;]+/).map(x => x.trim()).filter(x => /\d/.test(x)))].slice(0, 50);
+  /**
+   * The same list, each number read against this device's country, because the server will not guess a country for a
+   * number that does not carry one — and most address books keep them the local way ("055 789 8998"). The phone-number
+   * library is a sizeable chunk, so it is fetched when the button is pressed rather than when a chat is opened.
+   */
+  async function parse(s: string) {
+    const list = split(s);
+    if (!list.length) return list;
+    const [{ normalizePhone }, { initialCountry }] = await Promise.all([import('../../core/phone'), import('./country')]);
+    const country = initialCountry(lang);
+    return list.map(x => normalizePhone(x, country) ?? x);
+  }
+  const fail = (err: unknown) => setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic);
+
+  async function pick() {
+    try {
+      const res: Array<{ tel?: string[] }> = await (navigator as any).contacts.select(['name', 'tel'], { multiple: true });
+      const tels = res.flatMap(c => c.tel ?? []);
+      if (tels.length) setText(prev => [...split(prev), ...tels].join('\n'));
+    } catch { /* cancelled */ }
+  }
+  async function look() {
+    setError(''); setDone([]);
+    if (!split(text).length) { setError(t.addMem.none); return; }
+    setBusy('look');
+    try {
+      const phones = await parse(text);
+      const { contacts } = await api<{ contacts: Looked[] }>('/contacts/lookup', { body: { phones } });
+      setLooked(contacts);
+      setChosen(new Set(contacts.filter(c => c.onTamtim).map(c => c.id!)));
+      if (!contacts.length) setError(t.addMem.none);
+    } catch (err) { fail(err); } finally { setBusy(''); }
+  }
+  async function add() {
+    setError(''); setBusy('add');
+    try {
+      const r = await api<{ added: unknown[]; invited: unknown[]; already: unknown[]; full: unknown[] }>(`/circles/${circle.id}/members`, { body: { phones: (looked ?? []).filter(c => c.onTamtim && chosen.has(c.id!)).map(c => c.e164) } });   // numbers, not ids: an id alone is refused for anyone you do not already share a chat with (they get an invitation by number)
+      const said: string[] = [];
+      if (r.added.length) said.push(t.addMem.resAdded.replace('{n}', String(r.added.length)));
+      if (r.invited.length) said.push(t.addMem.resInvited.replace('{n}', String(r.invited.length)));
+      if (r.already.length) said.push(t.addMem.resAlready.replace('{n}', String(r.already.length)));
+      if (r.full.length) said.push(t.addMem.resFull.replace('{n}', String(r.full.length)));
+      setDone(said);
+      // Only the numbers still worth an invite stay on screen.
+      setLooked(l => (l ?? []).filter(c => !c.onTamtim));
+      setChosen(new Set());
+      setText('');
+      reload();
+    } catch (err) { fail(err); } finally { setBusy(''); }
+  }
+  const toggle = (id: number) => setChosen(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const here = (looked ?? []).filter(c => c.onTamtim);
+  const away = (looked ?? []).filter(c => !c.onTamtim);
+  const digits = (tel: string) => tel.replace(/[^\d+]/g, '');
+  const intl = (tel: string) => { const d = digits(tel); return d.startsWith('+') ? d.slice(1) : d.startsWith('00') ? d.slice(2) : null; };
+
+  return (
+    <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-3">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="group" className="w-5 h-5" /></span>
+        <span className="min-w-0"><b className="block text-ink">{t.addMem.head}</b><span className="block text-sm text-muted">{t.addMem.note}</span></span>
+      </div>
+      <label className="block">
+        <span className="block text-sm font-medium mb-1.5">{t.addMem.numbers}</span>
+        <textarea className="field min-h-24" dir="ltr" value={text} placeholder={t.addMem.ph} onChange={e => setText(e.target.value)} />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-primary inline-flex items-center gap-2" disabled={!!busy} onClick={look}>{busy === 'look' ? <Spinner /> : <Icon name="search" className="w-4 h-4" />}{t.addMem.check}</button>
+        {canPick && <button className="btn btn-ghost !rounded-xl inline-flex items-center gap-2" disabled={!!busy} onClick={pick}><Icon name="group" className="w-4 h-4" />{t.addMem.pick}</button>}
+      </div>
+      {!canPick && <p className="text-xs text-muted">{t.addMem.noPicker}</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {done.length > 0 && <p role="status" className="text-sm text-green inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4 shrink-0" />{done.join(' · ')}</p>}
+
+      {here.length > 0 && (
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-sm font-medium">{t.addMem.onTamtim} ({here.length})</span>
+            <button className="text-xs font-bold text-green hover:underline" onClick={() => setChosen(new Set(chosen.size === here.length ? [] : here.map(c => c.id!)))}>{t.addMem.selectAll}</button>
+          </div>
+          <ul className="divide-y divide-line border border-line rounded-xl">
+            {here.map(c => (
+              <li key={c.e164}>
+                <label className="p-2.5 flex items-center gap-3 cursor-pointer hover:bg-green-soft transition-colors duration-[var(--dur-instant)]">
+                  <input type="checkbox" className="w-4 h-4 accent-[var(--green)] shrink-0" checked={chosen.has(c.id!)} onChange={() => toggle(c.id!)} />
+                  <PersonAvatar id={c.id!} name={c.name ?? ''} avatarAt={c.avatarAt ?? null} className="w-9 h-9 text-sm" />
+                  <span className="flex-1 min-w-0"><b className="block truncate">{c.name}</b><span className="block text-xs text-muted truncate" dir="ltr">{c.phone}</span></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn-primary w-full mt-2 inline-flex items-center justify-center gap-2" disabled={!!busy || chosen.size === 0} onClick={add}>
+            {busy === 'add' ? <Spinner /> : <Icon name="plus" className="w-4 h-4" />}{t.addMem.add.replace('{n}', String(chosen.size))}
+          </button>
+        </div>
+      )}
+
+      {away.length > 0 && circle.inviteCode && (
+        <div>
+          <span className="block text-sm font-medium mb-1">{t.addMem.inviteThese} ({away.length})</span>
+          <ul className="divide-y divide-line border border-line rounded-xl">
+            {away.map(c => { const w = intl(c.e164); return (
+              <li key={c.e164} className="p-2 flex flex-wrap items-center gap-2 text-sm">
+                <span className="flex-1 min-w-[6rem] truncate" dir="ltr">{c.phone}</span>
+                <a className="btn btn-ghost !py-1" href={`sms:${digits(c.e164)}?&body=${encodeURIComponent(inviteText)}`}>{t.inviteSms}</a>
+                {w && <a className="btn btn-ghost !py-1" target="_blank" rel="noopener" href={`https://wa.me/${w}?text=${encodeURIComponent(inviteText)}`}>{t.inviteWhatsapp}</a>}
+              </li>
+            ); })}
+          </ul>
+        </div>
+      )}
+      <p className="text-xs text-muted">{t.invitePrivacy}</p>
+    </section>
   );
 }
 
@@ -2453,7 +2602,8 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
 
       </div>
       <div className={show('members')}>
-      <section className="card p-4">
+      {circle.kind !== 'direct' && (manager || circle.invitePolicy === 'members') && <AddMembers circle={circle} reload={reload} />}
+      <section className="card p-4 mt-3">
         <h3 className="font-bold mb-2">{t.membersTitle} ({circle.members.length})</h3>
         <ul className="divide-y divide-line">
           {circle.members.map(m => {

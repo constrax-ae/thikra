@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, type CircleDetail } from './api';
-import { t } from './i18n';
+import { iso, t, ltr } from './i18n';
 import { Icon } from './icons';
-import { Badge, Button, Card, Muted, Sheet, Txt } from './ui';
+import { Badge, Button, Card, ListRow, Muted, Sheet, Txt } from './ui';
+import { askConfirm } from './feedback';
 import { font, radius, space, usePalette } from './theme';
-import { PlansScreen } from './Plans';
+import { fmtBytes, PlansScreen } from './Plans';
 
 // A family circle's extras, the phone's version of web/src/CircleView.tsx: the "On this day" banner,
 // the family record (the people in the family), storage, and turning a group into a circle.
 
-const fmtBytes = (n: number) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const errText = (e: unknown) => t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.failed;
 
 // ---- On this day --------------------------------------------------------------------------
@@ -38,7 +38,7 @@ export function TodayBanner({ circleId, onOpenArchive }: { circleId: number; onO
   if (!data || hidden || data.items.length === 0) return null;
   const it = data.items[0], more = data.items.length - 1;
   const text = it.type === 'birthday'
-    ? t.todayBirthday.replace('{name}', it.name).replace('{age}', String(it.age))
+    ? t.todayBirthday.replace('{name}', iso(it.name)).replace('{age}', String(it.age))
     : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', it.title);
   const dismiss = () => { setHidden(true); void SecureStore.setItemAsync(key, data.day).catch(() => {}); };
   return (
@@ -181,7 +181,7 @@ export function StorageCard({ circle, manager }: { circle: CircleDetail; manager
       <View style={{ height: 8, borderRadius: 4, backgroundColor: p.line, overflow: 'hidden' }} accessibilityRole="progressbar">
         <View style={{ width: `${pct}%`, height: '100%', backgroundColor: full ? p.danger : almost ? p.gold : p.brand }} />
       </View>
-      <Txt size="small" style={{ writingDirection: 'ltr' }}>{t.storUsedOf.replace('{used}', fmtBytes(bill.archivedBytes)).replace('{total}', fmtBytes(bill.quotaBytes))}</Txt>
+      <Txt size="small">{t.storUsedOf.replace('{used}', ltr(fmtBytes(bill.archivedBytes))).replace('{total}', ltr(fmtBytes(bill.quotaBytes)))}</Txt>
       {(full || almost) && (
         <Txt size="small" style={{ padding: space.sm, borderRadius: radius.sm, color: full ? p.danger : p.goldDark, backgroundColor: full ? p.dangerSoft : '#c79a3b26' }}>{full ? t.storFullMsg : t.storAlmost}</Txt>
       )}
@@ -205,14 +205,15 @@ export function StorageCard({ circle, manager }: { circle: CircleDetail; manager
 /** A plain group's owner can turn it into a family circle (the archive and the Memory keeper come with it). */
 export function ConvertCard({ circleId, onDone }: { circleId: number; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const convert = async () => {
+    if (busy || !(await askConfirm({ title: t.convertToCircle, body: t.convertNote, ok: t.convertToCircle }))) return;
+    setBusy(true);
+    try { await api(`/circles/${circleId}/convert`, { method: 'POST', body: {} }); onDone(); }
+    catch (e) { Alert.alert(errText(e)); } finally { setBusy(false); }
+  };
   return (
-    <Card style={{ gap: space.sm }}>
-      <Button label={t.convertToCircle} icon="heart" busy={busy} onPress={async () => {
-        setBusy(true);
-        try { await api(`/circles/${circleId}/convert`, { method: 'POST', body: {} }); onDone(); }
-        catch (e) { Alert.alert(errText(e)); } finally { setBusy(false); }
-      }} />
-      <Muted style={{ fontSize: 12, lineHeight: 18 }}>{t.convertNote}</Muted>
+    <Card padded={false} style={{ overflow: 'hidden' }}>
+      <ListRow icon="heart" last label={t.convertToCircle} note={t.convertNote} onPress={() => { void convert(); }} />
     </Card>
   );
 }

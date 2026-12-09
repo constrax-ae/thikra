@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import type { ComponentRef } from 'react';
 import { elevation, font, radius, space, usePalette } from './theme';
 
@@ -18,9 +18,21 @@ export function CodeBoxes(
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
   const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
+  // Focus that also brings the keyboard up. An already-focused field ignores focus(), and on Android a field focused
+  // while its sheet (a modal window) is still opening keeps focus with no keyboard - so drop focus and take it again.
+  const summon = () => {
+    const el = input.current; if (!el) return;
+    if (el.isFocused() && Keyboard.isVisible()) return;
+    el.blur(); setTimeout(() => input.current?.focus(), 30);
+  };
+  useEffect(() => {
+    if (!autoFocus || Platform.OS !== 'android') return;
+    const id = setTimeout(summon, 450);
+    return () => clearTimeout(id);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => input.current?.focus()}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={summon}>
       <View style={{ flexDirection: 'row', gap: space.sm, justifyContent: 'center' }}>
         {digits.map((d, i) => {
           const active = focused && i === Math.min(value.length, 5);

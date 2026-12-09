@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AccessibilityInfo } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 /**
@@ -14,8 +15,10 @@ import * as SecureStore from 'expo-secure-store';
 export type ThemePref = 'system' | 'light' | 'dark';
 export type TextSize = 'normal' | 'large' | 'xlarge';
 
-interface Prefs { theme: ThemePref; textSize: TextSize }
-const DEFAULTS: Prefs = { theme: 'system', textSize: 'normal' };
+// motion: the web's "Animations" switch (off for people bothered by movement, or to save battery).
+// voiceNext: the web's "Play the next voice message automatically" (on, as there).
+interface Prefs { theme: ThemePref; textSize: TextSize; motion: boolean; voiceNext: boolean }
+const DEFAULTS: Prefs = { theme: 'system', textSize: 'normal', motion: true, voiceNext: true };
 const KEY = 'thekra.prefs';
 
 let current: Prefs = DEFAULTS;
@@ -50,3 +53,17 @@ export function usePrefs(): Prefs & { loaded: boolean } {
 
 /** How much to scale every size in the type scale. The web offers the same three steps. */
 export const textScale = (s: TextSize) => (s === 'xlarge' ? 1.3 : s === 'large' ? 1.15 : 1);
+
+// The phone's own "reduce motion" / "remove animations" setting, which the web honours through
+// prefers-reduced-motion: with it on, nothing moves, whatever the app's switch says.
+let systemStill = false;
+const still = (on: boolean) => { if (on !== systemStill) { systemStill = on; listeners.forEach(l => l({ ...current })); } };
+AccessibilityInfo.isReduceMotionEnabled().then(still).catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', still);
+
+/** Animations on? Read at the moment a motion starts, so the switch takes effect at once. */
+export const motionOn = (): boolean => current.motion !== false && !systemStill;
+/** motionOn() for a looping animation: re-renders when either switch changes, so a loop already running stops. */
+export function useMotion(): boolean { usePrefs(); return motionOn(); }
+/** Play the next voice note when one ends? Read when a note ends. */
+export const voiceNextOn = (): boolean => current.voiceNext !== false;

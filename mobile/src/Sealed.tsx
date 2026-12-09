@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { hasCamera } from './Attach';
+import { askConfirm } from './feedback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { playbackMode } from './Recorder';
 import { api, apiForm, ApiError, type Chat, type CircleDetail } from './api';
-import { locale, t } from './i18n';
+import { locale, t, ltr } from './i18n';
 import { Icon, type IconName } from './icons';
 import { DateTimeSheet } from './DatePicker';
 import { MachineNote } from './Language';
@@ -257,7 +259,10 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
           {mine === null && <EnvelopeSkeleton />}
           {mine !== null && mine.length === 0 && <Card><Muted>{t.sealedNone}</Muted></Card>}
           {(mine ?? []).map((l, i) => <Envelope key={l.id} l={l} delay={i * 40} dt={dt} onOpen={() => act(`/sealed/${l.id}/open`)}
-            onCancel={() => Alert.alert(t.sealedCancel, l.occasion ?? '', [{ text: t.cancel, style: 'cancel' }, { text: t.sealedCancel, style: 'destructive', onPress: () => act(`/sealed/${l.id}`, 'DELETE') }])} />)}
+            onCancel={async () => {
+              // Two clear choices (the system alert read "Cancel (erases the text)" next to "Cancel").
+              if (await askConfirm({ title: l.occasion || t.sealedCancel, body: t.sealedEraseBody, ok: t.sealedEraseOk, cancel: t.sealedKeep, danger: true })) void act(`/sealed/${l.id}`, 'DELETE');
+            }} />)}
         </View>
       </ScrollView>
 
@@ -300,7 +305,9 @@ function VoiceRecorder({ onDone, onError }: { onDone: (f: Attached) => void; onE
   }
   async function stop() {
     await recorder.stop(); setOn(false);
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    // Back to the app's playback mode (background play included): this plain reset left voice notes stopping
+    // when the screen locked, until the next chat recording set it again.
+    await playbackMode();
     if (recorder.uri) onDone({ uri: recorder.uri, name: `letter-${Date.now()}.m4a`, type: 'audio/mp4', kind: 'voice', ms: state.durationMillis || Date.now() - started.current });
   }
   if (on) {
@@ -362,7 +369,7 @@ function Countdown({ at, urgent }: { at: string | null; urgent?: boolean }) {
     const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
     const days = Math.round(ms / 86_400_000);
     when = days >= 1 ? rtf.format(days, 'day') : rtf.format(Math.round(ms / 3_600_000), 'hour');
-  } catch { when = toDate(at).toLocaleDateString(locale()); }
+  } catch { when = ltr(toDate(at).toLocaleDateString(locale())); }
   return <Txt size="caption" weight={urgent ? 'heavy' : 'medium'} color={urgent ? 'danger' : 'goldDark'}>{t.opensLabel} {when}</Txt>;
 }
 

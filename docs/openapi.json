@@ -1800,6 +1800,185 @@
     }
    }
   },
+  "/api/contacts/lookup": {
+   "post": {
+    "tags": [
+     "contacts"
+    ],
+    "summary": "Which of these phone numbers have a Tamtim account, with the name and photo each person chose. Only numbers travel — never names or address-book entries — and nothing is stored: the answer is computed and forgotten. On a phone the app sends the numbers of the contacts the system let it read (on iOS the person may grant only some of them); on the web the person types or pastes them. Someone who blocked the caller (or whom the caller blocked) is reported as not being here, so a block cannot be used to confirm a number, and the caller's own number is left out of the answer.",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "phones": {
+          "description": "string[]: up to 500 numbers, in any spelling (+966..., 00966..., local); unparseable ones are dropped. Rate-limited to 12 calls per 10 minutes and 120 per day per account"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "contacts": {
+           "type": "array",
+           "description": "array of { phone (the spelling you sent), e164, onTamtim, and when onTamtim: id, name, avatarAt }"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_request, too_many_numbers, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/members": {
+   "post": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Add people to a group or circle from the caller's contacts (WhatsApp's \"Add members\"). Who may add is the chat's own invitePolicy: 'admins' or 'members'. Someone who already shares a chat or circle with the caller is added straight away and the chat says \"X added Y\"; anyone else is sent an invitation that waits for their answer (they accept or refuse it on /api/requests/:id/*), so a stranger cannot push people into groups. A block either way, a chat at its member ceiling, and a number with no account change nothing and are reported back.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "phones": {
+          "description": "string[]: up to 50 numbers, in any spelling"
+         },
+         "userIds": {
+          "description": "number[]: up to 50 ids from a contact lookup; an id is only accepted for someone the caller already shares a chat or circle with"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "added": {
+           "type": "array",
+           "description": "array of { id, name }: in the chat now"
+          },
+          "invited": {
+           "type": "array",
+           "description": "array of { id, name }: sent an invitation, waiting for their answer"
+          },
+          "already": {
+           "type": "array",
+           "description": "array of { id, name }: in the chat, or already holding an invitation"
+          },
+          "full": {
+           "type": "array",
+           "description": "array of { id, name }: refused, the chat is at its 256-member ceiling"
+          },
+          "refused": {
+           "description": "string[]: the userIds that were refused because the caller does not share a chat or circle with them"
+          },
+          "notOnTamtim": {
+           "description": "string[]: the numbers with no account, as you spelled them, to be sent the invite link by SMS or WhatsApp"
+          },
+          "members": {
+           "description": "number: how many people are in the chat now (an unanswered invitation does not count)"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, circle_frozen, nobody_chosen, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/circles/{id}/billing": {
    "get": {
     "tags": [
@@ -2491,7 +2670,7 @@
         "type": "object",
         "properties": {
          "audio": {
-          "description": "file: audio/webm, mp4, ogg, mpeg or wav, up to 5 MB"
+          "description": "file: audio/webm, mp4, ogg, mpeg, wav or aac (ADTS: a note recorded in pieces and joined on the phone; told by its bytes), up to 5 MB"
          },
          "duration": {
           "description": "integer: milliseconds, as measured by the recorder"
@@ -3354,6 +3533,62 @@
      "push"
     ],
     "summary": "DELETE /api/push/subscribe",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/push/device": {
+   "post": {
+    "tags": [
+     "push"
+    ],
+    "summary": "POST /api/push/device",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "push"
+    ],
+    "summary": "DELETE /api/push/device",
     "parameters": [],
     "responses": {
      "200": {

@@ -53,6 +53,7 @@ import './routes/auth.ts';
 import './routes/pin.ts';
 import './routes/circles.ts';
 import './routes/requests.ts';
+import './routes/contacts.ts';
 import './routes/storage.ts';
 import './routes/lists.ts';
 import './routes/moments.ts';

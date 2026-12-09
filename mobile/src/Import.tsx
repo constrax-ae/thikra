@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { alignOwn } from './textDir';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
@@ -6,7 +7,7 @@ import { parseWhatsApp, type ParsedChat } from '../../core/whatsapp.ts';
 import { buildDraft } from '../../core/importer.ts';
 import { defaultAlbumTitle, planAlbum, zipResolver, type AlbumKind } from '../../core/album.ts';
 import { ApiError, api, apiForm, type CircleDetail } from './api';
-import { lang, t } from './i18n';
+import { lang, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { openZip, type Zip } from './zip';
 import { Button, IconButton, Muted, Txt } from './ui';
@@ -161,7 +162,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
 
           {parsed && draft && plan && (
             <>
-              <Muted><Text style={{ writingDirection: 'ltr' }}>{parsed.range?.from} → {parsed.range?.to}</Text> · {parsed.messages.length} {t.importMessages}</Muted>
+              <Muted><Text style={{ writingDirection: 'ltr' }}>{ltr(`${parsed.range?.from} → ${parsed.range?.to}`)}</Text> · {parsed.messages.length} {t.importMessages}</Muted>
               <Muted style={{ fontSize: 12 }}>{t.importParticipants}: {parsed.senders.slice(0, 6).map(s => s.name).join('، ')}</Muted>
 
               <Txt size="small" weight="medium">{t.impYearsLbl}</Txt>
@@ -222,10 +223,10 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
                         <View style={{ paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: p.greenSoft }}>
                           <Text style={{ fontSize: 11, fontFamily: font.bold, color: p.green }}>{t.cat[ev.category ?? 'other'] ?? ev.category}</Text>
                         </View>
-                        <Muted style={{ fontSize: 12, writingDirection: 'ltr' }}>{ev.date}</Muted>
+                        <Muted style={{ fontSize: 12, writingDirection: 'ltr' }}>{ltr(ev.date)}</Muted>
                         {ev.reactions > 0 && <Muted style={{ fontSize: 12 }}>+{ev.reactions}</Muted>}
                       </View>
-                      <Txt size="small" style={{ lineHeight: 20, writingDirection: 'auto' }}>{ev.summary}</Txt>
+                      <Txt size="small" style={{ lineHeight: 20, ...alignOwn(ev.summary) }}>{ev.summary}</Txt>
                     </View>
                   </Pressable>
                 );

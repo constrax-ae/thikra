@@ -9,14 +9,29 @@ export type { CountryCode };
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 
-/** "+966 50 000 0010", "00966500000010" and "+٩٦٦٥٠٠٠٠٠٠١٠" all become "+966500000010". Null if it cannot be a real number. */
-export function normalizePhone(input: unknown): string | null {
+/**
+ * "+966 50 000 0010", "00966500000010" and "+٩٦٦٥٠٠٠٠٠٠١٠" all become "+966500000010". Null if it cannot be a real number.
+ *
+ * `country` is for numbers as an address book keeps them — "055 789 8998", with no country code at all. Without it
+ * such a number is unreadable and this returns null, which is what the server wants: a number it is given must say
+ * which country it belongs to. A client that knows where its user is (see `guessCountry`) passes it, so the contacts
+ * someone picked are understood the same way their own phone understands them.
+ */
+export function normalizePhone(input: unknown, country?: CountryCode): string | null {
   let s = String(input ?? '')
     .replace(/[٠-٩]/g, d => String(ARABIC_DIGITS.indexOf(d)))
     .replace(/[۰-۹]/g, d => String(PERSIAN_DIGITS.indexOf(d)))
     .replace(/[^\d+]/g, '');
   if (s.startsWith('00')) s = `+${s.slice(2)}`;
-  else if (!s.startsWith('+')) s = `+${s}`;
+  else if (!s.startsWith('+')) {
+    // National form, with or without the trunk zero. Read in the given country first; a number that is really
+    // international with its + lost ("966500000010") fails that reading and falls through to the old one.
+    if (country) {
+      const local = parsePhoneNumberFromString(s, country);
+      if (local && local.isPossible()) return local.number;
+    }
+    s = `+${s}`;
+  }
   const parsed = parsePhoneNumberFromString(s);
   return parsed && parsed.isPossible() ? parsed.number : null;
 }
