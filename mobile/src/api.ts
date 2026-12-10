@@ -126,6 +126,10 @@ export interface Me {
   id: number; name: string; phone?: string; lang?: string;
   /** Preferences that belong to the account, because they change what others see. */
   read_receipts?: number; push_preview?: number;
+  /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
+  link_previews?: number;
+  /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's own. */
+  wallpaper?: string | null;
   is_admin?: number; has_pin?: number; email?: string | null;
   about?: string | null; last_seen_privacy?: 'everyone' | 'family' | 'nobody'; keep_archived?: number;
   /** Set when there is a profile picture; changes with each new one (so a cached old one is not shown). */

@@ -63,17 +63,17 @@ const mmss = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); ret
 function UploadLine({ upload, p }: { upload: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void }; p: Palette }) {
   const link = (label: string, onPress: () => void, color: string) => (
     <Pressable onPress={onPress} accessibilityRole="button" hitSlop={10} style={({ pressed }) => [{ minHeight: 28, justifyContent: 'center' }, pressed && { opacity: 0.6 }]}>
-      <Text style={{ fontSize: 13, fontFamily: font.bold, color }}>{label}</Text>
+      <Text style={{ fontSize: 13, ...font.bold, color }}>{label}</Text>
     </Pressable>
   );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: 6, flexWrap: 'wrap' }} accessibilityLiveRegion="polite">
       {upload.failed ? <>
-        <Text style={{ fontSize: 13, fontFamily: font.medium, color: p.danger }}>{t.upl.failed}</Text>
+        <Text style={{ fontSize: 13, ...font.medium, color: p.danger }}>{t.upl.failed}</Text>
         {link(t.upl.retry, upload.retry, p.green)}
         {link(t.upl.discard, upload.cancel, p.muted)}
       </> : <>
-        <Text style={{ fontSize: 13, fontFamily: font.regular, color: p.muted, fontVariant: ['tabular-nums'] }}>{upload.waiting ? t.upl.waiting : t.upl.sending.replace('{n}', String(Math.round(upload.progress * 100)))}</Text>
+        <Text style={{ fontSize: 13, ...font.regular, color: p.muted, fontVariant: ['tabular-nums'] }}>{upload.waiting ? t.upl.waiting : t.upl.sending.replace('{n}', String(Math.round(upload.progress * 100)))}</Text>
         {link(t.upl.cancel, upload.cancel, p.danger)}
       </>}
     </View>
@@ -112,7 +112,7 @@ function Ticks({ msg, members, meId, p }: { msg: Msg; members: Member[]; meId: n
  * as speech rather than as a list of rows.
  */
 export const Bubble = memo(function Bubble(
-  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, circleId = 0, upload }:
+  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, onMention, circleId = 0, upload }:
   {
     /** Photos or files on their way from this phone: how far, and cancel / retry. */
     upload?: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void };
@@ -127,6 +127,8 @@ export const Bubble = memo(function Bubble(
     onOpenVideo?: (a: import('./api').Attachment) => void;
     /** Something about this message changed here (a view-once was opened): reload. */
     onChanged?: () => void;
+    /** Someone's name tapped inside the words: open the chat with them (plan §11). */
+    onMention?: (userId: number) => void;
     circleId?: number;
   },
 ) {
@@ -152,8 +154,8 @@ export const Bubble = memo(function Bubble(
   const meta = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
       {msg.starred && <Icon name="star-fill" size={11} color={p.goldDark} />}
-      {!!msg.editedAt && <Text style={{ fontSize: 11, fontFamily: font.regular, color: p.muted }}>{t.edited}</Text>}
-      <Text style={{ fontSize: 11, fontFamily: font.regular, color: p.muted }}>{hhmm(msg.createdAt)}</Text>
+      {!!msg.editedAt && <Text style={{ fontSize: 11, ...font.regular, color: p.muted }}>{t.edited}</Text>}
+      <Text style={{ fontSize: 11, ...font.regular, color: p.muted }}>{hhmm(msg.createdAt)}</Text>
       {mine && <Ticks msg={msg} members={members} meId={meId} p={p} />}
     </View>
   );
@@ -177,21 +179,21 @@ export const Bubble = memo(function Bubble(
       accessibilityLabel={images.length && !msg.body && !msg.deleted ? `${images.every(a => a.kind === 'video') ? t.attachVideo : t.photo}${images.length > 1 ? ` (${images.length})` : ''}, ${hhmm(msg.createdAt)}` : undefined}
       style={({ pressed }) => [{ maxWidth: maxW, alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: lastOfBlock ? space.sm + 2 : 3 }, pressed && { opacity: 0.88 }]}>
       <View style={[
-        { borderRadius: 18, paddingHorizontal: 12, paddingTop: 7, paddingBottom: 6, borderWidth: StyleSheet.hairlineWidth,
-          backgroundColor: mine ? p.mine : p.other, borderColor: mine ? p.mineEdge : p.otherEdge, overflow: 'hidden' },
+        { borderRadius: 20, paddingHorizontal: 13, paddingTop: 8, paddingBottom: 6,
+          backgroundColor: mine ? p.mine : p.other, overflow: 'hidden' },
         flush && { paddingHorizontal: 4, paddingTop: 4 },
         tail, !bare && elevation(p, 1),
         bare && { backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, paddingTop: 0 },
       ]}>
         {showAuthor && !mine && isGroup && (
-          <Text style={{ fontSize: 13, fontFamily: font.heavy, marginBottom: 2, color: colorOf(msg.userId, dark) }}>{msg.author}</Text>
+          <Text style={{ fontSize: 13, ...font.heavy, marginBottom: 2, color: colorOf(msg.userId, dark) }}>{msg.author}</Text>
         )}
 
         {/* What this answers: a coloured bar and a one-line quote. */}
         {!!msg.replyTo && (
           <Pressable onPress={onJump ? () => onJump(msg.replyTo!.id) : undefined} accessibilityRole="button" style={{ borderStartWidth: 3, borderStartColor: p.green, paddingHorizontal: space.sm, paddingVertical: 4, marginBottom: 6, backgroundColor: mine ? '#0000000d' : p.greenSoft, borderRadius: radius.sm }}>
-            <Text numberOfLines={1} style={{ fontSize: Math.round(12 * k), fontFamily: font.heavy, color: p.green }}>{quotedAuthor(msg.replyTo.author, members, meId)}</Text>
-            <Text numberOfLines={1} style={[{ fontSize: Math.round(13 * k), fontFamily: font.regular, color: p.muted }, alignOwn(msg.replyTo.text)]}>
+            <Text numberOfLines={1} style={{ fontSize: Math.round(12 * k), ...font.heavy, color: p.green }}>{quotedAuthor(msg.replyTo.author, members, meId)}</Text>
+            <Text numberOfLines={1} style={[{ fontSize: Math.round(13 * k), ...font.regular, color: p.muted }, alignOwn(msg.replyTo.text)]}>
               {msg.replyTo.kind === 'voice' ? t.voice : msg.replyTo.text || cardWord(msg.replyTo.card) || t.photo}
             </Text>
           </Pressable>
@@ -211,7 +213,7 @@ export const Bubble = memo(function Bubble(
                     {!msg.failed ? (
                       <View style={{ position: 'absolute', alignSelf: 'center', top: '34%', alignItems: 'center', gap: 4 }}>
                         <ActivityIndicator color="#fff" size="large" accessibilityLabel={t.tick.sending} />
-                        {!!upload && <Text style={{ color: '#fff', fontSize: 13, fontFamily: font.bold, fontVariant: ['tabular-nums'], textShadowColor: '#0008', textShadowRadius: 4 }}>{Math.round(upload.progress * 100)}%</Text>}
+                        {!!upload && <Text style={{ color: '#fff', fontSize: 13, ...font.bold, fontVariant: ['tabular-nums'], textShadowColor: '#0008', textShadowRadius: 4 }}>{Math.round(upload.progress * 100)}%</Text>}
                       </View>
                     ) : (
                       <View style={{ position: 'absolute', alignSelf: 'center', top: '38%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
@@ -240,8 +242,8 @@ export const Bubble = memo(function Bubble(
               <Icon name="file" size={20} color={p.green} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ fontSize: 14, fontFamily: font.medium, color: p.ink }}>{f.name ?? t.attachFile}</Text>
-              <Text style={{ fontSize: 11, fontFamily: font.regular, color: p.muted }}>{(f.name?.split('.').pop() ?? '').toUpperCase() || t.attachFile}</Text>
+              <Text numberOfLines={1} style={{ fontSize: 14, ...font.medium, color: p.ink }}>{f.name ?? t.attachFile}</Text>
+              <Text style={{ fontSize: 11, ...font.regular, color: p.muted }}>{(f.name?.split('.').pop() ?? '').toUpperCase() || t.attachFile}</Text>
             </View>
             <Icon name="down" size={18} color={p.muted} />
           </Pressable>
@@ -251,7 +253,7 @@ export const Bubble = memo(function Bubble(
           {msg.undecryptable || msg.waiting
             // Drawn the way message text is (Formatted, same size and line height): on its own Text with a different line height,
             // Android measured the line short and cut its last word ("… على هذا" without "الجهاز").
-            ? <Formatted text={msg.waiting ? t.encWaiting : t.encCantRead} style={{ fontSize: Math.round(16 * k), fontFamily: font.regular, fontStyle: isRtl ? 'normal' : 'italic', color: p.muted, lineHeight: Math.round(23 * k), writingDirection: 'auto' }} />
+            ? <Formatted text={msg.waiting ? t.encWaiting : t.encCantRead} style={{ fontSize: Math.round(16 * k), ...font.regular, fontStyle: isRtl ? 'normal' : 'italic', color: p.muted, lineHeight: Math.round(23 * k), writingDirection: 'auto' }} />
             : msg.viewOnce
             ? <ViewOnceBubble msg={msg} mine={mine} meId={meId} p={p} onChanged={() => onChanged?.()} />
             : msg.card?.type === 'location' && !msg.deleted
@@ -266,7 +268,7 @@ export const Bubble = memo(function Bubble(
             ? <PollBubble msg={msg} mine={mine} meId={meId} circleId={circleId} p={p} onChanged={() => onChanged?.()} />
             : msg.kind === 'voice'
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
-            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} style={{ fontSize: Math.round(16 * k), fontFamily: font.regular, color: p.ink, lineHeight: Math.round(23 * k), ...alignOwn(msg.body) }} />}
+            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} style={{ fontSize: Math.round(16 * k), ...font.regular, color: p.ink, lineHeight: Math.round(23 * k), ...alignOwn(msg.body) }} />}
 
           {msg.card?.type === 'link' && !msg.deleted && previewsOn() && (
             <LinkCard url={msg.card.url} title={msg.card.title} description={msg.card.description} site={msg.card.site}
@@ -282,7 +284,7 @@ export const Bubble = memo(function Bubble(
                   style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 22, paddingHorizontal: 8, borderRadius: 11,
                     backgroundColor: '#c79a3b26' }, pressed && { opacity: 0.7 }]}>
                   <Icon name="sparkle" size={11} color={p.goldDark} />
-                  <Text style={{ fontSize: 11, fontFamily: font.bold, color: p.goldDark }}>{t.archivedBadge}</Text>
+                  <Text style={{ fontSize: 11, ...font.bold, color: p.goldDark }}>{t.archivedBadge}</Text>
                 </Pressable>
                 <View style={{ flex: 1, minWidth: space.md }} />
               </>
@@ -300,7 +302,7 @@ export const Bubble = memo(function Bubble(
             <View key={r.e} style={[{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill,
               backgroundColor: p.card, borderWidth: 1, borderColor: r.mine ? p.green : p.line }, elevation(p, 1)]}>
               <Text style={{ fontSize: 13 }}>{r.e}</Text>
-              {r.n > 1 && <Text style={{ fontSize: 11, fontFamily: font.medium, color: p.muted }}>{r.n}</Text>}
+              {r.n > 1 && <Text style={{ fontSize: 11, ...font.medium, color: p.muted }}>{r.n}</Text>}
             </View>
           ))}
         </View>
@@ -326,9 +328,9 @@ export function DayDivider({ iso, p }: { iso: string; p: Palette }) {
   const label = day(d) === day(now) ? t.today : day(d) === day(yest) ? t.yesterday
     : d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
   return (
-    <View style={[{ alignSelf: 'center', paddingHorizontal: space.md, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: p.card,
-      borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, marginVertical: space.md }, elevation(p, 1)]}>
-      <Text style={{ fontSize: 11, fontFamily: font.medium, color: p.muted }}>{label}</Text>
+    <View style={[{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: p.card + 'e6',
+      marginVertical: space.md }, elevation(p, 1)]}>
+      <Text style={{ fontSize: 12, ...font.bold, color: p.muted, letterSpacing: 0.2 }}>{label}</Text>
     </View>
   );
 }
@@ -342,7 +344,7 @@ export function SystemNote({ text, p }: { text: string; p: Palette }) {
     <View style={{ alignSelf: 'center', maxWidth: '82%', flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 12, paddingVertical: 7,
       borderRadius: 12, backgroundColor: '#c79a3b1f', marginVertical: space.sm }}>
       <View style={{ paddingTop: 2 }}><Icon name="sparkle" size={13} color={p.goldDark} /></View>
-      <Text style={{ flexShrink: 1, fontSize: 12.5, lineHeight: 18, fontFamily: font.medium, color: p.goldDark, textAlign: 'center' }}>{text}</Text>
+      <Text style={{ flexShrink: 1, fontSize: 12.5, lineHeight: 18, ...font.medium, color: p.goldDark, textAlign: 'center' }}>{text}</Text>
     </View>
   );
 }

@@ -71,7 +71,7 @@ function Chip({ icon, text }: { icon: 'image' | 'mic' | 'video' | 'calendar'; te
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
       <Icon name={icon} size={11} color={p.muted} />
-      <Text style={{ fontSize: 11, fontFamily: font.medium, color: p.muted }}>{text}</Text>
+      <Text style={{ fontSize: 11, ...font.medium, color: p.muted }}>{text}</Text>
     </View>
   );
 }
@@ -157,7 +157,7 @@ function AlbumView({ album, manager, onClose }: { album: Album | null; manager: 
             <Pressable onPress={() => setLight(null)} accessibilityRole="button" accessibilityLabel={t.back} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="x" size={22} color="#fff" />
             </Pressable>
-            <Text numberOfLines={1} style={{ flex: 1, color: '#ffffffcc', fontFamily: font.regular, fontSize: 13 }}>{light ? when(light) : ''}</Text>
+            <Text numberOfLines={1} style={{ flex: 1, color: '#ffffffcc', ...font.regular, fontSize: 13 }}>{light ? when(light) : ''}</Text>
             {manager && light && (
               <Pressable onPress={() => remove(light)} accessibilityRole="button" accessibilityLabel={t.deleteEntry} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="trash" size={20} color="#fff" />
@@ -177,7 +177,7 @@ function Pill({ on, label, onPress, quiet }: { on: boolean; label: string; onPre
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }}
       style={{ height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', borderWidth: 1,
         borderColor: on ? p.green : p.line, backgroundColor: on ? (quiet ? 'transparent' : p.greenSoft) : p.card }}>
-      <Text style={{ fontSize: 13, fontFamily: on ? font.bold : font.medium, color: on ? p.green : p.muted }}>{label}</Text>
+      <Text style={{ fontSize: 13, ...(on ? font.bold : font.medium), color: on ? p.green : p.muted }}>{label}</Text>
     </Pressable>
   );
 }
@@ -196,7 +196,7 @@ function AlbumVoice({ item, label, onLongPress }: { item: Item; label: string; o
         <Icon name={st.playing ? 'pause' : 'play'} size={16} color={p.onBrand} />
       </Pressable>
       <View style={{ flex: 1, gap: 6 }}>
-        <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: font.regular, color: p.muted, writingDirection: 'ltr' }}>{label}</Text>
+        <Text numberOfLines={1} style={{ fontSize: 12, ...font.regular, color: p.muted, writingDirection: 'ltr' }}>{label}</Text>
         <View style={{ height: 4, borderRadius: 2, backgroundColor: p.line, overflow: 'hidden' }}>
           <View style={{ width: `${total ? Math.min(100, (pos / total) * 100) : 0}%`, height: '100%', backgroundColor: p.green }} />
         </View>

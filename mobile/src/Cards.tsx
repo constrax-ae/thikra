@@ -30,7 +30,7 @@ function CardButton({ label, onPress, p, mine, danger }: { label: string; onPres
     <Pressable onPress={onPress} onLongPress={() => {}} accessibilityRole="button"
       style={({ pressed }) => ({ flex: 1, minHeight: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm,
         backgroundColor: pressed ? `${mine ? p.mineInk : p.ink}1f` : `${mine ? p.mineInk : p.ink}10` })}>
-      <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 13.5, color: danger ? p.danger : p.green }}>{label}</Text>
+      <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 13.5, color: danger ? p.danger : p.green }}>{label}</Text>
     </Pressable>
   );
 }
@@ -42,8 +42,8 @@ function Head({ icon, title, lines, p, mine, dot }: { icon: IconName; title: str
         {dot && <View style={{ position: 'absolute', top: -2, end: -2, width: 11, height: 11, borderRadius: 6, backgroundColor: p.danger, borderWidth: 2, borderColor: p.card }} />}
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
-        {lines.filter(Boolean).map((l, i) => <Text key={i} numberOfLines={1} style={{ fontFamily: font.regular, fontSize: 12.5, color: mine ? p.mineMuted : p.muted, fontVariant: ['tabular-nums'] }}>{l}</Text>)}
+        <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
+        {lines.filter(Boolean).map((l, i) => <Text key={i} numberOfLines={1} style={{ ...font.regular, fontSize: 12.5, color: mine ? p.mineMuted : p.muted, fontVariant: ['tabular-nums'] }}>{l}</Text>)}
       </View>
     </View>
   );
@@ -95,7 +95,7 @@ export function LiveCard({ card, mine, mid, p, onChanged }: { card: Extract<Card
       {mine && !over && isSharing(mid) && (
         <Pressable disabled={stopping} onPress={() => { setStopping(true); stopSharing(mid).then(() => { setStopped(true); onChanged?.(); }).finally(() => setStopping(false)); }} accessibilityRole="button"
           style={({ pressed }) => ({ minHeight: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: p.danger, opacity: pressed || stopping ? 0.7 : 1 })}>
-          {stopping ? <ActivityIndicator color={p.danger} /> : <Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.danger }}>{t.liveStop}</Text>}
+          {stopping ? <ActivityIndicator color={p.danger} /> : <Text style={{ ...font.heavy, fontSize: 14, color: p.danger }}>{t.liveStop}</Text>}
         </Pressable>
       )}
     </View>
@@ -119,13 +119,13 @@ export function ContactCard({ card, mine, p }: { card: Extract<Card, { type: 'co
     <View style={{ minWidth: 240, gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.greenSoft }}>
         <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#3d6680', alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontFamily: font.heavy, fontSize: 17, color: '#fff' }}>{(card.name.trim()[0] ?? '?').toUpperCase()}</Text>
+          <Text style={{ ...font.heavy, fontSize: 17, color: '#fff' }}>{(card.name.trim()[0] ?? '?').toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(card.name) }}>{card.name}</Text>
+          <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15.5, color: mine ? p.mineInk : p.ink, ...alignOwn(card.name) }}>{card.name}</Text>
           {card.phones.map(ph => (
             <Text key={ph} onPress={() => { Linking.openURL(`tel:${ph.replace(/[^\d+]/g, '')}`).catch(() => {}); }} accessibilityRole="link"
-              style={{ fontFamily: font.regular, fontSize: 13.5, color: p.green, textDecorationLine: 'underline', writingDirection: 'ltr', textAlign: 'left' }}>{ltr(ph)}</Text>
+              style={{ ...font.regular, fontSize: 13.5, color: p.green, textDecorationLine: 'underline', writingDirection: 'ltr', textAlign: 'left' }}>{ltr(ph)}</Text>
           ))}
         </View>
       </View>
@@ -143,7 +143,7 @@ function SheetHead({ icon, tint, title, onClose }: { icon: IconName; tint: strin
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg }}>
       <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color="#fff" /></View>
-      <Text accessibilityRole="header" style={{ flex: 1, fontFamily: font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
+      <Text accessibilityRole="header" style={{ flex: 1, ...font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
       <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
         style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
         <Icon name="x" size={20} color={p.ink} />
@@ -158,7 +158,7 @@ function BigButton({ label, icon, onPress, disabled, ghost }: { label: string; i
       style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center',
         backgroundColor: ghost ? p.paper : p.brand, borderWidth: ghost ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, !ghost && elevation(p, 1)]}>
       {icon && <Icon name={icon} size={19} color={ghost ? p.green : '#fff'} />}
-      <Text style={{ fontFamily: font.heavy, fontSize: 15.5, color: ghost ? p.green : '#fff' }}>{label}</Text>
+      <Text style={{ ...font.heavy, fontSize: 15.5, color: ghost ? p.green : '#fff' }}>{label}</Text>
     </Pressable>
   );
 }
@@ -207,7 +207,7 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
         <View style={{ gap: space.lg, paddingBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: p.dangerSoft }}>
             <Icon name="alert" size={20} color={p.danger} />
-            <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14.5, lineHeight: 21, color: p.danger }}>{problem === 'denied' ? t.locationDeniedPhone : t.locationUnavailable}</Text>
+            <Text style={{ flex: 1, ...font.regular, fontSize: 14.5, lineHeight: 21, color: p.danger }}>{problem === 'denied' ? t.locationDeniedPhone : t.locationUnavailable}</Text>
           </View>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {problem === 'denied'
@@ -219,31 +219,31 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
       ) : !fix ? (
         <View style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl }}>
           <ActivityIndicator color={p.green} size="large" />
-          <Text style={{ fontFamily: font.medium, fontSize: 15, color: p.muted }}>{t.locating}</Text>
+          <Text style={{ ...font.medium, fontSize: 15, color: p.muted }}>{t.locating}</Text>
         </View>
       ) : (
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }}>
             <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="location" size={22} color={p.green} /></View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: font.heavy, fontSize: 16, color: p.ink, fontVariant: ['tabular-nums'] }}>{coords(fix.lat, fix.lng)}</Text>
-              <Text accessibilityLiveRegion="polite" style={{ fontFamily: font.regular, fontSize: 13, color: p.muted }}>{fill(t.locationAccuracy, { m: fix.accuracy })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</Text>
+              <Text style={{ ...font.heavy, fontSize: 16, color: p.ink, fontVariant: ['tabular-nums'] }}>{coords(fix.lat, fix.lng)}</Text>
+              <Text accessibilityLiveRegion="polite" style={{ ...font.regular, fontSize: 13, color: p.muted }}>{fill(t.locationAccuracy, { m: fix.accuracy })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</Text>
             </View>
           </View>
           <TextInput value={label} onChangeText={setLabel} maxLength={100} placeholder={t.locationLabelHint} placeholderTextColor={p.muted} accessibilityLabel={t.locationLabelHint}
-            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper }} />
-          <Text style={{ fontFamily: font.regular, fontSize: 12.5, color: p.muted }}>{t.locationPrivacyNote}</Text>
+            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper }} />
+          <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{t.locationPrivacyNote}</Text>
           <BigButton label={t.sendLocation} icon="send" onPress={() => onSend(fix, label.trim())} />
           {onSendLive && (
             <View style={{ marginTop: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: p.line, gap: space.sm }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
                 <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: p.danger }} />
-                <Text style={{ fontFamily: font.heavy, fontSize: 15, color: p.ink }}>{t.liveFor}</Text>
+                <Text style={{ ...font.heavy, fontSize: 15, color: p.ink }}>{t.liveFor}</Text>
               </View>
               <View style={{ flexDirection: 'row', gap: space.sm }}>
                 {[15, 60, 480].map((m, i) => <BigButton key={m} ghost label={t.liveMins[i]} onPress={() => onSendLive(fix, m)} />)}
               </View>
-              <Text style={{ fontFamily: font.regular, fontSize: 12.5, lineHeight: 18, color: p.muted }}>{t.liveNotePhone}</Text>
+              <Text style={{ ...font.regular, fontSize: 12.5, lineHeight: 18, color: p.muted }}>{t.liveNotePhone}</Text>
             </View>
           )}
         </View>
@@ -268,13 +268,13 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
   }
   const clean = phones.map(x => x.trim()).filter(Boolean);
   const ok = name.trim().length > 0 && clean.length > 0 && clean.every(x => /^\+?[\d\s().-]{3,30}$/.test(x) && x.replace(/\D/g, '').length >= 3);
-  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
   return (
     <Sheet open={open} onClose={onClose}>
       <SheetHead icon="you" tint="#3d6680" title={t.shareContact} onClose={onClose} />
       <View style={{ gap: space.sm, paddingBottom: space.sm }}>
         <BigButton ghost icon="phone" label={t.pickFromPhone} onPress={() => { void pick(); }} />
-        <Text style={{ fontFamily: font.medium, fontSize: 13, color: p.muted, textAlign: 'center', marginVertical: 2 }}>{t.orTypeIt}</Text>
+        <Text style={{ ...font.medium, fontSize: 13, color: p.muted, textAlign: 'center', marginVertical: 2 }}>{t.orTypeIt}</Text>
         <TextInput value={name} onChangeText={setName} maxLength={100} placeholder={t.contactName} placeholderTextColor={p.muted} accessibilityLabel={t.contactName} style={field} />
         {phones.map((ph, i) => (
           <TextInput key={i} value={ph} onChangeText={v => setPhones(l => l.map((x, j) => (j === i ? v : x)))} maxLength={30} keyboardType="phone-pad"
@@ -282,7 +282,7 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
         ))}
         {phones.length < 5 && (
           <Pressable onPress={() => setPhones(l => [...l, ''])} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 6 }}>
-            <Icon name="plus" size={18} color={p.green} /><Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.green }}>{t.addAnotherPhone}</Text>
+            <Icon name="plus" size={18} color={p.green} /><Text style={{ ...font.heavy, fontSize: 14, color: p.green }}>{t.addAnotherPhone}</Text>
           </Pressable>
         )}
         <View style={{ flexDirection: 'row', marginTop: space.sm }}>
@@ -296,6 +296,8 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
 // ---- link preview ---------------------------------------------------------------------------------------------
 /** Link previews on or off (the web's "previews" setting), kept on this phone. On unless turned off. */
 export const previewsOn = () => { try { return Storage.getItemSync('tamtim_previews') !== 'off'; } catch { return true; } };
+/** Keep this phone's copy of the account's link-preview setting, so a card stops being asked for and shown at once. */
+export const setPreviewsLocal = (on: boolean) => { try { Storage.setItemSync('tamtim_previews', on ? 'on' : 'off'); } catch { /* nothing to keep it in */ } };
 
 /** The card of a link: in a bubble (`image` is a media path of the message) or above the message box (with ✕).
  *  The line under the title is the real address the link goes to, never the name the page gives itself. */
@@ -310,9 +312,9 @@ export function LinkCard({ url, title, description, site, image, mine, p, onRemo
         style={({ pressed }) => ({ flex: 1, flexDirection: 'row', opacity: pressed ? 0.8 : 1 })}>
         {image && <Image source={mediaSource(image)} style={{ width: 76, height: 76 }} resizeMode="cover" />}
         <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space.md, paddingVertical: space.sm, gap: 2 }}>
-          <Text numberOfLines={2} style={{ fontFamily: font.heavy, fontSize: 14, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
-          {!!description && <Text numberOfLines={2} style={{ fontFamily: font.regular, fontSize: 12.5, lineHeight: 17, color: mine ? p.mineMuted : p.muted, ...alignOwn(description) }}>{description}</Text>}
-          <Text numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 11.5, color: mine ? p.mineMuted : p.muted, writingDirection: 'ltr', textAlign: 'left' }}>{ltr(host)}</Text>
+          <Text numberOfLines={2} style={{ ...font.heavy, fontSize: 14, color: mine ? p.mineInk : p.ink, ...alignOwn(title) }}>{title}</Text>
+          {!!description && <Text numberOfLines={2} style={{ ...font.regular, fontSize: 12.5, lineHeight: 17, color: mine ? p.mineMuted : p.muted, ...alignOwn(description) }}>{description}</Text>}
+          <Text numberOfLines={1} style={{ ...font.medium, fontSize: 11.5, color: mine ? p.mineMuted : p.muted, writingDirection: 'ltr', textAlign: 'left' }}>{ltr(host)}</Text>
         </View>
       </Pressable>
       {onRemove && (

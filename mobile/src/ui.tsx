@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BlurView } from 'expo-blur';
+import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
@@ -28,7 +28,7 @@ export function Txt(
   const p = usePalette();
   const type = useText();
   return (
-    <Text style={[{ fontFamily: font[weight], fontSize: type[size], color: p[color] as string, lineHeight: Math.round(type[size] * 1.4) }, style]} {...rest}>
+    <Text style={[{ ...font[weight], fontSize: type[size], color: p[color] as string, lineHeight: Math.round(type[size] * 1.4) }, style]} {...rest}>
       {children}
     </Text>
   );
@@ -71,14 +71,13 @@ export function AppHeader({ eyebrow, title, action, sub }: { eyebrow: string; ti
   return (
     <View style={{ gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <Image source={require('../assets/logo.png')} style={[{ width: 48, height: 48, borderRadius: 14 }, elevation(p, 1)]} accessibilityIgnoresInvertColors />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Eyebrow>{eyebrow}</Eyebrow>
-          <Txt size="display" weight="medium" numberOfLines={1} style={{ letterSpacing: isRtl ? 0 : -0.4, lineHeight: 34 }}>{title}</Txt>
+          <Txt weight="heavy" accessibilityRole="header" numberOfLines={1} style={{ fontSize: 32, letterSpacing: isRtl ? 0 : -0.4, lineHeight: 40 }}>{title}</Txt>
         </View>
         {action}
       </View>
-      {!!sub && <Muted style={{ lineHeight: 19 }}>{sub}</Muted>}
+      {!!sub && <Muted style={{ fontSize: 15, lineHeight: 21 }}>{sub}</Muted>}
     </View>
   );
 }
@@ -87,10 +86,12 @@ export function AppHeader({ eyebrow, title, action, sub }: { eyebrow: string; ti
 
 /** Fades and lifts its children in when they first mount (the web's animate-slide-up).
  *  `delay` staggers a list. Runs on the native driver, so it stays smooth while JS works. */
-export function FadeIn({ children, delay = 0, style, from = 8 }: { children: ReactNode; delay?: number; style?: StyleProp<ViewStyle>; from?: number }) {
+export function FadeIn({ children, style, from = 8 }: { children: ReactNode;
+  /** Ignored: parts of a screen used to come in one after another, which read as "still loading" (10 Dec). A screen now
+   *  appears all at once, in one short fade. Kept so the callers need not change. */ delay?: number; style?: StyleProp<ViewStyle>; from?: number }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: dur.normal, delay, easing: Easing.bezier(0.16, 0.84, 0.44, 1), useNativeDriver: NATIVE_DRIVER }).start();
+    Animated.timing(v, { toValue: 1, duration: dur.quick, easing: Easing.bezier(0.16, 0.84, 0.44, 1), useNativeDriver: NATIVE_DRIVER }).start();
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [from, 0] }) }] }]}>
@@ -148,14 +149,14 @@ export function Button(
   return (
     <Press onPress={onPress} disabled={off} label={label}
       style={[
-        { minHeight: 50, borderRadius: radius.md + 2, paddingHorizontal: space.lg, flexDirection: 'row',
-          alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: fill },
-        kind === 'ghost' && { borderWidth: 1, borderColor: p.line },
-        kind === 'primary' && elevation(p, 1),
+        { minHeight: 54, borderRadius: 16, paddingHorizontal: space.lg, flexDirection: 'row',
+          alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: kind === 'ghost' ? p.paper : fill },
+        kind === 'ghost' && { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line },
+        (kind === 'primary' || kind === 'danger') && elevation(p, 2),
         style,
       ]}>
       {busy ? <ActivityIndicator size="small" color={ink} /> : icon ? <Icon name={icon} size={19} color={ink} /> : null}
-      <Text style={{ color: ink, fontSize: 16, fontFamily: font.medium }}>{label}</Text>
+      <Text style={{ color: ink, fontSize: 16.5, ...font.bold }}>{label}</Text>
     </Press>
   );
 }
@@ -183,7 +184,7 @@ export function IconTile({ name, size = 40, tone = 'soft' }: { name: IconName; s
   const bg = tone === 'brand' ? p.brand : tone === 'danger' ? p.dangerSoft : tone === 'gold' ? '#c79a3b22' : p.greenSoft;
   const fg = tone === 'brand' ? p.onBrand : tone === 'danger' ? p.danger : tone === 'gold' ? p.goldDark : p.green;
   return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name={name} size={Math.round(size * 0.5)} color={fg} />
     </View>
   );
@@ -201,18 +202,17 @@ export function Field(
   const [focus, setFocus] = useState(false);
   return (
     <View style={{ gap: 6 }}>
-      {!!label && <Txt size="small" weight="medium">{label}</Txt>}
+      {!!label && <Txt size="small" weight="medium" style={{ color: p.muted }}>{label}</Txt>}
       <View style={[
-        { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, borderRadius: radius.md + 2,
-          paddingHorizontal: space.md + 2, backgroundColor: p.card, borderColor: invalid ? p.danger : focus ? p.green : p.line },
-        elevation(p, 1),
+        { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: focus || invalid ? 2 : 1, borderRadius: 14,
+          paddingHorizontal: focus || invalid ? space.md + 1 : space.md + 2, backgroundColor: p.card, borderColor: invalid ? p.danger : focus ? p.focus : p.line },
       ]}>
         {icon && <Icon name={icon} size={19} color={p.muted} />}
         <TextInput
           value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted}
           accessibilityLabel={label ?? placeholder} aria-invalid={invalid}
           onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-          style={{ flex: 1, minHeight: 48, fontSize: type.body, fontFamily: font.regular, color: p.ink, paddingVertical: 10, ...({ outlineStyle: 'none' } as object) }}
+          style={{ flex: 1, minHeight: 48, fontSize: type.body, ...font.regular, color: p.ink, paddingVertical: 10, ...({ outlineStyle: 'none' } as object) }}
           {...rest}
         />
         {clearable && !!value && (
@@ -234,7 +234,7 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   const fg = tone === 'bad' ? p.danger : tone === 'warn' ? p.goldDark : tone === 'brand' ? p.onBrand : tone === 'neutral' ? p.muted : p.green;
   return (
     <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: bg }}>
-      <Text style={{ fontSize: 11, fontFamily: font.heavy, color: fg }}>{children}</Text>
+      <Text style={{ fontSize: 11, ...font.heavy, color: fg }}>{children}</Text>
     </View>
   );
 }
@@ -267,7 +267,7 @@ export function Avatar({ name, size = 48, kind = 'direct', photo }: { name: stri
   // A picture (a person's, or a group's own photo): shown instead of the initial, with the initial behind it while it loads.
   const pic = photo && (
     <View style={{ width: size, height: size, borderRadius: round, overflow: 'hidden', backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ position: 'absolute', color: p.green, fontSize: size * 0.4, fontFamily: font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>
+      <Text style={{ position: 'absolute', color: p.green, fontSize: size * 0.4, ...font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>
       <Image source={photo} style={{ width: size, height: size }} resizeMode="cover" accessibilityIgnoresInvertColors />
     </View>
   );
@@ -278,7 +278,7 @@ export function Avatar({ name, size = 48, kind = 'direct', photo }: { name: stri
       backgroundColor: kind === 'circle' ? p.brand : p.greenSoft }}>
       {kind === 'group'
         ? <Icon name="group" size={size * 0.5} color={p.green} />
-        : <Text style={{ color: kind === 'circle' ? p.onBrand : p.green, fontSize: size * 0.4, fontFamily: font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>}
+        : <Text style={{ color: kind === 'circle' ? p.onBrand : p.green, fontSize: size * 0.4, ...font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>}
     </View>
   );
   if (kind !== 'circle') return core;
@@ -289,7 +289,7 @@ export function Avatar({ name, size = 48, kind = 'direct', photo }: { name: stri
 
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; padded?: boolean }) {
   const p = usePalette();
-  return <View style={[{ backgroundColor: p.card, borderRadius: radius.lg + 2, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, padded && { padding: space.lg }, elevation(p, 1), style]}>{children}</View>;
+  return <View style={[{ backgroundColor: p.card, borderRadius: 18 }, padded && { padding: space.lg }, elevation(p, 1), style]}>{children}</View>;
 }
 
 /** A small uppercase heading over a group of rows ("MY FAMILY"). */
@@ -306,10 +306,10 @@ export function ListRow(
   const inner = (
     <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.lg, paddingVertical: space.sm },
       !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }]}>
-      <IconTile name={icon} tone={danger ? 'danger' : 'soft'} />
+      <IconTile name={icon} size={36} tone={danger ? 'danger' : 'soft'} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt weight="medium" color={danger ? 'danger' : 'ink'}>{label}</Txt>
-        {!!note && <Muted style={{ marginTop: 1 }}>{note}</Muted>}
+        <Txt color={danger ? 'danger' : 'ink'} style={{ fontSize: 16, ...font.medium }}>{label}</Txt>
+        {!!note && <Muted style={{ marginTop: 1, fontSize: 13 }}>{note}</Muted>}
       </View>
       {!!value && <Muted>{value}</Muted>}
       {right ?? (onPress ? <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} /> : null)}
@@ -326,13 +326,13 @@ export function ListRow(
 export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: 'row', alignSelf: 'center', padding: 4, gap: 4, borderRadius: radius.lg, backgroundColor: p.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
+    <View style={{ flexDirection: 'row', alignSelf: 'center', padding: 4, gap: 4, borderRadius: radius.pill, backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
       {options.map(o => {
         const on = o.value === value;
         return (
           <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-            style={[{ paddingHorizontal: space.lg, height: 38, borderRadius: radius.md, justifyContent: 'center' }, on && [{ backgroundColor: p.card }, elevation(p, 1)]]}>
-            <Txt size="small" weight={on ? 'heavy' : 'medium'} color={on ? 'green' : 'muted'}>{o.label}</Txt>
+            style={[{ paddingHorizontal: space.lg + 2, height: 36, borderRadius: radius.pill, justifyContent: 'center' }, on && [{ backgroundColor: p.brand }, elevation(p, 1)]]}>
+            <Txt size="small" weight={on ? 'heavy' : 'medium'} style={{ color: on ? p.onBrand : p.muted }}>{o.label}</Txt>
           </Pressable>
         );
       })}
@@ -345,12 +345,12 @@ export function Chip({ label, on, count, onPress, onLayout }: { label: string; o
   const p = usePalette();
   return (
     <Pressable onPress={onPress} onLayout={onLayout} accessibilityRole="button" accessibilityState={{ selected: on }}
-      style={[{ height: 36, paddingHorizontal: 14, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', gap: 6 },
-        on && [{ backgroundColor: p.greenSoft }, elevation(p, 1)]]}>
-      <Txt size="small" weight={on ? 'heavy' : 'medium'} color={on ? 'green' : 'muted'}>{label}</Txt>
+      style={({ pressed }) => [{ height: 34, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6,
+        backgroundColor: on ? p.brand : p.card, borderWidth: on ? 0 : StyleSheet.hairlineWidth, borderColor: p.line, opacity: pressed ? 0.8 : 1 }]}>
+      <Txt size="small" weight={on ? 'heavy' : 'medium'} style={{ color: on ? p.onBrand : p.ink }}>{label}</Txt>
       {!!count && (
-        <View style={{ minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? p.brand : p.line }}>
-          <Text style={{ fontSize: 11, fontFamily: font.heavy, color: on ? p.onBrand : p.muted }}>{count > 99 ? '99+' : count}</Text>
+        <View style={{ minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? '#ffffff33' : p.paper }}>
+          <Text style={{ fontSize: 11, ...font.heavy, color: on ? p.onBrand : p.muted }}>{count > 99 ? '99+' : count}</Text>
         </View>
       )}
     </Pressable>
@@ -561,9 +561,9 @@ export function HeroArt({ icon = 'group', size = 1 }: { icon?: IconName; size?: 
 export function EmptyState({ icon, title, body, action, art }: { icon: IconName; title: string; body?: string; action?: ReactNode; art?: boolean }) {
   return (
     <View style={{ alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.xxl, gap: space.md }}>
-      {art ? <HeroArt icon={icon} /> : <IconTile name={icon} size={64} />}
+      {art ? <HeroArt icon={icon} /> : <IconTile name={icon} size={72} />}
       <FadeIn delay={80} style={{ alignItems: 'center', gap: space.sm }}>
-        <Txt size="title" weight="medium" style={{ textAlign: 'center' }}>{title}</Txt>
+        <Txt weight="heavy" style={{ textAlign: 'center', fontSize: 21, lineHeight: 28 }}>{title}</Txt>
         {!!body && <Txt color="muted" style={{ textAlign: 'center', lineHeight: 23 }}>{body}</Txt>}
       </FadeIn>
       {action}
@@ -620,20 +620,59 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
       });
     }
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Dragging the top of the sheet down closes it, as the phone's own sheets do; let go early and it springs back.
+  const drag = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderMove: (_e, g) => { y.setValue(Math.max(0, g.dy)); },
+    onPanResponderRelease: (_e, g) => {
+      if (g.dy > 110 || g.vy > 1.1) onCloseRef.current();
+      else move(y, 0, { damping: 22, stiffness: 260 }).start();
+    },
+    onPanResponderTerminate: () => { move(y, 0, { damping: 22, stiffness: 260 }).start(); },
+  }), [y]);
+  const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
+  // The sheet sits exactly on what the keyboard really covers. A keyboard that is put away while its field stays active (a
+  // Mac keyboard on the simulator, an external keyboard, iOS 26's floating "Done" bar alone) still reports a show event with
+  // its full height; measured from where it actually begins on screen, the sheet came down to the bottom instead of floating.
+  const kbLift = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!shown) return;
+    const screenH = Dimensions.get('screen').height;
+    const to = (h: number, ms: number) => Animated.timing(kbLift, { toValue: Math.max(0, h), duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
+    const subs = Platform.OS === 'ios'
+      ? [Keyboard.addListener('keyboardWillChangeFrame', e => to(screenH - e.endCoordinates.screenY, e.duration || 250)),
+         Keyboard.addListener('keyboardWillHide', e => to(0, e.duration || 250))]
+      : [Keyboard.addListener('keyboardDidShow', e => to(e.endCoordinates.height, 120)), Keyboard.addListener('keyboardDidHide', () => to(0, 120))];
+    return () => { subs.forEach(x => x.remove()); };
+  }, [shown, kbLift]);
   if (!shown) return null;
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} onShow={slideIn} statusBarTranslucent navigationBarTranslucent>
-      <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'flex-end' }} behavior="padding">
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(10,16,13,0.45)', opacity: fade }]}>
+      <Animated.View style={{ flex: 1, justifyContent: 'flex-end', paddingBottom: kbLift }}>
+        {/* Behind the sheet: the screen softly blurred and dimmed (iPhone), or dimmed (Android, where blur is unreliable). */}
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade }]}>
+          {Platform.OS === 'ios' && <BlurView intensity={18} tint="dark" style={StyleSheet.absoluteFill} />}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: Platform.OS === 'ios' ? 'rgba(10,16,13,0.32)' : 'rgba(10,16,13,0.5)' }]} />
           <Pressable accessibilityLabel={t.close} onPress={onClose} style={{ flex: 1 }} />
         </Animated.View>
-        <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%',
+        <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, maxHeight: '90%',
           paddingBottom: Math.max(inset.bottom, space.lg), transform: [{ translateY: y }] }, elevation(p, 3)]}>
-          <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: p.line, marginTop: 10 }} />
-          {!!title && <Txt size="title" weight="medium" style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm }}>{title}</Txt>}
-          <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: title ? 0 : space.md }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+          {/* The grip and the header take the drag. */}
+          <View {...drag.panHandlers}>
+            <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: p.muted + '40', marginTop: 9 }} />
+            {!!title ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingStart: space.lg + 2, paddingEnd: space.md, paddingTop: space.md, paddingBottom: space.md }}>
+                <Txt weight="heavy" accessibilityRole="header" numberOfLines={2} style={{ flex: 1, fontSize: 21, lineHeight: 28, letterSpacing: -0.2 }}>{title}</Txt>
+                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={8}
+                  style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.line : p.paper })}>
+                  <Icon name="x" size={17} color={p.muted} />
+                </Pressable>
+              </View>
+            ) : <View style={{ height: space.md }} />}
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: 0 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
         </Animated.View>
-      </KeyboardAvoidingView>
+      </Animated.View>
       {!bare && sheetExtras?.(open)}
     </Modal>
   );
@@ -644,12 +683,12 @@ export function SheetRow({ icon, label, onPress, danger, chevron, selected }: { 
   const p = usePalette();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }}
-      style={({ pressed }) => [{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.sm, borderRadius: radius.md },
-        (pressed || selected) && { backgroundColor: p.greenSoft }]}>
-      {icon && <IconTile name={icon} tone={danger ? 'danger' : 'soft'} />}
-      <Txt size="bodyLg" weight="medium" color={danger ? 'danger' : 'ink'} style={{ flex: 1 }}>{label}</Txt>
-      {selected && <Icon name="check" size={20} color={p.green} />}
-      {chevron && <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />}
+      style={({ pressed }) => [{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.sm, borderRadius: 16 },
+        selected && { backgroundColor: p.greenSoft }, pressed && { backgroundColor: p.greenSoft, transform: [{ scale: 0.99 }] }]}>
+      {icon && <IconTile name={icon} size={42} tone={danger ? 'danger' : 'soft'} />}
+      <Txt color={danger ? 'danger' : 'ink'} style={{ flex: 1, fontSize: 16.5, ...(selected ? font.bold : font.medium) }}>{label}</Txt>
+      {selected && <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}><Icon name="check" size={15} color={p.onBrand} /></View>}
+      {chevron && <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} />}
     </Pressable>
   );
 }

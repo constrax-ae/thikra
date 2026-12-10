@@ -243,7 +243,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
               </View>
             )}
             <TextInput value={body} onChangeText={setBody} multiline maxLength={4000} placeholder={file ? t.captionHint : t.sealedText} placeholderTextColor={p.muted}
-              style={{ minHeight: file ? 70 : 130, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, padding: space.md, fontSize: 16, fontFamily: font.regular,
+              style={{ minHeight: file ? 70 : 130, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, padding: space.md, fontSize: 16, ...font.regular,
                 color: p.ink, backgroundColor: p.card, textAlignVertical: 'top', ...({ outlineStyle: 'none' } as object) }} />
           </View>
 

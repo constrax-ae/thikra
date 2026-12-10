@@ -749,6 +749,12 @@
          "push_preview": {
           "type": "boolean",
           "description": "boolean"
+         },
+         "link_previews": {
+          "description": "boolean: off means the server never fetches the page behind a link you send, and no card is attached (plan §15)"
+         },
+         "wallpaper": {
+          "description": "string|null: the wallpaper behind every chat that has not chosen its own (plan §22) — a built-in name, #rrggbb, or 'photo:<id>' of your own picture"
          }
         }
        }
@@ -1136,7 +1142,10 @@
          "type": "object",
          "properties": {
           "id": {
-           "description": "integer: the chat"
+           "description": "number: the one-to-one chat (the same one every time for a pair and a kind)"
+          },
+          "user": {
+           "description": "{ id, name, avatarAt, about }: who the number turned out to belong to, so the screen can show the person; about is null when they blocked you"
           }
          }
         }
@@ -1624,11 +1633,36 @@
     "tags": [
      "people"
     ],
-    "summary": "GET /api/people",
+    "summary": "The people you know here: everyone in your circles and groups, and everyone you have a one-to-one chat with — which is how someone you started a chat with by number stays findable afterwards. Never yourself, never someone either of you blocked, never a chat you locked, and never an invitation or message request nobody has answered.",
     "parameters": [],
     "responses": {
      "200": {
-      "description": "OK"
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "[].id": {
+           "type": "number",
+           "description": "number"
+          },
+          "[].name": {
+           "description": "string: the name they chose"
+          },
+          "[].avatarAt": {
+           "description": "string|null: when their picture last changed"
+          },
+          "[].via": {
+           "description": "string: the groups you share, up to two, or empty for someone you only have a private chat with"
+          },
+          "[].chatId": {
+           "description": "number|null: the one-to-one chat you already have with them"
+          }
+         }
+        }
+       }
+      }
      },
      "401": {
       "description": "Not signed in",
@@ -1962,6 +1996,222 @@
      },
      "default": {
       "description": "Error. `error` is one of: not_found, forbidden, circle_frozen, nobody_chosen, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/me/wallpapers": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "The pictures this person has uploaded for wallpapers, newest first.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "[].id": {
+           "type": "number",
+           "description": "number"
+          },
+          "[].value": {
+           "description": "string: 'photo:<id>'"
+          },
+          "[].createdAt": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Upload a picture to put behind a conversation (plan §22). It belongs to the person who uploaded it: only they can list it, fetch it or point a chat at it. JPEG, PNG or WebP, decided by the bytes and not the name; at most 8 MB and 10 kept per person.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "number",
+           "description": "number"
+          },
+          "value": {
+           "description": "string: 'photo:<id>', the value to send as a wallpaper"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_attachment, attachment_too_large, too_many_wallpapers, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/me/wallpapers/{id}": {
+   "delete": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Remove one of your wallpaper pictures. Any chat using it, and your own default, fall back to the app's own wallpaper.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/wallpapers/{id}": {
+   "get": {
+    "tags": [
+     "wallpapers"
+    ],
+    "summary": "One of your own wallpaper pictures. Nobody else can fetch it, so an id cannot be guessed into view.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found",
       "content": {
        "application/json": {
         "schema": {

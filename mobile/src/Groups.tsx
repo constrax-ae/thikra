@@ -58,32 +58,32 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
       </View>
       {canEdit && !!circle.photo && (
         <Pressable onPress={() => { void removePhoto(); }} accessibilityRole="button" hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <Icon name="trash" size={13} color={p.danger} /><Text style={{ fontFamily: font.medium, fontSize: 12.5, color: p.danger }}>{t.removePhoto}</Text>
+          <Icon name="trash" size={13} color={p.danger} /><Text style={{ ...font.medium, fontSize: 12.5, color: p.danger }}>{t.removePhoto}</Text>
         </Pressable>
       )}
       {title}
       {editing ? (
         <View style={{ width: '100%', gap: space.sm, marginTop: space.xs }}>
           <TextInput value={text} onChangeText={setText} multiline maxLength={500} autoFocus placeholder={circle.kind === 'circle' ? t.addCircleDescription : t.addDescription} placeholderTextColor={p.muted} accessibilityLabel={t.groupDescription}
-            style={{ minHeight: 84, maxHeight: 160, borderWidth: 1, borderColor: p.line, borderRadius: radius.lg, padding: space.md, paddingTop: space.md, fontSize: 15.5, fontFamily: font.regular, color: p.ink, backgroundColor: p.card, textAlignVertical: 'top' }} />
+            style={{ minHeight: 84, maxHeight: 160, borderWidth: 1, borderColor: p.line, borderRadius: radius.lg, padding: space.md, paddingTop: space.md, fontSize: 15.5, ...font.regular, color: p.ink, backgroundColor: p.card, textAlignVertical: 'top' }} />
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Pressable onPress={() => { void saveDescription(); }} accessibilityRole="button" style={{ flex: 1, minHeight: 44, borderRadius: 22, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.heavy, fontSize: 15, color: '#fff' }}>{t.save}</Text>
+              <Text style={{ ...font.heavy, fontSize: 15, color: '#fff' }}>{t.save}</Text>
             </Pressable>
             <Pressable onPress={() => { setEditing(false); setText(circle.description ?? ''); }} accessibilityRole="button" style={{ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.heavy, fontSize: 15, color: p.green }}>{t.cancel}</Text>
+              <Text style={{ ...font.heavy, fontSize: 15, color: p.green }}>{t.cancel}</Text>
             </Pressable>
           </View>
         </View>
       ) : circle.description ? (
         <Pressable onPress={canEdit ? () => setEditing(true) : undefined} accessibilityRole={canEdit ? 'button' : 'text'} style={{ maxWidth: '92%', marginTop: 2 }}>
-          <Text style={{ fontFamily: font.regular, fontSize: 14.5, lineHeight: 21, color: p.ink, textAlign: 'center', writingDirection: 'auto' }}>
-            {circle.description}{canEdit ? '  ' : ''}{canEdit && <Text style={{ fontFamily: font.heavy, fontSize: 12.5, color: p.green }}>{t.editWord}</Text>}
+          <Text style={{ ...font.regular, fontSize: 14.5, lineHeight: 21, color: p.ink, textAlign: 'center', writingDirection: 'auto' }}>
+            {circle.description}{canEdit ? '  ' : ''}{canEdit && <Text style={{ ...font.heavy, fontSize: 12.5, color: p.green }}>{t.editWord}</Text>}
           </Text>
         </Pressable>
       ) : canEdit && (
         <Pressable onPress={() => setEditing(true)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: space.md, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: p.gold, marginTop: 2 }}>
-          <Icon name="plus" size={15} color={p.green} /><Text style={{ fontFamily: font.medium, fontSize: 13.5, color: p.green }}>{circle.kind === 'circle' ? t.addCircleDescription : t.addDescription}</Text>
+          <Icon name="plus" size={15} color={p.green} /><Text style={{ ...font.medium, fontSize: 13.5, color: p.green }}>{circle.kind === 'circle' ? t.addCircleDescription : t.addDescription}</Text>
         </Pressable>
       )}
     </View>
@@ -106,7 +106,7 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, opacity: pressed ? 0.7 : 1 })}>
       <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} color={p.green} /></View>
       <Txt weight="medium" style={{ flex: 1 }}>{label}</Txt>
-      <Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.green }}>{word(circle[key])}</Text>
+      <Text style={{ ...font.heavy, fontSize: 14, color: p.green }}>{word(circle[key])}</Text>
       <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
     </Pressable>
   );
@@ -118,7 +118,7 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
             <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="group" size={18} color={p.green} /></View>
             <Txt weight="heavy" style={{ flex: 1 }}>{t.pendingRequests}</Txt>
             <View style={{ minWidth: 26, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.gold, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.heavy, fontSize: 12, color: '#2a1d05' }}>{waiting.length}</Text>
+              <Text style={{ ...font.heavy, fontSize: 12, color: '#2a1d05' }}>{waiting.length}</Text>
             </View>
           </View>
           {waiting.map(w => (
@@ -126,10 +126,10 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
               <Avatar name={w.name} size={36} />
               <Txt weight="medium" numberOfLines={1} style={{ flex: 1 }}>{w.name}</Txt>
               <Pressable onPress={() => { void decide(w.id, true); }} accessibilityRole="button" style={{ minHeight: 36, paddingHorizontal: space.md, borderRadius: 18, backgroundColor: p.brand, justifyContent: 'center' }}>
-                <Text style={{ fontFamily: font.heavy, fontSize: 13.5, color: '#fff' }}>{t.approveJoin}</Text>
+                <Text style={{ ...font.heavy, fontSize: 13.5, color: '#fff' }}>{t.approveJoin}</Text>
               </Pressable>
               <Pressable onPress={() => { void decide(w.id, false); }} accessibilityRole="button" style={{ minHeight: 36, paddingHorizontal: space.md, borderRadius: 18, borderWidth: 1, borderColor: p.line, justifyContent: 'center' }}>
-                <Text style={{ fontFamily: font.heavy, fontSize: 13.5, color: p.danger }}>{t.rejectJoin}</Text>
+                <Text style={{ ...font.heavy, fontSize: 13.5, color: p.danger }}>{t.rejectJoin}</Text>
               </Pressable>
             </View>
           ))}

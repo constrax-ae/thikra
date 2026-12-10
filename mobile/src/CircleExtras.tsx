@@ -46,7 +46,7 @@ export function TodayBanner({ circleId, onOpenArchive }: { circleId: number; onO
       paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md + 2, borderWidth: 1, borderColor: '#c79a3b66', backgroundColor: '#c79a3b1f' }}>
       <Icon name={it.type === 'birthday' ? 'cake' : 'memory'} size={18} color={p.goldDark} />
       <Pressable style={{ flex: 1 }} disabled={it.type !== 'memory' || !onOpenArchive} onPress={onOpenArchive}>
-        <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, fontFamily: font.medium, color: p.ink }}>{text}{more > 0 ? ` (+${more})` : ''}</Text>
+        <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, ...font.medium, color: p.ink }}>{text}{more > 0 ? ` (+${more})` : ''}</Text>
       </Pressable>
       <Pressable onPress={dismiss} hitSlop={10} accessibilityRole="button" accessibilityLabel={t.close}><Icon name="x" size={16} color={p.muted} /></Pressable>
     </View>
@@ -87,7 +87,7 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   }
   const years = (x: Person) => [x.birthDate?.slice(0, 4), x.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
-  const input = { height: 48, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper };
+  const input = { height: 48, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper };
 
   return (
     <Card padded={false}>

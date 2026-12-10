@@ -58,7 +58,7 @@ export function CropEditor({ uri, imgW, imgH, rotate, start, onDone, onCancel }:
     <Modal visible animationType="fade" onRequestClose={onCancel} statusBarTranslucent navigationBarTranslucent>
       <StatusBar barStyle="light-content" />
       <View style={{ flex: 1, backgroundColor: '#000' }}>
-        <Text style={{ position: 'absolute', top: inset.top + 16, left: 0, right: 0, textAlign: 'center', color: '#fff', fontFamily: font.medium, fontSize: 16 }}>{t.crop}</Text>
+        <Text style={{ position: 'absolute', top: inset.top + 16, left: 0, right: 0, textAlign: 'center', color: '#fff', ...font.medium, fontSize: 16 }}>{t.crop}</Text>
         {/* Always laid out left to right: in Arabic "left" would be mirrored while the finger's movement is not, so a corner
             dragged inwards moved only up or down. The buttons below stay in the reading direction. */}
         <View style={{ position: 'absolute', left: origin.x, top: origin.y, width: shown.w, height: shown.h, direction: 'ltr' }}>
@@ -93,4 +93,4 @@ export function CropEditor({ uri, imgW, imgH, rotate, start, onDone, onCancel }:
   );
 }
 const btn = (primary: boolean) => ({ flex: 1, minHeight: 48, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: primary ? '#1f4d3f' : 'rgba(255,255,255,0.16)' });
-const label = { color: '#fff', fontFamily: font.medium, fontSize: 15 };
+const label = { color: '#fff', ...font.medium, fontSize: 15 };

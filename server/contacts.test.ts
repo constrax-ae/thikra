@@ -269,3 +269,48 @@ test('the lookup is capped per sitting, so it cannot be hammered to map numbers'
   for (let i = 0; i < 12; i++) assert.equal((await once()).status, 200, `call ${i + 1} of the twelve allowed`);
   assert.equal((await once()).status, 429, 'the thirteenth in ten minutes is refused');
 });
+
+// ---- requirement 1: starting a chat by number shows who it is, and keeps them findable -----------
+
+test('starting a chat by number answers with the person behind it', async () => {
+  const me = await person('عمر'), friend = await person('عائشة');
+  await call(friend.cookie, '/api/me', 'PATCH', { about: 'أحب القهوة' });
+  const { status, json } = await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone });
+  assert.equal(status, 201);
+  assert.ok(json.id > 0);
+  assert.deepEqual(json.user, { id: friend.id, name: 'عائشة', avatarAt: null, about: 'أحب القهوة' });
+  // Asking again returns the same chat and the same person.
+  const again = await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone });
+  assert.deepEqual([again.status, again.json.id, again.json.user.name], [200, json.id, 'عائشة']);
+});
+
+test('someone you only have a private chat with is in your contact list, with that chat', async () => {
+  const me = await person('عمر'), friend = await person('عائشة');
+  assert.deepEqual((await call(me.cookie, '/api/people')).json, [], 'nobody yet');
+  const chat = (await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone })).json.id as number;
+  const mine = (await call(me.cookie, '/api/people')).json as any[];
+  assert.deepEqual(mine.map(x => [x.id, x.name, x.via, x.chatId]), [[friend.id, 'عائشة', '', chat]],
+    'they are in the list, with no shared group to name and with the chat we have');
+  // The other side does not get me in their contact list for writing to them: an unanswered message request
+  // leaves a stranger out of it, and accepting is what puts them in.
+  assert.deepEqual((await call(friend.cookie, '/api/people')).json, [], 'a request nobody answered adds nobody');
+  await call(friend.cookie, `/api/requests/${chat}/accept`, 'POST', {});
+  assert.deepEqual(((await call(friend.cookie, '/api/people')).json as any[]).map(x => [x.name, x.chatId]), [['عمر', chat]]);
+});
+
+test('a private chat that was refused leaves the contact list on both sides', async () => {
+  const me = await person('عمر'), friend = await person('عائشة');
+  const chat = (await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone })).json.id as number;
+  assert.equal(((await call(me.cookie, '/api/people')).json as any[]).length, 1);
+  await call(friend.cookie, `/api/requests/${chat}/decline`, 'POST', {});
+  assert.deepEqual((await call(me.cookie, '/api/people')).json, [], 'someone who said no is not a contact');
+  assert.deepEqual((await call(friend.cookie, '/api/people')).json, []);
+});
+
+test('a locked private chat keeps its person out of the contact list too', async () => {
+  const me = await person('عمر'), friend = await person('عائشة');
+  const chat = (await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone })).json.id as number;
+  assert.equal(((await call(me.cookie, '/api/people')).json as any[]).length, 1);
+  await call(me.cookie, `/api/circles/${chat}/prefs`, 'PATCH', { locked: true });
+  assert.deepEqual((await call(me.cookie, '/api/people')).json, [], 'a chat the person hid shows nothing of itself here');
+});

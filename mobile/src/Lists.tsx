@@ -33,7 +33,7 @@ export function ListsSheet({ open, lists, chats, onChange, onClose }: {
     const ids = list.circleIds.includes(circleId) ? list.circleIds.filter(i => i !== circleId) : [...list.circleIds, circleId];
     return run(() => api(`/lists/${list.id}`, { method: 'PATCH', body: { circleIds: ids } }));
   };
-  const input = { flex: 1, minHeight: 46, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const input = { flex: 1, minHeight: 46, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
   const create = () => { const n = name.trim(); if (n) void run(async () => { await api('/lists', { body: { name: n } }); setName(''); }); };
 
   return (

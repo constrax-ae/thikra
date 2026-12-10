@@ -47,14 +47,14 @@ export function Notices() {
           <View key={c.id} style={{ flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: l.border, backgroundColor: l.bg }}>
             <Icon name={l.icon} size={20} color={l.tint} />
             <View style={{ flex: 1, gap: 6 }}>
-              {!!title && <Text style={{ fontSize: 15, fontFamily: font.bold, color: p.ink }}>{title}</Text>}
-              {!!body && <Text style={{ fontSize: 14, lineHeight: 20, fontFamily: font.regular, color: p.muted }}>{body}</Text>}
+              {!!title && <Text style={{ fontSize: 15, ...font.bold, color: p.ink }}>{title}</Text>}
+              {!!body && <Text style={{ fontSize: 14, lineHeight: 20, ...font.regular, color: p.muted }}>{body}</Text>}
               {c.level === 'consent' && <MachineNote />}
               {c.level === 'consent'
                 ? <Button label={t.noticeAgree} icon="check" onPress={() => { void close(c, true); }} style={{ marginTop: 4 }} />
                 : c.level !== 'maintenance' && (
                   <Pressable onPress={() => { void close(c, false); }} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start' }}>
-                    <Text style={{ fontSize: 13, fontFamily: font.bold, color: p.green }}>{t.noticeClose}</Text>
+                    <Text style={{ fontSize: 13, ...font.bold, color: p.green }}>{t.noticeClose}</Text>
                   </Pressable>
                 )}
             </View>

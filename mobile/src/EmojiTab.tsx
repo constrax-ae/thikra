@@ -27,7 +27,7 @@ export function EmojiTab({ onPick, width }: { onPick: (emoji: string) => void; w
   const choose = (item: EmojiItem, k: number) => { setTone(k); set(TONE_KEY, String(k)); setToning(null); send(withTone(item.e, k)); };
 
   const head = (label: string) => (
-    <Text style={{ fontSize: 12, fontFamily: font.heavy, letterSpacing: isRtl ? 0 : 0.8, textTransform: 'uppercase', color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>
+    <Text style={{ fontSize: 12, ...font.heavy, letterSpacing: isRtl ? 0 : 0.8, textTransform: 'uppercase', color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>
   );
   const cell = (item: EmojiItem, shown: string, key: string) => (
     <Pressable key={key} onPress={() => send(applyTone(item, tone))} onLongPress={item.tone ? () => setToning(item) : undefined} delayLongPress={420}

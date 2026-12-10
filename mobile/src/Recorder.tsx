@@ -14,7 +14,7 @@ import { getE2ee } from './e2ee';
 import { t } from './i18n';
 import { toast } from './feedback';
 import { useMotion } from './prefs';
-import { font, space, text as type, usePalette, NATIVE_DRIVER } from './theme';
+import { elevation, font, space, text as type, usePalette, NATIVE_DRIVER } from './theme';
 
 const mmss = (ms: number) => {
   const s = Math.floor(ms / 1000);
@@ -306,7 +306,8 @@ export function Recorder({ circleId, onSent, onCancel, enc = false, draft, holdi
   useEffect(() => { if (end && end.n !== endAtStart.current) { if (end.kind === 'send') void finish(); else void discard(); } }, [end?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xs, minHeight: 48 }}>
+    // The same floating white pill as the message box, so recording reads as "the box, now listening".
+    <View style={[{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 6, minHeight: 52, borderRadius: 26, backgroundColor: p.card }, elevation(p, 2)]}>
       {/* Throwing it away is as easy to reach as sending it: a voice note is often a false start. */}
       {!holding && round('trash', t.deleteRec, () => { void discard(); }, 'danger')}
 
@@ -314,11 +315,14 @@ export function Recorder({ circleId, onSent, onCancel, enc = false, draft, holdi
         <Review uri={done.uri} ms={done.ms} wave={waveNow()} />
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}>
-          <Animated.View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: phase === 'paused' ? p.muted : p.danger, opacity: blink }} />
-          <Text style={{ fontSize: type.bodyLg, fontFamily: font.medium, color: p.ink, fontVariant: ['tabular-nums'] }}>{mmss(elapsed)}</Text>
+          {/* The red dot and the time on a soft red chip: the microphone is live. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 10, borderRadius: 15, backgroundColor: phase === 'paused' ? p.paper : p.dangerSoft }}>
+            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: phase === 'paused' ? p.muted : p.danger, opacity: blink }} />
+            <Text style={{ fontSize: type.body, ...font.bold, color: phase === 'paused' ? p.muted : p.danger, fontVariant: ['tabular-nums'] }}>{mmss(elapsed)}</Text>
+          </View>
           {/* The voice as it is being recorded, newest on the end. */}
           <View style={{ flex: 1, height: 26, flexDirection: 'row', alignItems: 'center', gap: 2, overflow: 'hidden' }} accessibilityLabel={t.recording}>
-            {live.length === 0 ? <Text style={{ fontSize: type.small, fontFamily: font.regular, color: p.muted }}>{t.recording}</Text>
+            {live.length === 0 ? <Text style={{ fontSize: type.small, ...font.regular, color: p.muted }}>{t.recording}</Text>
               : live.map((v, i) => <View key={i} style={{ width: 3, height: `${Math.max(12, v)}%`, borderRadius: 2, backgroundColor: phase === 'paused' ? p.muted : p.danger, opacity: 0.55 + 0.45 * (i / live.length) }} />)}
           </View>
         </View>
@@ -326,8 +330,8 @@ export function Recorder({ circleId, onSent, onCancel, enc = false, draft, holdi
 
       {holding ? (
         <View style={{ alignItems: 'flex-end', gap: 2 }} accessibilityLiveRegion="polite">
-          <Text style={{ fontSize: type.small, fontFamily: font.medium, color: p.muted }}>{I18nManager.isRTL ? '›' : '‹'} {t.slideToCancel}</Text>
-          <Text style={{ fontSize: type.small, fontFamily: font.regular, color: p.muted }}>▲ {t.slideUpToLock}</Text>
+          <Text style={{ fontSize: type.small, ...font.medium, color: p.muted }}>{I18nManager.isRTL ? '›' : '‹'} {t.slideToCancel}</Text>
+          <Text style={{ fontSize: type.small, ...font.regular, color: p.muted }}>▲ {t.slideUpToLock}</Text>
         </View>
       ) : <>
         {phase === 'recording' && round('pause', t.pauseRec, pause)}
@@ -361,7 +365,7 @@ function Review({ uri, ms, wave }: { uri: string; ms: number; wave: number[] }) 
           <View key={i} style={{ flex: 1, height: `${Math.max(12, v)}%`, borderRadius: 2, backgroundColor: i / a.length <= frac ? p.green : `${p.green}40` }} />
         ))}
       </View>
-      <Text style={{ fontSize: type.small, fontFamily: font.medium, color: p.muted, fontVariant: ['tabular-nums'] }}>{mmss(st.playing ? (st.currentTime || 0) * 1000 : ms)}</Text>
+      <Text style={{ fontSize: type.small, ...font.medium, color: p.muted, fontVariant: ['tabular-nums'] }}>{mmss(st.playing ? (st.currentTime || 0) * 1000 : ms)}</Text>
     </View>
   );
 }

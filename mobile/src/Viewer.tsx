@@ -127,10 +127,10 @@ export function Viewer({ items, start, onClose, onShowInChat }: { items: ViewerI
             <Icon name="x" size={24} color="#fff" />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ color: '#fff', fontFamily: font.medium, fontSize: 15 }}>{cur?.author ?? ''}</Text>
-            <Text numberOfLines={1} style={{ color: 'rgba(255,255,255,0.75)', fontFamily: font.regular, fontSize: 12 }}>{when}</Text>
+            <Text numberOfLines={1} style={{ color: '#fff', ...font.medium, fontSize: 15 }}>{cur?.author ?? ''}</Text>
+            <Text numberOfLines={1} style={{ color: 'rgba(255,255,255,0.75)', ...font.regular, fontSize: 12 }}>{when}</Text>
           </View>
-          {items.length > 1 && <Text style={{ color: '#fff', fontFamily: font.medium, fontSize: 13, paddingHorizontal: 8 }}>{ltr(`${index + 1} / ${items.length}`)}</Text>}
+          {items.length > 1 && <Text style={{ color: '#fff', ...font.medium, fontSize: 13, paddingHorizontal: 8 }}>{ltr(`${index + 1} / ${items.length}`)}</Text>}
         </View>
         {/* Share (the system sheet: save to the phone, send to another app) and back to the message in the chat. */}
         {cur && !zoomed && (
@@ -153,7 +153,7 @@ function ViewerAction({ icon, label, onPress }: { icon: 'arrow-out' | 'chats'; l
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6}
       style={({ pressed }) => ({ minWidth: 88, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2, opacity: pressed ? 0.6 : 1 })}>
       <Icon name={icon} size={22} color="#fff" />
-      <Text style={{ color: '#fff', fontFamily: font.medium, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: '#fff', ...font.medium, fontSize: 12 }}>{label}</Text>
     </Pressable>
   );
 }

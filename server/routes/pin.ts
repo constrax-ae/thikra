@@ -6,6 +6,7 @@ import { checkOtp, issueOtp } from '../lib/auth.ts';
 import { isLang } from '../lib/lang.ts';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import { normPhone, requireAuth } from '../lib/helpers.ts';
+import { isWallpaper } from '../lib/wallpapers.ts';
 import { isLastSeenPrivacy, presencePrivacyChanged, presenceViewers } from '../lib/presence.ts';
 import { all, type Row, one, run } from '../db.ts';
 import { isBanned, suspension } from '../lib/admin.ts';
@@ -34,8 +35,10 @@ app.post('/api/auth/pin-forgot', async c => {
   return c.json({ ok: true, resetAt: at });
 });
 app.post('/api/auth/logout', async c => {
-  const token = getCookie(c, 'thikra_session');
-  if (token) run('DELETE FROM sessions WHERE token = ?', sha(token));
+  // The phone app sends its session in its own header too: iOS can swap the Cookie it sets for an old one from its own
+  // store, and then only the header names the session being signed out. Both are ended.
+  for (const token of new Set([getCookie(c, 'thikra_session'), c.req.header('x-thikra-session')]))
+    if (token) run('DELETE FROM sessions WHERE token = ?', sha(token));
   deleteCookie(c, 'thikra_session', { path: '/' });
   return c.json({ ok: true });
 });
@@ -109,10 +112,19 @@ app.patch('/api/me', async c => {
     if ([...line].length > ABOUT_MAX) return c.json({ error: 'too_long' }, 413);
     about = line || null;
   }
+  // Link previews (plan §15). Off means the server never fetches the page behind a link this person sends.
+  const links = typeof b.link_previews === 'boolean' ? (b.link_previews ? 1 : 0) : u.link_previews;
+  // The wallpaper behind every chat that has not chosen its own (plan §22). null clears it back to the app's own.
+  let wallpaper = (u.wallpaper as string | null | undefined) ?? null;
+  if (b.wallpaper !== undefined) {
+    if (b.wallpaper !== null && !isWallpaper(b.wallpaper, u.id as number)) return c.json({ error: 'invalid_value' }, 400);
+    wallpaper = b.wallpaper;
+  }
   const viewersBefore = lastSeen !== u.last_seen_privacy ? presenceViewers(u.id) : null;
-  run('UPDATE users SET name = ?, lang = ?, read_receipts = ?, push_preview = ?, email = ?, last_seen_privacy = ?, keep_archived = ?, about = ? WHERE id = ?', name, lang, receipts, preview, email, lastSeen, keepArchived, about, u.id);
+  run('UPDATE users SET name = ?, lang = ?, read_receipts = ?, push_preview = ?, email = ?, last_seen_privacy = ?, keep_archived = ?, about = ?, link_previews = ?, wallpaper = ? WHERE id = ?',
+    name, lang, receipts, preview, email, lastSeen, keepArchived, about, links, wallpaper, u.id);
   if (viewersBefore) presencePrivacyChanged(u.id, viewersBefore);   // people who can no longer see you are told to forget you now
-  return c.json({ ...u, name, lang, read_receipts: receipts, push_preview: preview, email, last_seen_privacy: lastSeen, keep_archived: keepArchived, about });
+  return c.json({ ...u, name, lang, read_receipts: receipts, push_preview: preview, email, last_seen_privacy: lastSeen, keep_archived: keepArchived, about, link_previews: links, wallpaper });
 });
 // Account deletion wipes the user's data (report §11, "right to be forgotten").
 app.delete('/api/me', async c => {

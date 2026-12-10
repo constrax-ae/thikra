@@ -1,11 +1,14 @@
 // Web Push (notifications when the app is closed). Standards-based (VAPID + RFC 8291 encryption): no account with Apple or Google is
 // needed, the push service cannot read the payload, and it works for the web app on Android Chrome, desktop, and installed iOS web apps.
-// The native app will use APNs/FCM later through the same `notify` decision logic.
+// The phone app uses Apple (APNs) and Google (FCM) directly, through the same `notify` decision logic (below).
 
 import webpush from 'web-push';
 import { one, run, all } from './db.ts';
+import { apnsConfig, apnsSend, type ApnsEnv } from './apns.ts';
+import { fcmConfig, fcmSend } from './fcm.ts';
 
-export interface PushPayload { title: string; body: string; circle: number; tag: string; url?: string; enc?: 1 }
+export interface PushPayload { title: string; body: string; circle: number; tag: string; url?: string; enc?: 1;
+  /** Everything still unread, for the number on the app icon (plan §24). */ badge?: number }
 export type Transport = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<void>;
 
 // VAPID keys identify this server to push services. Generated once and kept in the database so subscriptions survive restarts.
@@ -38,47 +41,80 @@ export function saveSubscription(userId: number, sub: { endpoint: string; keys: 
 export const removeSubscription = (userId: number, endpoint: string) => run('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', userId, endpoint);
 
 // ---- the phone app (iOS / Android) -----------------------------------------------------------------------------
-// A phone's push token is kept in the same table as a browser's subscription, its endpoint written `expo:<token>`, so
-// every rule about who is woken (muted chats, "mentions only", blocks, requests, previews, encrypted chats) applies to
-// phones unchanged. It is sent through Expo's push service, which hands it to Apple (APNs) or Google (FCM); for that the
-// app's build must be registered with Expo (EAS) with the Apple push key / Google credentials. Nothing else is needed here.
-export const PHONE_PREFIX = 'expo:';
-export const isPhoneToken = (t: unknown): t is string => typeof t === 'string' && /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/.test(t);
-export type PhoneTransport = (token: string, payload: PushPayload) => Promise<void>;
-/** Thrown by a phone transport when the token is no longer valid (the app was removed, the token replaced). */
+// A phone's push token is kept in the same table as a browser's subscription, so every rule about who is woken (muted
+// chats, "mentions only", blocks, requests, previews, encrypted chats) applies to phones unchanged. Its endpoint says where
+// it goes: `apns:<production|sandbox>:<token>` for an iPhone (sent straight to Apple, server/apns.ts) or `fcm:<token>` for
+// Android (straight to Google, server/fcm.ts). No third party sits between this server and Apple or Google.
+export type PhoneDevice = { kind: 'apns'; env: ApnsEnv; token: string } | { kind: 'fcm'; token: string };
+export const phoneEndpoint = (d: PhoneDevice) => d.kind === 'apns' ? `apns:${d.env}:${d.token}` : `fcm:${d.token}`;
+export function phoneDevice(endpoint: string): PhoneDevice | null {
+  const a = /^apns:(production|sandbox):([0-9a-f]{64,200})$/.exec(endpoint);
+  if (a) return { kind: 'apns', env: a[1] as ApnsEnv, token: a[2]! };
+  const f = /^fcm:(.+)$/.exec(endpoint);
+  return f ? { kind: 'fcm', token: f[1]! } : null;
+}
+/** What a phone sends (POST /api/push/device): its own push token, which platform, and for an iPhone which of Apple's services. */
+export function phoneFromRequest(b: any): PhoneDevice | null {
+  if (b?.platform === 'ios' && typeof b.token === 'string' && /^[0-9a-fA-F]{64,200}$/.test(b.token))
+    return { kind: 'apns', env: b.env === 'sandbox' ? 'sandbox' : 'production', token: b.token.toLowerCase() };
+  if (b?.platform === 'android' && typeof b.token === 'string' && /^[A-Za-z0-9_:\-]{20,4096}$/.test(b.token)) return { kind: 'fcm', token: b.token };
+  return null;
+}
+/** Sends to one phone. Returns the device it reached (an iPhone may turn out to be on Apple's other service) or 'gone'. */
+export type PhoneTransport = (d: PhoneDevice, payload: PushPayload) => Promise<PhoneDevice | 'gone'>;
+/** Kept for callers that throw it: the token is no longer valid. */
 export class GoneToken extends Error {}
-const defaultPhoneTransport: PhoneTransport = async (token, p) => {
-  const res = await fetch('https://exp.host/--/api/v2/push/send', {
-    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ to: token, title: p.title, body: p.body, sound: 'default', priority: 'high', threadId: p.tag,
-      data: { circle: p.circle, ...(p.enc ? { enc: 1 } : {}), ...(p.url ? { url: p.url } : {}) } }),
-  });
-  const json: any = await res.json().catch(() => ({}));
-  const ticket = Array.isArray(json?.data) ? json.data[0] : json?.data;
-  if (ticket?.status === 'error') {
-    if (ticket?.details?.error === 'DeviceNotRegistered') throw new GoneToken();
-    throw new Error(ticket?.message ?? 'expo_push_error');
+const defaultPhoneTransport: PhoneTransport = async (d, p) => {
+  // The badge travels in the data too: iOS sets it from `aps`, and Android has no badge of its own, so the app
+  // puts the number on its icon itself when it reads the notification.
+  const data = { circle: p.circle, ...(p.enc ? { enc: 1 } : {}), ...(p.url ? { url: p.url } : {}), ...(p.badge !== undefined ? { badge: p.badge } : {}) };
+  if (d.kind === 'apns') {
+    const r = await apnsSend(d.env, d.token, { title: p.title, body: p.body, threadId: p.tag, badge: p.badge, data });
+    return r === 'gone' ? 'gone' : { ...d, env: r };
   }
-  if (!res.ok) throw new Error(`expo_push_${res.status}`);
+  return (await fcmSend(d.token, { title: p.title, body: p.body, tag: p.tag, data })) === 'gone' ? 'gone' : d;
 };
 let phoneTransport: PhoneTransport = defaultPhoneTransport;
 export const setPhoneTransport = (t: PhoneTransport | null) => { phoneTransport = t ?? defaultPhoneTransport; };
-export function savePhoneToken(userId: number, token: string, ua: string) {
-  saveSubscription(userId, { endpoint: PHONE_PREFIX + token, keys: { p256dh: '', auth: '' } }, ua);
+export function savePhone(userId: number, d: PhoneDevice, ua: string) {
+  // The same iPhone token on the other Apple service is the same phone: keep one row.
+  if (d.kind === 'apns') run('DELETE FROM push_subscriptions WHERE endpoint = ?', phoneEndpoint({ ...d, env: d.env === 'production' ? 'sandbox' : 'production' }));
+  saveSubscription(userId, { endpoint: phoneEndpoint(d), keys: { p256dh: '', auth: '' } }, ua);
 }
-export const removePhoneToken = (userId: number, token: string) => removeSubscription(userId, PHONE_PREFIX + token);
+export function removePhone(userId: number, d: PhoneDevice) {
+  if (d.kind === 'apns') for (const env of ['production', 'sandbox'] as const) removeSubscription(userId, phoneEndpoint({ ...d, env }));
+  else removeSubscription(userId, phoneEndpoint(d));
+}
+/** Is sending to phones set up on this server? (The settings page and the start-up log say so.) */
+export const phonePushReady = () => ({ ios: !!apnsConfig(), android: !!fcmConfig() });
+const quiet = new Set<string>();
+const logOnce = (why: string) => { if (!quiet.has(why)) { quiet.add(why); console.warn(`[push] ${why}`); } };
 
 /** Send one notification to every device of a user. Dead subscriptions (gone/expired) are removed. Returns how many went out. */
 export async function pushToUser(userId: number, payload: PushPayload): Promise<number> {
   let sent = 0;
   for (const s of all('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?', userId)) {
     try {
-      if (String(s.endpoint).startsWith(PHONE_PREFIX)) await phoneTransport(String(s.endpoint).slice(PHONE_PREFIX.length), payload);
-      else await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload));
+      const phone = phoneDevice(String(s.endpoint));
+      if (phone) {
+        const r = await phoneTransport(phone, payload);
+        if (r === 'gone') { run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint); continue; }
+        const moved = phoneEndpoint(r);
+        if (moved !== s.endpoint) { run('DELETE FROM push_subscriptions WHERE endpoint = ?', moved); run('UPDATE push_subscriptions SET endpoint = ? WHERE endpoint = ?', moved, s.endpoint); s.endpoint = moved; }
+      } else if (/^(apns|fcm|expo):/.test(String(s.endpoint))) {
+        run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint);   // an old Expo token, or one this server cannot read
+        continue;
+      } else {
+        // A browser gets exactly what its service worker reads and nothing else: the badge is the phone's app icon
+        // (plan §24), and an extra field here would travel to every browser for nothing.
+        const { badge, ...web } = payload;
+        await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(web));
+      }
       run("UPDATE push_subscriptions SET last_ok_at = datetime('now') WHERE endpoint = ?", s.endpoint);
       sent++;
     } catch (e: any) {
       if (e?.statusCode === 404 || e?.statusCode === 410 || e instanceof GoneToken) run('DELETE FROM push_subscriptions WHERE endpoint = ?', s.endpoint);
+      else if (/_not_configured$/.test(String(e?.message))) logOnce(`${e.message}: a phone is waiting for notifications, but this server has no ${String(e.message).startsWith('apns') ? 'Apple push key (THIKRA_APNS_*)' : 'Firebase service account (THIKRA_FCM_*)'}`);
       else console.error('[push]', e?.statusCode ?? e?.message);
     }
   }

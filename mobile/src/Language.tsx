@@ -12,19 +12,21 @@ import { Field, Muted, Sheet, Txt } from './ui';
  * own script; the current one first, then the two originals, then the machine translations.
  * Signed in, the choice is also saved on the account (the web does the same).
  */
-export function LangButton({ signedIn }: { signedIn?: boolean }) {
+export function LangButton({ signedIn, glass }: { signedIn?: boolean; /** On a dark picture (the sign-in hero): see-through, light text. */ glass?: boolean }) {
   const p = usePalette();
   const current = useLang();
   const [open, setOpen] = useState(false);
+  const ink = glass ? '#fdf8ec' : p.muted;
   return (
     <>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={t.languageTitle}
-        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 42, paddingHorizontal: space.md + 2,
-          borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, backgroundColor: p.card }, elevation(p, 1),
-          pressed && { backgroundColor: p.greenSoft }]}>
-        <Icon name="globe" size={17} color={p.muted} />
-        <Txt weight="medium">{LANG_INFO[current].name}</Txt>
-        <Icon name="chevron" size={15} color={p.muted} />
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: glass ? 38 : 42, paddingHorizontal: space.md + 2,
+          borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
+          glass ? { borderColor: '#ffffff40', backgroundColor: pressed ? '#ffffff30' : '#ffffff1a' }
+            : [{ borderColor: p.line, backgroundColor: p.card }, elevation(p, 1), pressed && { backgroundColor: p.greenSoft }]]}>
+        <Icon name="globe" size={glass ? 16 : 17} color={ink} />
+        <Txt weight="medium" style={glass ? { color: ink, fontSize: 14 } : undefined}>{LANG_INFO[current].name}</Txt>
+        <Icon name="chevron" size={15} color={ink} />
       </Pressable>
       <LangSheet open={open} onClose={() => setOpen(false)} signedIn={signedIn} />
     </>

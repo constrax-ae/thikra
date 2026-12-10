@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BroadcastLists } from './Broadcast';
@@ -23,9 +24,10 @@ import { typingLabel, useTyping } from './typing';
 import { RequestsSheet } from './Requests';
 import { ListsSheet, loadLists, type ChatListRow } from './Lists';
 import { plainText } from '../../core/format';
-import { iso, locale, ltr, t, cardWord } from './i18n';
+import { isRtl, iso, locale, ltr, t, cardWord } from './i18n';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openContacts } from './nav';
+import { prefetchChat } from './ChatScreen';
 import { FORWARD, Icon, type IconName } from './icons';
 import {
   Avatar, Button, Chip, Eyebrow, FadeIn, Field, HeroArt, IconButton, IconTile, ChatListSkeleton, Muted,
@@ -67,38 +69,40 @@ const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu }: { c: Chat
   const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : t.encNewMessage)
     : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo
     : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind)) : plainText(c.lastText ?? '');
+  const strong = unread && !c.muted;
   return (
     <Pressable onPress={() => onOpen(c)} onLongPress={() => onMenu(c)} delayLongPress={320}
       accessibilityRole="button" accessibilityLabel={c.name} accessibilityHint={unread ? `${c.unread}` : undefined}
       style={({ pressed }) => [s.row, pressed && { backgroundColor: p.greenSoft }]}>
-      <Avatar name={c.name} kind={c.kind} size={50} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+      <Avatar name={c.name} kind={c.kind} size={54} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
+      <View style={[s.rowBody, { borderBottomColor: p.line }]}>
         <View style={s.line}>
-          <Txt weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{c.name}</Txt>
+          <Txt numberOfLines={1} style={{ flexShrink: 1, fontSize: 16.5, ...(unread ? font.heavy : font.bold) }}>{c.name}</Txt>
           {/* An encrypted chat says so at a glance, as on the web. */}
-          {c.encrypted && <Icon name="lock" size={13} color={p.green} />}
+          {c.encrypted && <Icon name="lock" size={12} color={p.muted} />}
           <View style={{ flex: 1 }} />
-          <Txt size="caption" weight={unread && !c.muted ? 'heavy' : 'regular'} color={unread && !c.muted ? 'green' : 'muted'}>{listTime(c.lastAt)}</Txt>
+          <Txt style={{ fontSize: 12.5, ...(strong ? font.heavy : font.regular), color: strong ? p.tick : p.muted }}>{listTime(c.lastAt)}</Txt>
         </View>
         <View style={s.line}>
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
             {typing ? (
-              <Txt size="small" weight="medium" color="green" numberOfLines={1} style={{ flex: 1 }}>{typing}</Txt>
+              <Txt weight="medium" color="green" numberOfLines={1} style={{ flex: 1, fontSize: 14.5, fontStyle: 'italic' }}>{typing}</Txt>
             ) : !c.lastKind ? (
-              <Txt size="small" color="muted" numberOfLines={1}>{(c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`}</Txt>
+              // Nothing said yet: a one-to-one chat invites the first word (its "2 members" told nobody anything); a group says who is in it.
+              <Txt color="muted" numberOfLines={1} style={{ fontSize: 14.5 }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`}</Txt>
             ) : (
               <>
-                {!!who && <Txt size="small" color={unread ? 'ink' : 'muted'}>{who}:</Txt>}
-                {kind && KIND_ICON[kind] && <Icon name={KIND_ICON[kind]} size={14} color={p.muted} />}
-                <Txt size="small" color={unread ? 'ink' : 'muted'} numberOfLines={1} style={{ flex: 1 }}>{body}</Txt>
+                {!!who && <Txt style={{ fontSize: 14.5, color: unread ? p.ink : p.muted, ...font.medium }}>{who}:</Txt>}
+                {kind && KIND_ICON[kind] && <Icon name={KIND_ICON[kind]} size={15} color={p.muted} />}
+                <Txt numberOfLines={1} style={{ flex: 1, fontSize: 14.5, color: unread ? p.ink : p.muted }}>{body}</Txt>
               </>
             )}
           </View>
-          {c.muted && <Icon name="mute" size={15} color={p.muted} />}
-          {c.pinned && <Icon name="pin" size={15} color={p.muted} />}
+          {c.muted && <Icon name="mute" size={16} color={p.muted} />}
+          {c.pinned && <Icon name="pin" size={16} color={p.muted} />}
           {unread && (
-            <View style={[s.badge, { backgroundColor: c.muted ? p.mutedFill : p.brand }]}>
-              <Text style={{ color: p.onBrand, fontSize: 11, fontFamily: font.heavy }}>{c.unread > 0 ? (c.unread > 99 ? '99+' : c.unread) : ''}</Text>
+            <View style={[s.badge, { backgroundColor: c.muted ? p.mutedFill : p.tick }]}>
+              <Text style={{ color: '#fff', fontSize: 12, ...font.heavy }}>{c.unread > 0 ? (c.unread > 99 ? '99+' : c.unread) : ''}</Text>
             </View>
           )}
         </View>
@@ -142,7 +146,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   // Where each filter chip sits in its row, to scroll a chosen one fully into view (#1).
-  const chipRow = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void } | null>(null);
+  const chipRow = useRef<{ scrollTo: (o: { x: number; animated: boolean }) => void; scrollToEnd: (o: { animated: boolean }) => void } | null>(null);
   const chipAt = useRef(new Map<string, { x: number; w: number }>());
   const rowW = useRef(0);
   const chipLayout = (key: string) => (e: LayoutChangeEvent) => { chipAt.current.set(key, { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width }); };
@@ -150,6 +154,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   // moves the others, and a scroll worked out from the old places missed (All stayed out of view).
   const showChip = (key: string) => {
     setTimeout(() => {
+      // "All" is the first chip: show the row from its start (the right end in Arabic), never centred on it with half cut off.
+      if (key === 'all') { if (isRtl) chipRow.current?.scrollToEnd({ animated: true }); else chipRow.current?.scrollTo({ x: 0, animated: true }); return; }
       const c = chipAt.current.get(key);
       if (c) chipRow.current?.scrollTo({ x: Math.max(0, c.x + c.w / 2 - rowW.current / 2), animated: true });
     }, 120);
@@ -191,6 +197,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
     try {
       const rows = await api<Chat[]>('/circles');
       setList(rows); setFailed(false);
+      // The first chats are fetched ahead, so opening one shows its messages at once (plain chats; encrypted ones need the device).
+      rows.filter(c => !c.encrypted && !c.archived && !c.request).slice(0, 8).forEach(c => { void prefetchChat(c.id); });
       Storage.setItem(LIST_KEY, JSON.stringify({ user: me?.id, rows })).catch(() => {});
       // The badge on the tab bar counts what a muted chat does not shout about.
       onUnread?.(rows.filter(c => !c.muted && !c.archived && !c.request).reduce((n, c) => n + (c.unread || 0), 0));
@@ -281,8 +289,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         if (skipped) out.push({ k: 'skipped', id: 'sk', n: skipped });
       }
     }
-    if (filter === 'all' && !inList) {
-      const ppl = people.filter(x => !x.chatId && (!q || x.name.toLowerCase().includes(q)));
+    if (filter === 'all' && !inList && q) {   // without a search the family is the row of faces at the top
+      const ppl = people.filter(x => !x.chatId && x.name.toLowerCase().includes(q));
       if (ppl.length) { out.push({ k: 'label', id: 'lp', text: t.sectionPeople }); ppl.forEach(x => out.push({ k: 'person', id: `p${x.id}`, person: x })); }
     }
     return out;
@@ -350,22 +358,24 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   };
 
   const header = (
-    <View style={{ paddingHorizontal: space.lg, gap: space.lg, paddingBottom: space.sm }}>
-      {/* One header row, the way a phone heads its main screen: the app icon, the page title
-          with its eyebrow, and the one primary action. (The separate "Tamtim" wordmark row and a
-          Memory shortcut used to sit above this; the icon already carries the brand, and Memory
-          is a tab right below.) */}
-      {/* The Tamtim logo (Arabic or English by the app's language) and the one primary action. */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52 }}>
-        <BrandLogo height={44} />
-        <IconButton name="plus-circle" tone="brand" size={48} label={t.newChatTitle} onPress={() => openSheet('menu')} style={{ borderRadius: 16 }} />
+    <View style={{ gap: space.md, paddingBottom: space.xs }}>
+      {/* The page heads itself the way a phone's main screen does: a large title, and the two things you start from here
+          (your contacts, a new chat) as round buttons beside it. */}
+      <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52 }}>
+        <Txt weight="heavy" accessibilityRole="header" style={{ flex: 1, fontSize: 32, lineHeight: 40, letterSpacing: -0.4 }}>{t.tabChats}</Txt>
+        <RoundButton icon="group" label={t.contacts.fromContacts} onPress={openContacts} />
+        <RoundButton icon="pen" label={t.newChatTitle} onPress={() => openSheet('menu')} brand />
       </View>
+      <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
       <Notices />
-      <Field icon="search" clearable value={query} onChange={setQuery} placeholder={t.searchChats} returnKeyType="search" autoCorrect={false} />
+      <SearchPill value={query} onChange={setQuery} placeholder={t.searchChats} />
       {all.length > 0 && (
         // The row is wider than the screen (more so with larger text): the end gets room so the last chip is never cut
         // at the edge, and a chip that is chosen is scrolled fully into view (#1).
-        <ScrollView ref={chipRow as never} onLayout={e => { rowW.current = e.nativeEvent.layout.width; }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingEnd: space.lg }} style={{ marginHorizontal: -4 }}>
+        <ScrollView ref={chipRow as never} onLayout={e => { rowW.current = e.nativeEvent.layout.width; }}
+          // In Arabic the row starts at its right end; iOS lays it out from the left, so with "All" chosen it is brought to its start
+          // whenever the chips are (re)measured, instead of showing "All" half cut off at the edge.
+          onContentSizeChange={() => { if (isRtl && filter === 'all' && listId === null) chipRow.current?.scrollToEnd({ animated: false }); }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingEnd: space.lg }} style={{ marginHorizontal: -4 }}>
           <Chip label={t.filterAll} onLayout={chipLayout('all')} on={filter === 'all' && listId === null} onPress={() => { setFilter('all'); setListId(null); showChip('all'); }} />
           <Chip label={t.filterUnread} onLayout={chipLayout('unread')} on={filter === 'unread'} count={counts.unread} onPress={() => { setFilter('unread'); setListId(null); showChip('unread'); }} />
           <Chip label={t.filterFavourites} onLayout={chipLayout('favourites')} on={filter === 'favourites'} count={counts.favourites} onPress={() => { setFilter('favourites'); setListId(null); showChip('favourites'); }} />
@@ -391,6 +401,11 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         </Press>
       )}
       {failed && <Txt size="small" color="danger" accessibilityRole="alert">{t.offline}</Txt>}
+      </View>
+      {/* The family, one tap away: a row of faces in the brand's ring, like the people row of a modern messenger. */}
+      {!query.trim() && filter === 'all' && listId === null && people.length > 0 && (
+        <FamilyStrip people={people} onOpen={openPerson} onInvite={goInvite} />
+      )}
     </View>
   );
 
@@ -425,6 +440,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       <FlatList
         data={items} keyExtractor={x => x.id}
         ListHeaderComponent={header} ListEmptyComponent={empty} ListFooterComponent={items.length ? footer : undefined}
+        // With few chats the invite card rests at the bottom of the screen; with many it simply follows the last chat.
+        ListFooterComponentStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: space.md }}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} colors={[p.brand]}
@@ -432,9 +449,11 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         renderItem={({ item }) => item.k === 'locked' ? (
           <Pressable onPress={openLocked} accessibilityRole="button" accessibilityLabel={t.priv.lockedChats}
             style={({ pressed }) => [s.row, pressed && { backgroundColor: p.greenSoft }]}>
-            <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={22} color="#fff" /></View>
-            <View style={{ flex: 1 }}><Txt weight="medium">{t.priv.lockedChats}</Txt><Muted>{t.priv.lockedCount.replace('{n}', String(item.n))}</Muted></View>
-            <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
+            <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={22} color="#fff" /></View>
+            <View style={[s.rowBody, { borderBottomColor: p.line, flexDirection: 'row', alignItems: 'center' }]}>
+              <View style={{ flex: 1, gap: 2 }}><Txt style={{ fontSize: 16.5, ...font.bold }}>{t.priv.lockedChats}</Txt><Muted>{t.priv.lockedCount.replace('{n}', String(item.n))}</Muted></View>
+              <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
+            </View>
           </Pressable>
         ) : item.k === 'facets' ? (
           <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, gap: space.xs }}>
@@ -477,7 +496,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         ) : item.k === 'skipped' ? (
           <Muted style={{ paddingHorizontal: space.lg + 4, paddingVertical: space.sm, fontSize: 12.5 }}>{t.searchSkipped.replace('{n}', String(item.n))}</Muted>
         ) : item.k === 'label' ? (
-          <SectionLabel style={{ paddingHorizontal: space.lg + 4, marginTop: space.md }}>{item.text}</SectionLabel>
+          <SectionLabel style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 2 }}>{item.text}</SectionLabel>
         ) : item.k === 'chat' ? (
           <FadeIn delay={Math.min(item.i, 8) * 35}><Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={onOpen} onMenu={setMenu} /></FadeIn>
         ) : (
@@ -517,7 +536,9 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       <BroadcastLists open={broadcast} onClose={() => setBroadcast(false)} />
       <LockGate open={gate !== null} otherDevice={lockedChats.length > 0} onClose={() => setGate(null)}
         onDone={() => { const g = gate; setGate(null); if (g === 'folder') setTimeout(() => setFolder(true), 450); else if (g) void pref(g, { locked: true }); }} />
-      <LockedFolder open={folder && unlocked} chats={lockedChats} onClose={() => setFolder(false)} onOpen={c => { setFolder(false); onOpen(c); }} />
+      <LockedFolder open={folder && unlocked} chats={lockedChats} onClose={() => setFolder(false)} onOpen={c => { setFolder(false); onOpen(c); }}
+        renderRow={c => <Row c={c} dp={devicePreview[c.id]} meId={me?.id} typing={typingLabel(typersOf(c.id), t, c.kind !== 'direct')}
+          onOpen={x => { setFolder(false); setTimeout(() => onOpen(x), 280); }} onMenu={x => { setFolder(false); setTimeout(() => setMenu(x), 450); }} />} />
       {/* New chat: the four ways in, then one field for whichever was chosen. */}
       <Sheet open={!!form} onClose={() => setForm(null)} title={sheetTitle} onClosed={() => { if (wantBroadcast.current) { wantBroadcast.current = false; setBroadcast(true); } }}>
         {form === 'menu' ? (
@@ -630,8 +651,80 @@ export function FeatureList() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.sm, paddingHorizontal: space.md, paddingVertical: space.md, borderRadius: radius.lg + 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg },
+  // The divider runs from the text to the edge, under the avatar's neighbour, as the big messengers draw it.
+  rowBody: { flex: 1, minWidth: 0, gap: 4, paddingVertical: 13, paddingEnd: space.lg, borderBottomWidth: StyleSheet.hairlineWidth },
   line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  badge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  badge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
 });
 
+/** A round header button: plain (soft) or the brand's green for the main action. */
+function RoundButton({ icon, label, onPress, brand }: { icon: IconName; label: string; onPress: () => void; brand?: boolean }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}
+      style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: brand ? p.brand : p.card, opacity: pressed ? 0.75 : 1, transform: [{ scale: pressed ? 0.95 : 1 }] },
+        !brand && { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, brand && elevation(p, 2)]}>
+      <Icon name={icon} size={20} color={brand ? p.onBrand : p.ink} />
+    </Pressable>
+  );
+}
+
+/** The search field the way a phone draws it: a soft filled pill, no outline until it is in use. */
+function SearchPill({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  const p = usePalette();
+  const [focus, setFocus] = useState(false);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 44, paddingHorizontal: space.md, borderRadius: 14,
+      backgroundColor: p.card, borderWidth: 1, borderColor: focus ? p.focus : p.line }}>
+      <Icon name="search" size={18} color={p.muted} />
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted} returnKeyType="search" autoCorrect={false}
+        onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} accessibilityLabel={placeholder}
+        style={{ flex: 1, height: 44, fontSize: 16, color: p.ink, ...font.regular, textAlign: isRtl ? 'right' : 'left' }} />
+      {!!value && (
+        <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={8}
+          style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: p.muted + '55' }}>
+          <Icon name="x" size={13} color={p.card} />
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** The family as a row of faces in a gold-to-green ring; the first circle invites someone new. */
+function FamilyStrip({ people, onOpen, onInvite }: { people: Person[]; onOpen: (x: Person) => void; onInvite: () => void }) {
+  const p = usePalette();
+  // First names read best under a face; when two people share one, the whole name tells them apart.
+  const firstOf = (n: string) => n.trim().split(/\s+/)[0] ?? n;
+  const firsts = people.map(x => firstOf(x.name));
+  const first = (n: string) => (firsts.filter(f => f === firstOf(n)).length > 1 ? n : firstOf(n));
+  const label = (text: string) => <Txt numberOfLines={1} style={{ fontSize: 12.5, color: p.ink, maxWidth: 68, textAlign: 'center' }}>{text}</Txt>;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.md, paddingVertical: 2 }}>
+      <Pressable onPress={onInvite} accessibilityRole="button" accessibilityLabel={t.lonelyAction} style={{ alignItems: 'center', gap: 6, width: 68 }}>
+        <View style={{ width: 62, height: 62, borderRadius: 31, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.gold, alignItems: 'center', justifyContent: 'center', backgroundColor: p.card }}>
+          <Icon name="plus" size={24} color={p.goldDark} />
+        </View>
+        {label(t.inviteShort)}
+      </Pressable>
+      {people.map(x => (
+        <Pressable key={x.id} onPress={() => onOpen(x)} accessibilityRole="button" accessibilityLabel={x.name} style={({ pressed }) => ({ alignItems: 'center', gap: 6, width: 68, opacity: pressed ? 0.7 : 1 })}>
+          <View style={{ width: 62, height: 62, alignItems: 'center', justifyContent: 'center' }}>
+            <Svg width={62} height={62} style={StyleSheet.absoluteFill}>
+              <Defs>
+                <SvgGradient id={`ring${x.id}`} x1="0" y1="0" x2="1" y2="1">
+                  <Stop offset="0" stopColor="#e8a33d" />
+                  <Stop offset="1" stopColor="#1f4d3f" />
+                </SvgGradient>
+              </Defs>
+              <Circle cx={31} cy={31} r={29.5} stroke={`url(#ring${x.id})`} strokeWidth={2.2} fill="none" />
+            </Svg>
+            <Avatar name={x.name} size={54} />
+          </View>
+          {label(first(x.name))}
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}

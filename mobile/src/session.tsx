@@ -10,7 +10,7 @@ import { endSending, startSending } from './sending';
 import { sweepViewOnce } from './media';
 import { playbackMode } from './Recorder';
 import { chatLock } from './chatLock';
-import { disablePush, refreshPush } from './push';
+import { disablePush, refreshPush, setBadge, watchBadge } from './push';
 import { resyncReminders } from './reminders';
 import { resumeShares, stopWatching } from './livelocation';
 
@@ -49,6 +49,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const unpush = disablePush().catch(() => {});
     stopE2ee(); endSending(); await chatLock.clear();
     Storage.removeItem(ME_KEY).catch(() => {}); Storage.removeItem('thekra.chats').catch(() => {}); Storage.removeItem('thekra.memory').catch(() => {}); Storage.removeItem('thekra.msgs').catch(() => {});
+    // The messages read this session, in memory, go too (required here, not imported: the chat screen depends on this file).
+    try { (require('./ChatScreen') as typeof import('./ChatScreen')).clearChatCaches(); } catch { /* not loaded yet */ }
     setUnread(0); setStale(false); setMe(null);
     await Promise.race([unpush, new Promise(r => setTimeout(r, 3000))]);
     await clearSession();
@@ -84,6 +86,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const userId = me?.id;
   // So are the outbox and its sender: a message written in one chat goes out even after moving to another screen.
   useEffect(() => { if (userId) { startE2ee(userId); startSending(userId); void refreshPush(); void resyncReminders(userId); } }, [userId]);
+  // The number on the app icon follows the notifications while the app runs, and goes when the app is opened.
+  useEffect(() => { if (!userId) { void setBadge(0); return; } return watchBadge(); }, [userId]);
   useEffect(() => { sweepViewOnce(); void playbackMode(); }, []);   // voice notes keep playing with the screen locked
   // A live location still running carries on when the app opens or comes back to the front (it never runs in the background).
   useEffect(() => {

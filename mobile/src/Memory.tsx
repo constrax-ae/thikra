@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Aurora, BRAND_DEEP } from './Aurora';
 import { Storage } from 'expo-sqlite/kv-store';
 
 const MEM_KEY = 'thekra.memory';
@@ -189,11 +190,11 @@ export function Summary({ entries }: { entries: Array<{ category: string | null;
   const oldest = entries.reduce((m, e) => (e.eventDate < m ? e.eventDate : m), entries[0]?.eventDate ?? '');
   const since = oldest ? new Date(`${oldest.slice(0, 10)}T00:00:00`).toLocaleDateString(locale(), { month: 'short', year: 'numeric' }) : '';
   return (
-    <View style={[{ borderRadius: radius.lg + 4, backgroundColor: p.brand, padding: space.lg, gap: space.md, overflow: 'hidden' }, elevation(p, 2)]}>
-      {/* A soft gold glow in the corner, the brand's accent. */}
-      <View pointerEvents="none" style={{ position: 'absolute', right: -60, top: -70, width: 200, height: 200, borderRadius: 100, backgroundColor: '#c79a3b', opacity: 0.1 }} />
+    <View style={[{ flex: 1, borderRadius: 24, backgroundColor: BRAND_DEEP, padding: space.lg, gap: space.md, overflow: 'hidden' }, elevation(p, 3)]}>
+      {/* The brand's living background, as on the sign-in screen and the profile card. */}
+      <Aurora />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <Txt weight="heavy" style={{ color: '#ffffff', fontSize: 40, lineHeight: 44, letterSpacing: -1 }}>{entries.length}</Txt>
+        <Txt weight="heavy" style={{ color: '#f0d28a', fontSize: 44, lineHeight: 50, letterSpacing: -1 }}>{entries.length}</Txt>
         <View style={{ flex: 1 }}>
           <Txt weight="medium" style={{ color: '#ffffff' }}>{t.archEntries}</Txt>
           {!!since && <Txt size="small" style={{ color: '#ffffffb3' }}>{since} →</Txt>}

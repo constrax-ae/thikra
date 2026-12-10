@@ -1,31 +1,43 @@
-// Push notifications on the phone: the app's half of server/push.ts's phone tokens.
-//  - Turning them on asks iOS for permission (only when the person taps the button), then gets this phone's Expo push
-//    token and gives it to the server (POST /api/push/device). If permission is already there, the token is refreshed
-//    at every start, so a reinstall or a new token is picked up by itself.
+// Push notifications on the phone: the app's half of server/push.ts's phone devices.
+//  - Turning them on asks the phone for permission (only when the person taps the button), then gets this phone's own push
+//    token from Apple (iPhone) or Google (Android) and gives it to the server (POST /api/push/device). The server sends to
+//    Apple or Google directly: there is no third party in between. If permission is already there, the token is refreshed at
+//    every start, so a reinstall or a new token is picked up by itself.
 //  - The server decides who is woken, by the same rules as the web (muted chats, "mentions only", blocks, previews);
 //    an encrypted chat's notification never carries the words (the server cannot read them).
 //  - Tapping a notification opens its chat (app/_layout.tsx). Signing out removes the token, so a phone that is not
 //    signed in is never woken.
-//  The token comes from Expo's push service, which needs the app's build registered with Expo (EAS: a project id in
-//  app.json `extra.eas.projectId`, with the Apple push key / Google credentials uploaded). Until then `pushStatus`
-//  says so instead of failing quietly.
-import Constants from 'expo-constants';
+//  An iPhone token belongs to one of Apple's two services: a development build's to 'sandbox', TestFlight's and the App
+//  Store's to 'production'. The app says which it thinks; if Apple disagrees the server tries the other and remembers it.
+//  Android needs the app built with the Firebase project's google-services.json; without it there is no token and the
+//  settings say "not set up" instead of failing quietly.
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { Storage } from 'expo-sqlite/kv-store';
 import { api } from './api';
 
-const KEY = 'tamtim_push_token';
+const KEY = 'tamtim_push_device';
 export type PushState = 'on' | 'off' | 'denied' | 'not_set_up' | 'unsupported';
+type Device = { token: string; platform: 'ios' | 'android'; env?: 'production' | 'sandbox' };
 
-const projectId = (): string | undefined =>
-  (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId ?? (Constants as { easConfig?: { projectId?: string } }).easConfig?.projectId;
+const saved = (): Device | null => {
+  try { const x = Storage.getItemSync(KEY); return x ? JSON.parse(x) as Device : null; } catch { return null; }
+};
+const same = (a: Device | null, b: Device | null) => !!a && !!b && a.token === b.token && a.platform === b.platform && a.env === b.env;
 
-async function token(): Promise<string | null> {
-  const id = projectId();
-  if (!id) return null;
-  const t = await Notifications.getExpoPushTokenAsync({ projectId: id });
-  return t.data;
+/** Android shows notifications in a channel; ours is "messages" (the server names it in every notification). */
+async function channel() {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync('messages', { name: 'Messages', importance: Notifications.AndroidImportance.HIGH, sound: 'default' }).catch(() => {});
+}
+
+/** This phone's own token from Apple or Google. Null when the phone cannot have one (the simulator, Android without Firebase). */
+async function device(): Promise<Device | null> {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
+  await channel();
+  const t = await Notifications.getDevicePushTokenAsync();
+  if (typeof t.data !== 'string' || !t.data) return null;
+  return Platform.OS === 'ios' ? { token: t.data, platform: 'ios', env: __DEV__ ? 'sandbox' : 'production' } : { token: t.data, platform: 'android' };
 }
 
 /** What the Notifications settings should say right now. */
@@ -33,38 +45,69 @@ export async function pushStatus(): Promise<PushState> {
   if (Platform.OS === 'web') return 'unsupported';
   const perm = await Notifications.getPermissionsAsync();
   if (!perm.granted) return perm.canAskAgain ? 'off' : 'denied';
-  if (!projectId()) return 'not_set_up';
-  return Storage.getItemSync(KEY) ? 'on' : 'off';
+  return saved() ? 'on' : 'off';
 }
 
-/** Turn notifications on for this phone (asks iOS first). Returns the state afterwards. */
+/** Turn notifications on for this phone (asks first). Returns the state afterwards. */
 export async function enablePush(): Promise<PushState> {
   const perm = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
   if (!perm.granted) return perm.canAskAgain ? 'off' : 'denied';
-  const t = await token().catch(e => { console.warn('[push] no token', (e as Error)?.message); return null; });
-  if (!t) return projectId() ? 'off' : 'not_set_up';
-  await api('/push/device', { body: { token: t } });
-  try { Storage.setItemSync(KEY, t); } catch { /* sent anyway */ }
+  const d = await device().catch(e => { console.warn('[push] no token', (e as Error)?.message); return null; });
+  if (!d) return 'not_set_up';
+  await api('/push/device', { body: d });
+  try { Storage.setItemSync(KEY, JSON.stringify(d)); } catch { /* sent anyway */ }
   return 'on';
 }
 
-/** Turn them off for this phone: the server forgets the token (iOS's own permission stays as the person set it). */
+/** Turn them off for this phone: the server forgets the token (the phone's own permission stays as the person set it). */
 export async function disablePush(): Promise<PushState> {
-  const t = (() => { try { return Storage.getItemSync(KEY); } catch { return null; } })();
-  if (t) await api('/push/device', { method: 'DELETE', body: { token: t } }).catch(() => {});
-  try { Storage.removeItemSync(KEY); } catch { /* gone */ }
+  const d = saved();
+  if (d) await api('/push/device', { method: 'DELETE', body: d }).catch(() => {});
+  try { Storage.removeItemSync(KEY); Storage.removeItemSync('tamtim_push_token'); } catch { /* gone */ }
   return 'off';
 }
 
 /** At start (signed in): if notifications are on, send the current token again (it can change). Never asks. */
 export async function refreshPush(): Promise<void> {
   try {
-    const was = Storage.getItemSync(KEY);
+    try { Storage.removeItemSync('tamtim_push_token'); } catch { /* an Expo token from an older build: no longer used */ }
+    const was = saved();
     if (!was) return;
     const perm = await Notifications.getPermissionsAsync();
     if (!perm.granted) { await disablePush(); return; }
-    const t = await token();
-    if (t && t !== was) { await api('/push/device', { method: 'DELETE', body: { token: was } }).catch(() => {}); Storage.setItemSync(KEY, t); }
-    if (t) await api('/push/device', { body: { token: t } });
+    const d = await device();
+    if (!d) return;
+    if (!same(was, d)) { await api('/push/device', { method: 'DELETE', body: was }).catch(() => {}); Storage.setItemSync(KEY, JSON.stringify(d)); }
+    await api('/push/device', { body: d });
   } catch (e) { console.warn('[push] refresh', (e as Error)?.message); }
+}
+
+// ---- the number on the app icon (plan §24) -----------------------------------------------------
+// The server sends the whole unread count with every notification, so a phone that missed one still lands on the
+// right number. iOS sets it from the notification itself; Android has no badge of its own, so the app puts it on
+// (the launcher shows it where it supports one). Coming back to the app clears it: what is on screen is read.
+
+/** The unread count carried by a notification, if it carried one. */
+const badgeOf = (data: unknown): number | null => {
+  const n = Number((data as { badge?: unknown } | null)?.badge);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/** Put a number on the app icon (0 removes it). Quietly does nothing where the phone has no badge. */
+export async function setBadge(n: number): Promise<void> {
+  try { await Notifications.setBadgeCountAsync(Math.max(0, n)); } catch { /* no badge on this launcher */ }
+}
+
+/**
+ * Keeps the icon honest for as long as the app runs: every notification that arrives sets the number it carries,
+ * and the app coming to the front clears it. Returns the undo, for when the person signs out.
+ */
+export function watchBadge(): () => void {
+  const sub = Notifications.addNotificationReceivedListener(n => {
+    const b = badgeOf(n.request.content.data);
+    if (b !== null) void setBadge(b);
+  });
+  const app = AppState.addEventListener('change', s => { if (s === 'active') void setBadge(0); });
+  if (AppState.currentState === 'active') void setBadge(0);
+  return () => { sub.remove(); app.remove(); };
 }

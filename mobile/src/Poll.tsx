@@ -44,9 +44,9 @@ export function PollBubble({ msg, mine, meId, circleId, p, onChanged }: { msg: M
     <View style={{ minWidth: 240, gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Icon name="chart" size={14} color={soft} />
-        <Text style={{ fontSize: 12, fontFamily: font.medium, color: soft }}>{poll.multiple ? t.pollSeveral : t.pollOne}</Text>
+        <Text style={{ fontSize: 12, ...font.medium, color: soft }}>{poll.multiple ? t.pollSeveral : t.pollOne}</Text>
       </View>
-      <Text style={{ fontSize: 17, lineHeight: 24, fontFamily: font.heavy, color: ink, ...alignOwn(msg.body) }}>{msg.body}</Text>
+      <Text style={{ fontSize: 17, lineHeight: 24, ...font.heavy, color: ink, ...alignOwn(msg.body) }}>{msg.body}</Text>
       {poll.options.map(o => {
         const on = chosen.has(o.id);
         const share = o.voters.length / total;
@@ -62,17 +62,17 @@ export function PollBubble({ msg, mine, meId, circleId, p, onChanged }: { msg: M
                   <View style={{ width: 20, height: 20, borderRadius: poll.multiple ? 6 : 10, borderWidth: 2, borderColor: on ? p.green : soft, backgroundColor: on ? p.green : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
                     {busy === o.id ? <ActivityIndicator size="small" color={on ? '#fff' : p.green} style={{ transform: [{ scale: 0.6 }] }} /> : on ? <Icon name="check" size={13} color="#fff" /> : null}
                   </View>
-                  <Text style={{ flex: 1, fontSize: 15, fontFamily: on ? font.heavy : font.medium, color: ink, ...alignOwn(o.text) }}>{o.text}</Text>
+                  <Text style={{ flex: 1, fontSize: 15, ...(on ? font.heavy : font.medium), color: ink, ...alignOwn(o.text) }}>{o.text}</Text>
                 </View>
               </Pressable>
               <Pressable onPress={() => setOpen(open === o.id ? null : o.id)} disabled={!o.voters.length} hitSlop={6}
                 accessibilityRole="button" accessibilityLabel={t.pollVoters.replace('{n}', String(o.voters.length))} accessibilityState={{ expanded: open === o.id }}
                 style={{ minWidth: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: open === o.id ? `${ink}14` : 'transparent' }}>
-                <Text style={{ fontSize: 14, fontFamily: font.heavy, color: o.voters.length ? ink : soft, fontVariant: ['tabular-nums'] }}>{o.voters.length}</Text>
+                <Text style={{ fontSize: 14, ...font.heavy, color: o.voters.length ? ink : soft, fontVariant: ['tabular-nums'] }}>{o.voters.length}</Text>
               </Pressable>
             </View>
             {open === o.id && o.voters.length > 0 && (
-              <Text style={{ fontSize: 13, fontFamily: font.regular, color: soft, paddingHorizontal: 4, paddingTop: 4 }}>
+              <Text style={{ fontSize: 13, ...font.regular, color: soft, paddingHorizontal: 4, paddingTop: 4 }}>
                 {o.voters.map(id => (id === meId ? t.pollYou : poll.names?.[id] ?? '…')).join(t.listSep)}
               </Text>
             )}
@@ -80,11 +80,11 @@ export function PollBubble({ msg, mine, meId, circleId, p, onChanged }: { msg: M
         );
       })}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <Text style={{ fontSize: 12, fontFamily: font.medium, color: soft }}>{t.pollVoters.replace('{n}', String(poll.voters))}</Text>
-        {poll.closed && <><Text style={{ color: soft }}>·</Text><Icon name="lock" size={12} color={soft} /><Text style={{ fontSize: 12, fontFamily: font.medium, color: soft }}>{t.pollClosed}</Text></>}
+        <Text style={{ fontSize: 12, ...font.medium, color: soft }}>{t.pollVoters.replace('{n}', String(poll.voters))}</Text>
+        {poll.closed && <><Text style={{ color: soft }}>·</Text><Icon name="lock" size={12} color={soft} /><Text style={{ fontSize: 12, ...font.medium, color: soft }}>{t.pollClosed}</Text></>}
         {!poll.closed && mine && !msg.encrypted && (
           <Pressable onPress={() => { void close(); }} accessibilityRole="button" hitSlop={8} style={{ marginStart: 'auto' }}>
-            <Text style={{ fontSize: 13, fontFamily: font.heavy, color: p.green, textDecorationLine: 'underline' }}>{t.pollClose}</Text>
+            <Text style={{ fontSize: 13, ...font.heavy, color: p.green, textDecorationLine: 'underline' }}>{t.pollClose}</Text>
           </Pressable>
         )}
       </View>
@@ -112,21 +112,21 @@ export function PollComposer({ open, circleId, enc, onClose, onSent }: { open: b
       reset(); onSent(); onClose();
     } catch (e) { fail(e); setBusy(false); }
   }
-  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
   return (
     <Sheet open={open} onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg }}>
         <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#6b5aa6', alignItems: 'center', justifyContent: 'center' }}><Icon name="chart" size={22} color="#fff" /></View>
-        <Text accessibilityRole="header" style={{ flex: 1, fontFamily: font.heavy, fontSize: 24, color: p.ink }}>{t.newPoll}</Text>
+        <Text accessibilityRole="header" style={{ flex: 1, ...font.heavy, fontSize: 24, color: p.ink }}>{t.newPoll}</Text>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
           style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
           <Icon name="x" size={20} color={p.ink} />
         </Pressable>
       </View>
-      <Text style={{ fontFamily: font.medium, fontSize: 14, color: p.muted, marginBottom: 6 }}>{t.pollQuestion}</Text>
+      <Text style={{ ...font.medium, fontSize: 14, color: p.muted, marginBottom: 6 }}>{t.pollQuestion}</Text>
       <TextInput value={question} onChangeText={setQuestion} placeholder={t.pollAsk} placeholderTextColor={p.muted} maxLength={300} multiline accessibilityLabel={t.pollQuestion}
         style={[field, { paddingTop: 14, paddingBottom: 14, maxHeight: 110 }]} />
-      <Text style={{ fontFamily: font.medium, fontSize: 14, color: p.muted, marginTop: space.lg, marginBottom: 6 }}>{t.pollOptions}</Text>
+      <Text style={{ ...font.medium, fontSize: 14, color: p.muted, marginTop: space.lg, marginBottom: 6 }}>{t.pollOptions}</Text>
       <View style={{ gap: space.sm }}>
         {options.map((o, i) => (
           <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -144,14 +144,14 @@ export function PollComposer({ open, circleId, enc, onClose, onSent }: { open: b
           <Pressable onPress={() => setOptions(cur => [...cur, ''])} accessibilityRole="button"
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 50, borderRadius: 25, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.gold, backgroundColor: pressed ? p.paper : 'transparent' })}>
             <Icon name="plus" size={18} color={p.green} />
-            <Text style={{ fontFamily: font.medium, fontSize: 15, color: p.green }}>{t.pollAddOption}</Text>
+            <Text style={{ ...font.medium, fontSize: 15, color: p.green }}>{t.pollAddOption}</Text>
           </Pressable>
         )}
       </View>
       <View style={{ marginTop: space.md }}><Toggle value={multiple} onChange={setMultiple} label={t.pollMultiple} /></View>
       <Pressable onPress={() => { void create(); }} disabled={!ready || busy} accessibilityRole="button" accessibilityState={{ disabled: !ready || busy }}
         style={({ pressed }) => [{ marginTop: space.md, marginBottom: space.sm, minHeight: 54, borderRadius: 27, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: space.sm, opacity: ready ? 1 : 0.45, transform: [{ scale: pressed ? 0.98 : 1 }] }, elevation(p, 1)]}>
-        {busy ? <ActivityIndicator color="#fff" /> : <><Icon name="send" size={20} color="#fff" /><Text style={{ fontFamily: font.heavy, fontSize: 16, color: '#fff' }}>{t.pollCreate}</Text></>}
+        {busy ? <ActivityIndicator color="#fff" /> : <><Icon name="send" size={20} color="#fff" /><Text style={{ ...font.heavy, fontSize: 16, color: '#fff' }}>{t.pollCreate}</Text></>}
       </Pressable>
     </Sheet>
   );

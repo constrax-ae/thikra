@@ -21,11 +21,11 @@ function SmallButton({ label, onPress, disabled, busy, ghost }: { label: string;
     <Pressable onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityState={{ disabled: disabled || busy }}
       style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: space.lg, borderRadius: 22, alignItems: 'center', justifyContent: 'center',
         backgroundColor: ghost ? 'transparent' : p.brand, borderWidth: ghost ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : pressed ? 0.85 : 1 })}>
-      {busy ? <ActivityIndicator color={ghost ? p.green : '#fff'} /> : <Text style={{ fontFamily: font.heavy, fontSize: 14.5, color: ghost ? p.green : '#fff' }}>{label}</Text>}
+      {busy ? <ActivityIndicator color={ghost ? p.green : '#fff'} /> : <Text style={{ ...font.heavy, fontSize: 14.5, color: ghost ? p.green : '#fff' }}>{label}</Text>}
     </Pressable>
   );
 }
-const fieldStyle = (p: ReturnType<typeof usePalette>) => ({ minHeight: 48, borderWidth: 1, borderColor: p.line, borderRadius: 24, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper });
+const fieldStyle = (p: ReturnType<typeof usePalette>) => ({ minHeight: 48, borderWidth: 1, borderColor: p.line, borderRadius: 24, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper });
 
 /** The About line (140 characters). Saving an empty line removes it. */
 export function AboutCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
@@ -45,7 +45,7 @@ export function AboutCard({ me, onChanged }: { me: Me; onChanged: () => void }) 
       <Muted>{t.aboutHint}</Muted>
       <TextInput value={text} onChangeText={setText} maxLength={140} placeholder={t.aboutPlaceholder} placeholderTextColor={p.muted} accessibilityLabel={t.aboutLabel} style={fieldStyle(p)} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={{ fontFamily: font.regular, fontSize: 12, color: p.muted }}>{text.length}/140</Text>
+        <Text style={{ ...font.regular, fontSize: 12, color: p.muted }}>{text.length}/140</Text>
         <SmallButton label={t.save} onPress={() => { void save(); }} disabled={!changed} busy={busy} />
       </View>
     </Card>
@@ -72,7 +72,7 @@ export function EmailCard({ me, onChanged }: { me: Me; onChanged: () => void }) 
       <Muted>{t.emailNote}</Muted>
       <TextInput value={text} onChangeText={v => { setText(v); setBad(false); }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="emailAddress"
         placeholder="name@example.com" placeholderTextColor={p.muted} accessibilityLabel={t.emailLabel} style={[fieldStyle(p), bad && { borderColor: p.danger }, { writingDirection: 'ltr', textAlign: 'left' }]} />
-      {bad && <Text accessibilityRole="alert" style={{ fontFamily: font.medium, fontSize: 13, color: p.danger }}>{t.errors.email ?? t.failed}</Text>}
+      {bad && <Text accessibilityRole="alert" style={{ ...font.medium, fontSize: 13, color: p.danger }}>{t.errors.email ?? t.failed}</Text>}
       <View style={{ alignItems: 'flex-end' }}>
         <SmallButton label={t.emailSave} onPress={() => { void save(); }} disabled={clean === (me.email ?? '')} busy={busy} />
       </View>
@@ -145,8 +145,8 @@ export function SessionsPanel({ onSignedOut }: { onSignedOut: () => void }) {
             <Icon name={/iPhone|Android/.test(deviceName(s.userAgent)) ? 'phone' : 'globe'} size={20} color={p.green} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15, color: p.ink }}>{deviceName(s.userAgent)}</Text>
-            <Text numberOfLines={1} style={{ fontFamily: font.regular, fontSize: 12.5, color: s.current ? p.green : p.muted }}>
+            <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15, color: p.ink }}>{deviceName(s.userAgent)}</Text>
+            <Text numberOfLines={1} style={{ ...font.regular, fontSize: 12.5, color: s.current ? p.green : p.muted }}>
               {s.current ? t.sess.thisOne : t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}
             </Text>
           </View>
@@ -156,7 +156,7 @@ export function SessionsPanel({ onSignedOut }: { onSignedOut: () => void }) {
       {(rows ?? []).filter(s => !s.current).length > 0 && (
         <Pressable onPress={() => { void endOthers(); }} disabled={busy} accessibilityRole="button"
           style={({ pressed }) => ({ minHeight: 50, borderRadius: 25, borderWidth: 1.5, borderColor: p.danger, alignItems: 'center', justifyContent: 'center', opacity: pressed || busy ? 0.7 : 1 })}>
-          {busy ? <ActivityIndicator color={p.danger} /> : <Text style={{ fontFamily: font.heavy, fontSize: 15, color: p.danger }}>{t.sess.endOthers}</Text>}
+          {busy ? <ActivityIndicator color={p.danger} /> : <Text style={{ ...font.heavy, fontSize: 15, color: p.danger }}>{t.sess.endOthers}</Text>}
         </Pressable>
       )}
     </View>

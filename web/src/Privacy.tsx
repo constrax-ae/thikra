@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { askConfirm } from './confirm';
 import { api, ApiError, type CircleDetail, type Message } from './api';
 import { useI18n } from './i18n';
@@ -61,11 +61,17 @@ export function PinGate({ onDone, onClose, otherDevice }: { onDone: () => void; 
 
 export const WALL_NAMES = ['none', 'dots', 'dusk', 'dunes', 'forest', 'rose'];
 export const WALL_COLOURS = ['#f6efe4', '#e3efe8', '#e4ebf5', '#f4e6ee', '#ece6f5', '#fbf1c7', '#d9e3dc', '#e9e9e9'];
-/** What the chat's own wallpaper does to the message area: a pattern name or a colour; nothing when the person has not chosen one for this chat. */
-export function wallProps(w: string | null | undefined): { 'data-chatwall'?: string; style?: React.CSSProperties } {
-  if (!w) return {};
-  if (/^#[0-9a-f]{6}$/i.test(w)) return { style: { backgroundColor: w, backgroundImage: 'none' } };
-  return { 'data-chatwall': w };
+/**
+ * What goes behind the messages: this chat's own choice, or — when it has made none — the person's wallpaper for
+ * all chats (plan §22). A pattern, a plain colour, or a picture of their own. 'none' is a chat asking for nothing.
+ */
+export function wallProps(w: string | null | undefined, mine?: string | null): { 'data-chatwall'?: string; style?: React.CSSProperties } {
+  const v = w ?? mine ?? null;
+  if (!v) return {};
+  if (/^#[0-9a-f]{6}$/i.test(v)) return { style: { backgroundColor: v, backgroundImage: 'none' } };
+  const photo = /^photo:(\d+)$/.exec(v);
+  if (photo) return { style: { backgroundImage: `url(/api/wallpapers/${photo[1]})`, backgroundSize: 'cover', backgroundPosition: 'center' } };
+  return { 'data-chatwall': v };
 }
 const TIMERS: Array<[number | null, 'off' | 'd1' | 'd7' | 'd90']> = [[null, 'off'], [86400, 'd1'], [604800, 'd7'], [7776000, 'd90']];
 export const timerWord = (secs: number, t: { priv: Record<string, string> }) => t.priv[secs === 86400 ? 'd1' : secs === 604800 ? 'd7' : 'd90'];
@@ -120,6 +126,30 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
   async function timer(seconds: number | null) { setError(''); try { await api(`/circles/${circle.id}/disappearing`, { method: 'PUT', body: { seconds } }); reload(); } catch (e) { fail(e); } }
   async function prefs(body: object) { setError(''); try { await api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body }); reload(); } catch (e) { fail(e); } }
   const wall = circle.wallpaper ?? null;
+  // The pictures this person has uploaded. Only they can list or fetch them (GET /api/me/wallpapers).
+  const [mine, setMine] = useState<Array<{ id: number; value: string }>>([]);
+  const [saidAll, setSaidAll] = useState(false);
+  const loadMine = useCallback(() => { api<Array<{ id: number; value: string }>>('/me/wallpapers').then(setMine).catch(() => setMine([])); }, []);
+  useEffect(loadMine, [loadMine]);
+  async function addPhoto(file: File) {
+    setError('');
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const r = await api<{ value: string }>('/me/wallpapers', { method: 'POST', form });
+      loadMine();
+      await prefs({ wallpaper: r.value });
+    } catch (e) { fail(e); }
+  }
+  async function removePhoto(id: number) {
+    setError('');
+    try { await api(`/me/wallpapers/${id}`, { method: 'DELETE' }); loadMine(); reload(); } catch (e) { fail(e); }
+  }
+  /** This chat's wallpaper becomes the one behind every chat that has not chosen its own. */
+  async function useEverywhere() {
+    setError('');
+    try { await api('/me', { method: 'PATCH', body: { wallpaper: wall } }); setSaidAll(true); setTimeout(() => setSaidAll(false), 2500); } catch (e) { fail(e); }
+  }
   return (
     <Dialog onClose={onClose} label={t.priv.chatOptions}>
       <h2 className="text-lg font-bold">{t.priv.chatOptions}</h2>
@@ -154,6 +184,31 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
           <div className="mt-1 flex flex-wrap gap-2">
             {WALL_COLOURS.map(c => <button key={c} type="button" aria-pressed={wall?.toLowerCase() === c} aria-label={c} onClick={() => prefs({ wallpaper: c })}
               className={`w-9 h-9 rounded-full border-2 ${wall?.toLowerCase() === c ? 'border-green' : 'border-line'}`} style={{ background: c }} />)}
+          </div>
+          {/* A picture of your own, and the same choice for every chat that has not made one (plan §22). */}
+          <p className="text-xs text-muted mt-2">{t.priv.wallPhoto}</p>
+          <div className="mt-1 flex flex-wrap gap-2 items-center">
+            {mine.map(w => (
+              <span key={w.id} className="relative group/w">
+                <button type="button" aria-pressed={wall === w.value} aria-label={t.priv.wallPhoto} onClick={() => prefs({ wallpaper: w.value })}
+                  className={`w-12 h-12 rounded-xl border-2 bg-cover bg-center ${wall === w.value ? 'border-green' : 'border-line'}`}
+                  style={{ backgroundImage: `url(/api/wallpapers/${w.id})` }} />
+                <button type="button" aria-label={t.priv.wallPhotoRemove} title={t.priv.wallPhotoRemove} onClick={() => removePhoto(w.id)}
+                  className="absolute -top-1.5 -end-1.5 w-5 h-5 rounded-full bg-card border border-line text-muted hover:text-danger flex items-center justify-center opacity-0 group-hover/w:opacity-100 focus:opacity-100 transition-opacity duration-[var(--dur-instant)]">
+                  <Icon name="x" className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            <label className="w-12 h-12 rounded-xl border-2 border-dashed border-line text-muted hover:text-green hover:border-green flex items-center justify-center cursor-pointer transition-colors duration-[var(--dur-instant)]" title={t.priv.wallPhotoAdd}>
+              <Icon name="plus" className="w-4 h-4" />
+              <span className="sr-only">{t.priv.wallPhotoAdd}</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void addPhoto(f); }} />
+            </label>
+          </div>
+          <p className="text-xs text-muted mt-2">{t.priv.wallDefaultNote}</p>
+          <div className="mt-2 flex items-center gap-2 flex-wrap">
+            <button type="button" className="btn btn-ghost !py-1" disabled={wall === null} onClick={() => useEverywhere()}>{t.priv.wallAll}</button>
+            {saidAll && <span role="status" className="text-xs text-green">{t.priv.wallAllDone}</span>}
           </div>
         </section>
         <section>

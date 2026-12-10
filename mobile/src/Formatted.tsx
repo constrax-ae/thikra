@@ -9,7 +9,9 @@ import { splitMentions } from '../../core/mentions';
 import { colorOf, font, useIsDark, usePalette } from './theme';
 
 // onLinkLongPress: a long press on a link is the message's long press (the menu); without it iOS would open the link on release.
-export function Formatted({ text, style, mentions = [], onLinkLongPress }: { text: string; style?: TextStyle; mentions?: Array<{ id: number; name: string }>; onLinkLongPress?: () => void }) {
+export function Formatted({ text, style, mentions = [], onLinkLongPress, onMention }: { text: string; style?: TextStyle; mentions?: Array<{ id: number; name: string }>; onLinkLongPress?: () => void;
+  /** Tapping someone's name opens the chat with them, as on the web. Left out, a mention is only coloured. */
+  onMention?: (userId: number) => void }) {
   const p = usePalette();
   const dark = useIsDark();
   let n = 0;
@@ -19,7 +21,9 @@ export function Formatted({ text, style, mentions = [], onLinkLongPress }: { tex
       return [<Text key={n++} accessibilityRole="link" style={{ color: p.green, textDecorationLine: 'underline' }} onPress={() => { void Linking.openURL(href); }} onLongPress={onLinkLongPress ?? (() => {})}>{part.text}</Text>];
     }
     return splitMentions(part.text, mentions).map(m => (m.id
-      ? <Text key={n++} style={{ color: colorOf(m.id, dark), fontFamily: font.medium }}>{m.text}</Text>
+      ? <Text key={n++} accessibilityRole={onMention ? 'button' : undefined} accessibilityLabel={onMention ? m.text : undefined}
+          onPress={onMention && m.id ? () => onMention(m.id!) : undefined} onLongPress={onLinkLongPress ?? (() => {})}
+          style={{ color: colorOf(m.id, dark), ...font.medium }}>{m.text}</Text>
       : <Fragment key={n++}>{m.text}</Fragment>));
   });
   const draw = (segs: Seg[]): ReactNode[] => segs.map(x => {
@@ -27,7 +31,7 @@ export function Formatted({ text, style, mentions = [], onLinkLongPress }: { tex
     if ('text' in x) return <Fragment key={k}>{leaf(x.text)}</Fragment>;
     const inner = draw(x.children);
     switch (x.style) {
-      case 'b': return <Text key={k} style={{ fontFamily: font.heavy }}>{inner}</Text>;
+      case 'b': return <Text key={k} style={{ ...font.heavy }}>{inner}</Text>;
       // Tajawal has no italic and iOS will not slant a custom font, so italic words use the system face, which can.
       case 'i': return <Text key={k} style={{ fontFamily: Platform.OS === 'ios' ? 'System' : undefined, fontStyle: 'italic' }}>{inner}</Text>;
       case 's': return <Text key={k} style={{ textDecorationLine: 'line-through' }}>{inner}</Text>;

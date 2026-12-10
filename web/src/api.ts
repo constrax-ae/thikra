@@ -26,7 +26,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-export interface Me { id: number; phone: string; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: 'everyone' | 'family' | 'nobody'; keep_archived?: number; has_pin?: number; avatar_at?: string | null; /** An optional one-line bio others see under the name (AUTH-01). */ about?: string | null; admin_role?: 'owner' | 'moderator' | 'support' | null }
+export interface Me { id: number; phone: string; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: 'everyone' | 'family' | 'nobody'; keep_archived?: number;
+  /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
+  link_previews?: number;
+  /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's. */
+  wallpaper?: string | null;
+  has_pin?: number; avatar_at?: string | null; /** An optional one-line bio others see under the name (AUTH-01). */ about?: string | null; admin_role?: 'owner' | 'moderator' | 'support' | null }
 export type Kind = 'circle' | 'group' | 'direct';
 export interface CircleSummary {
   id: number; kind: Kind; name: string; sensitivity: string; agentActive: number; role: string; members: number; unread: number;

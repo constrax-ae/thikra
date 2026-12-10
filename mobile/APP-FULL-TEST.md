@@ -289,6 +289,36 @@ Fixed during the pass:
 Not run on the iPhone: offline start (would need the QA server stopped), sign-out, sending a link, contacts, location, push and reminders (permissions are the owner's call).
 Checks: type checks clean; full test run 902 pass, 4 todo, 0 fail. Nothing committed.
 
+### Plan for the next iPhone pass (10 Dec) — the 71 rows cut down by where iOS can actually differ
+
+71 rows in the matrix above are still ⬜ for iPhone. They do not all carry the same risk: almost all of the app is
+one codebase, so a row that was green on Android can only fail on iPhone where iOS-specific code or an iOS-only
+interaction is involved. Only twelve files hold an iOS branch at all — `push.ts`, `Login.tsx`, `ui.tsx` (Sheet),
+`immersive.ts`, `ChatScreen.tsx`, `textDir.ts`, `Formatted.tsx`, `e2ee.ts`, `Contacts.tsx`, `CodeBoxes.tsx`,
+`CircleSettings.tsx`, `Cards.tsx` — and the two classes that have actually bitten us both live there:
+
+- **A second screen over an open sheet.** iOS presents one at a time, which is what T37 was. The answer in this
+  codebase is `Sheet`'s `onClosed` (it waits 350 ms on iOS before handing over) and, for a confirm or a toast
+  raised from inside a sheet, the host that `setSheetExtras` renders inside the sheet itself. Both are in place
+  and commented, so the risk is a *new* native presentation that forgets the hand-off, not the old ones.
+- **Which side a line of text starts on.** iOS's `writingDirection: 'auto'` orders the letters but does not move
+  the line, which is what T26 and T41 were. The answer is `alignOwn()` in `textDir.ts`, used with `ltr()` for
+  values. Risk: a screen that sets `writingDirection` by hand without it.
+
+**Test these first** (sheet-driven, gesture-driven, or iOS-branching): 3.5 composer and @mention · 3.8 chat
+options · 4.1–4.13 the message menu and everything it opens · 5.5 video player · 6.2 hold to record, slide to
+cancel and lock · 7.2 stickers · 7.4 poll · 7.5 link preview · 7.7 location and live location · 8.2 group info
+and member options · 10.3 chat lock · 10.6 notifications · 10.10 the local reminder · 11.4 back gesture (iOS
+swipes, Android has a button: genuinely different) · 11.5 speed in a release build.
+
+**Lower risk, shared code already green on Android and covered by server tests** — worth a quick look, not a
+careful one: 4.2 reply · 4.4 edit · 4.7 star · 4.12 delete · 8.1 create a group · 8.3 invite code · 8.5
+broadcast · 8.6 family circle · 8.9 albums · 8.10 sealed letters · 9.1 encrypted send and read · 9.3 devices ·
+10.1 block · 10.2 privacy · 10.7 storage.
+
+**Still blocked, not worth a row:** 7.2 GIFs (no GIPHY key), voice-to-text (no AI key), 10.6/10.10 push proper
+(no APNs credentials), video trim (iOS system trimmer only, and the simulator returns nothing).
+
 ### Pre-TestFlight pass (9 Dec, afternoon) — iPhone 17 simulator
 
 Checked ✅: chats list; poll vote, change and create; link sent with its preview; contact card (typed); photo from the library; text, reaction, reply; encrypted send and read after signing out and back in; Memory; Account; sign-out (sign-in screen in about 1 s) and sign-in; start with no server (list from the phone, "No connection" note) and recovery by itself when it is back; voice note (0:08).

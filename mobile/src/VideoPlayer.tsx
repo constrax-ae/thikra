@@ -44,7 +44,7 @@ export function VideoPlayer({ att, onClose }: { att: Attachment | null; onClose:
       <View style={{ flex: 1, backgroundColor: '#000', paddingBottom: inset.bottom, paddingTop: inset.top }}>
         {source ? <Player source={source} /> : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-            {failed ? <Text style={{ color: '#fff', fontFamily: font.regular }}>{t.failed}</Text> : <ActivityIndicator color="#fff" size="large" />}
+            {failed ? <Text style={{ color: '#fff', ...font.regular }}>{t.failed}</Text> : <ActivityIndicator color="#fff" size="large" />}
           </View>
         )}
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={10}

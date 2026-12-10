@@ -84,6 +84,7 @@ export const cardTypeOf = (messageId: number): CardType | null => (one('SELECT t
  */
 export function attachLinkPreview(circleId: number, messageId: number, userId: number, body: string, raw: unknown): boolean {
   if (isEncrypted(circleId)) return false;   // the device puts the card inside the ciphertext; the server never attaches one
+  if (one('SELECT link_previews FROM users WHERE id = ?', userId)?.link_previews === 0) return false;   // this person turned previews off (plan §15)
   const u = cleanLink(raw);
   if (!u || typeof raw !== 'string' || !body.includes(raw.trim())) return false;
   const p = cachedPreview(u);

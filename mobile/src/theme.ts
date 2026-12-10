@@ -1,4 +1,4 @@
-import { Animated, useColorScheme } from 'react-native';
+import { Animated, useColorScheme, type TextStyle } from 'react-native';
 import { motionOn, textScale, usePrefs } from './prefs';
 
 /**
@@ -73,14 +73,14 @@ export const text = {
 };
 
 /**
- * Tajawal, as on the web. The files in assets/fonts are the stock Google Fonts files with
- * one change, the same one web/src/styles.css makes with ascent-override 94% /
- * descent-override 31% / line-gap 0: the stock metrics (643/357/200) put the middle of the
- * line box well below the middle of the letters, so text and the caret sat high in every
- * button and field. Regenerate with fontTools if the font is ever updated.
- * The web renders "bold" at 500 (owner's rule: calm type), so `bold` is Medium and `heavy` is 700.
+ * The phone's own font, as WhatsApp uses (the client's choice, 10 Dec 2026): San Francisco (with SF Arabic) on the
+ * iPhone, Roboto (with Noto Arabic) on Android. No fontFamily is named, so the system picks it for each script, and the
+ * weight says how heavy: regular 400, medium 500, bold 600 (the calm "bold" the web uses), heavy 700.
+ * Spread it into a style: `{ ...font.medium, fontSize: 15 }`.
  */
-export const font = { regular: 'Tamtim-Regular', medium: 'Tamtim-Medium', bold: 'Tamtim-Medium', heavy: 'Tamtim-Bold' };
+export const font = {
+  regular: { fontWeight: '400' }, medium: { fontWeight: '500' }, bold: { fontWeight: '600' }, heavy: { fontWeight: '700' },
+} as const satisfies Record<string, TextStyle>;
 
 /** Three elevation levels, green-tinted in light mode like the web's --shadow-e1..e3. */
 export const elevation = (p: Palette, level: 1 | 2 | 3) => ({

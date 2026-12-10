@@ -7,11 +7,10 @@ import { randomBytes } from 'node:crypto';
 import { toMs } from '../lib/deletes.ts';
 import { e2eeEnabled, isEncrypted, requireRekey } from '../lib/e2ee.ts';
 import { evict, memberJoined } from '../live.ts';
+import { WALLPAPERS, isWallpaper } from '../lib/wallpapers.ts';
 
-/** A wallpaper is one of the built-in patterns, none, or a plain #rrggbb colour. Nothing else is ever stored (it ends up in a style). */
-export const WALLPAPERS = ['none', 'dots', 'dusk', 'dunes', 'forest', 'rose'];
-const isWallpaper = (v: unknown) => typeof v === 'string' && (WALLPAPERS.includes(v) || /^#[0-9a-f]{6}$/i.test(v));
- // like WhatsApp
+export { WALLPAPERS };
+
 
 /** The chat list: one row per conversation with what the list needs to draw it (preview, time, unread, your own pin/mute/…). */
 app.get('/api/circles', c => {
@@ -82,7 +81,9 @@ app.patch('/api/circles/:id/prefs', async c => {
     run('UPDATE chat_prefs SET notify = ? WHERE user_id = ? AND circle_id = ?', b.notify === 'all' ? null : b.notify, a.user.id, a.circleId);
   }
   if (b.wallpaper !== undefined) {
-    if (b.wallpaper !== null && !isWallpaper(b.wallpaper)) return c.json({ error: 'invalid_value' }, 400);
+    // null here is not "plain": it means this chat follows the person's own wallpaper (plan §22, "for all chats").
+    // A chat that wants nothing behind it says 'none'.
+    if (b.wallpaper !== null && !isWallpaper(b.wallpaper, a.user.id as number)) return c.json({ error: 'invalid_value' }, 400);
     run('UPDATE chat_prefs SET wallpaper = ? WHERE user_id = ? AND circle_id = ?', b.wallpaper, a.user.id, a.circleId);
   }
   for (const [key, col] of [['archived', 'archived'], ['favourite', 'favourite'], ['markedUnread', 'marked_unread'], ['locked', 'locked']] as const) {
@@ -136,7 +137,13 @@ app.post('/api/direct', async c => {
   if (!other) return c.json({ error: 'user_not_found' }, 404);
   if (other.id === u.id) return c.json({ error: 'invalid_phone' }, 400);
   const chat = directChat(u.id, other.id, encrypted);
-  return c.json({ id: chat.id }, chat.created ? 201 : 200);
+  // Who this turned out to be, so the screen can show the person the number belongs to (their own name, picture
+  // and profile line) instead of opening a nameless chat. The profile line follows the usual rule: someone who
+  // blocked you shows you none of it.
+  const who = one(`SELECT id, name, avatar_at AS avatarAt,
+      CASE WHEN EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = users.id AND b.blocked_id = ?) THEN NULL ELSE about END AS about
+    FROM users WHERE id = ?`, u.id, other.id)!;
+  return c.json({ id: chat.id, user: { ...who, avatarAt: who.avatarAt ?? null, about: who.about ?? null } }, chat.created ? 201 : 200);
 });
 // Turn a plain group into a circle (the family space with the agent). Same chat, same messages, nothing is copied or lost.
 app.post('/api/circles/:id/convert', c => {
@@ -330,15 +337,24 @@ app.post('/api/circles/:id/invite/regenerate', c => {
   return c.json({ inviteCode: code });
 });
 
-/** The people you share a circle or a group with (never yourself), each with the one-to-one chat you already have with them, if any. The home list offers the rest as people to message. */
+/**
+ * The people you know here (never yourself): everyone you share a circle or a group with, and everyone you have a
+ * one-to-one chat with — which is how someone you started a chat with by number stays findable afterwards, with the
+ * chat you already have with them. `via` names the groups you share, and is empty for someone you only have a
+ * private chat with. The home list offers the people you have no chat with yet as people to message.
+ */
 app.get('/api/people', c => {
   const me = c.get('user').id;
   const rows = all(
-    `SELECT u.id, u.name, u.avatar_at AS avatarAt, GROUP_CONCAT(DISTINCT ci.name) AS via
+    `SELECT u.id, u.name, u.avatar_at AS avatarAt,
+            GROUP_CONCAT(DISTINCT CASE WHEN ci.kind != 'direct' THEN ci.name END) AS via   -- a one-to-one chat has no name to show
        FROM circle_members mine
-       JOIN circles ci ON ci.id = mine.circle_id AND ci.kind != 'direct' AND ci.deleted_at IS NULL
+       JOIN circles ci ON ci.id = mine.circle_id AND ci.deleted_at IS NULL
        LEFT JOIN chat_prefs cp ON cp.circle_id = mine.circle_id AND cp.user_id = mine.user_id
-       JOIN circle_members other ON other.circle_id = mine.circle_id AND other.user_id != mine.user_id AND other.request = 0
+       JOIN circle_members other ON other.circle_id = mine.circle_id AND other.user_id != mine.user_id
+            -- In a group both have to be really in it. In a one-to-one chat the other side may not have answered
+            -- yet (you wrote first): they are still someone you know, until they refuse.
+            AND ((ci.kind = 'direct' AND other.request != 2) OR (ci.kind != 'direct' AND other.request = 0))
        JOIN users u ON u.id = other.user_id
       WHERE mine.user_id = ? AND mine.request = 0 AND COALESCE(cp.locked, 0) = 0 AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE user_id = ?)   -- a locked chat's name and members do not show up here; nor does an invitation nobody answered
       GROUP BY u.id ORDER BY u.name LIMIT 300`, me, me);

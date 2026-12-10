@@ -283,7 +283,14 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
   const [sound, setSound] = usePref('sound');
   const [motion, setMotion] = usePref('motion');
   const [saver, setSaver] = usePref('saver');
+  // Link previews are an account setting (plan §15): this device answers at once, and the server is told, so the
+  // choice follows the person to their phone and the server stops fetching the pages they link to.
   const [previews, setPreviews] = usePref('previews');
+  useEffect(() => { if (me.link_previews !== undefined) setPreviews(me.link_previews === 1); }, [me.link_previews]);   // eslint-disable-line react-hooks/exhaustive-deps
+  async function savePreviews(on: boolean) {
+    setPreviews(on);
+    try { await api('/me', { method: 'PATCH', body: { link_previews: on } }); onChanged(); } catch { setPreviews(!on); }
+  }
   const [voiceNext, setVoiceNext] = usePref('voiceNext');
   const themes: Array<[Theme, string]> = [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]];
   const [receipts, setReceipts] = useState(me.read_receipts === 1);
@@ -437,7 +444,7 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
             </div>
             <Toggle checked={motion} onChange={setMotion} label={t.animations} note={t.animationsNote} />
             <Toggle checked={saver} onChange={setSaver} label={t.dataSaver} note={t.dataSaverNote} />
-            <Toggle checked={previews} onChange={setPreviews} label={t.linkPreviews} note={t.linkPreviewsNote} />
+            <Toggle checked={previews} onChange={savePreviews} label={t.linkPreviews} note={t.linkPreviewsNote} />
             <div role="group" aria-label={t.uploadQuality} className="space-y-1">
               <span>{t.uploadQuality}</span>
               <div className="flex gap-2 items-center flex-wrap">

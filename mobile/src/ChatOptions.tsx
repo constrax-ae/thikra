@@ -1,8 +1,9 @@
 // "Chat options", the phone's counterpart of the web's ChatOptions (web/src/Privacy.tsx): disappearing messages, this
 // person's notification rule for the chat, and clearing what came before (for you alone). Same server calls, same words.
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { api, ApiError, type CircleDetail } from './api';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, Pressable, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { api, apiForm, ApiError, mediaSource, type CircleDetail } from './api';
 import { askConfirm, toast } from './feedback';
 import { iso, t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -19,6 +20,12 @@ export function ChatOptions({ open, onClose, circle, reload, onCleared, meId, on
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<null | 'chat' | 'person'>(null);
   const [note, setNote] = useState('');
+  // Hooks before the early return below: placed after it they ran only once the chat had loaded, and React crashed
+  // ("Rendered more hooks than during the previous render").
+  // The pictures this person has uploaded; only they can list or fetch them.
+  const [mine, setMine] = useState<Array<{ id: number; value: string }>>([]);
+  const loadMine = useCallback(() => { api<Array<{ id: number; value: string }>>('/me/wallpapers').then(setMine).catch(() => setMine([])); }, []);
+  useEffect(() => { if (open) loadMine(); }, [open, loadMine]);
   if (!circle) return null;
   const manager = circle.role === 'owner' || circle.role === 'admin';
   const canTimer = circle.kind === 'direct' || manager;
@@ -50,6 +57,21 @@ export function ChatOptions({ open, onClose, circle, reload, onCleared, meId, on
   );
   const other = circle.kind === 'direct' ? circle.members.find(m => m.id !== meId) : undefined;
   const setWall = (w: string | null) => run(() => api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body: { wallpaper: w } }));
+  async function addPhoto() {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    const form = new FormData();
+    form.append('file', { uri: a.uri, name: 'wallpaper.jpg', type: a.mimeType ?? 'image/jpeg' } as unknown as Blob);
+    try {
+      const made = await apiForm<{ value: string }>('/me/wallpapers', form);
+      loadMine();
+      setWall(made.value);
+    } catch (e) { toast((t.errors as Record<string, string>)[(e as { code?: string })?.code ?? ''] ?? t.failed); }
+  }
+  async function removePhoto(id: number) {
+    try { await api(`/me/wallpapers/${id}`, { method: 'DELETE' }); loadMine(); reload(); } catch { toast(t.failed); }
+  }
   const swatch = { width: 48, height: 48, borderRadius: radius.md, borderWidth: 2, overflow: 'hidden' as const, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: p.paper };
   const notifyKeys: Array<'all' | 'mentions' | 'none'> = circle.kind === 'direct' ? ['all', 'none'] : ['all', 'mentions', 'none'];
   return (
@@ -83,6 +105,24 @@ export function ChatOptions({ open, onClose, circle, reload, onCleared, meId, on
                 style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c, borderWidth: 2, borderColor: circle.wallpaper?.toLowerCase() === c ? p.green : p.line }} />
             ))}
           </View>
+          {/* A picture of your own, and the same choice for every chat that has not made one (plan §22). */}
+          <Muted style={{ marginTop: space.sm }}>{t.priv.wallPhoto}</Muted>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: 4, alignItems: 'center' }}>
+            {mine.map(w => (
+              <Pressable key={w.id} accessibilityRole="button" accessibilityLabel={t.priv.wallPhoto} accessibilityState={{ selected: circle.wallpaper === w.value }}
+                onPress={() => setWall(w.value)}
+                onLongPress={() => { void askConfirm({ title: t.priv.wallPhotoRemove, ok: t.priv.wallPhotoRemove, danger: true }).then(yes => { if (yes) void removePhoto(w.id); }); }}
+                style={[swatch, { borderColor: circle.wallpaper === w.value ? p.green : p.line }]}>
+                <Image source={mediaSource(`/api/wallpapers/${w.id}`)} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors />
+              </Pressable>
+            ))}
+            <Pressable accessibilityRole="button" accessibilityLabel={t.priv.wallPhotoAdd} onPress={() => { void addPhoto(); }}
+              style={[swatch, { borderColor: p.line, borderStyle: 'dashed' }]}>
+              <Icon name="plus" size={18} color={p.muted} />
+            </Pressable>
+          </View>
+          <Button label={t.priv.wallAll} kind="ghost" icon="image" disabled={busy || !circle.wallpaper} style={{ marginTop: space.sm }}
+            onPress={() => { void run(() => api('/me', { method: 'PATCH', body: { wallpaper: circle.wallpaper ?? null } }).then(() => { toast(t.priv.wallAllDone); })); }} />
         </View>
         <View>
           {head('bell', t.priv.notify, t.priv.notifyNote)}

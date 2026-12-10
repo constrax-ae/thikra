@@ -25,7 +25,7 @@ import { Recorder, readVoiceDraft, type VoiceDraft } from './Recorder';
 import { Archive } from './Archive';
 import { CircleSettings } from './CircleSettings';
 import { live } from './live';
-import { E2eeError, NetError, e2eeProblem, getE2ee, onChatChange, useE2ee } from './e2ee';
+import { E2eeError, NetError, e2eeProblem, getE2ee, onChatChange, openDirect, useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
 import { toast } from './feedback';
 import { typingLabel, useTyping } from './typing';
@@ -43,7 +43,7 @@ import { cardWord, systemText, t, locale, ltr, lang, isRtl } from './i18n';
 import { usePresence } from './presence';
 import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
-import { Avatar, Badge, Button, IconButton, MessagesSkeleton, Muted, Sheet, Txt } from './ui';
+import { Avatar, Badge, Button, IconButton, Muted, Sheet, Txt } from './ui';
 import { dur, elevation, font, radius, space, useIsDark, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 type Tab = 'chat' | 'archive' | 'settings';
@@ -51,11 +51,24 @@ type Tab = 'chat' | 'archive' | 'settings';
 // The last page seen of each chat, kept for this session: reopening a chat paints at once
 // and is then brought up to date (the web does the same).
 const pageCache = new Map<number, Msg[]>();
+/** Encrypted chats read this session, in memory only (never stored): opening one again is instant. Cleared with the app. */
+const encCache = new Map<number, Msg[]>();
 // The latest messages of plain chats, kept on the phone so a chat opened with no connection still shows them (T31), as the
 // chat list does. Never encrypted chats: their words would then sit decrypted in ordinary storage. Cleared on sign-out.
 const SAVED_KEY = 'thekra.msgs';
 type Saved = Array<[number, Msg[]]>;   // oldest first; a list, not an object, so the order is kept (number keys sort themselves)
 const savedChats = async (): Promise<Saved> => { try { const x = await Storage.getItem(SAVED_KEY); const v = x ? JSON.parse(x) : []; return Array.isArray(v) ? v : []; } catch { return []; } };
+/** What the phone kept of a plain chat, read at once (no wait), so a chat opens with its messages already there. */
+const savedNow = (id: number): Msg[] | undefined => {
+  try { const x = Storage.getItemSync(SAVED_KEY); const v = x ? JSON.parse(x) : []; return Array.isArray(v) ? (v as Saved).find(([c]) => c === id)?.[1] : undefined; } catch { return undefined; }
+};
+/** Signing out: nothing read under one account stays in memory for the next. */
+export function clearChatCaches(): void { pageCache.clear(); encCache.clear(); }
+/** Fetch a plain chat's messages ahead of opening it (the chat list does this for its first chats): then it opens instantly. */
+export async function prefetchChat(id: number): Promise<void> {
+  if (pageCache.has(id)) return;
+  try { const rows = await api<Msg[]>(`/circles/${id}/messages`); pageCache.set(id, rows); void saveChat(id, rows); } catch { /* opened normally later */ }
+}
 async function saveChat(id: number, rows: Msg[]) {
   const keep = (await savedChats()).filter(([c]) => c !== id).slice(-29);   // the 30 most recently opened chats
   await Storage.setItem(SAVED_KEY, JSON.stringify([...keep, [id, rows.slice(-60)]])).catch(() => {});
@@ -121,10 +134,27 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     setText(v);
     if (v && Date.now() - lastTypingSent.current > 2500) { lastTypingSent.current = Date.now(); live.send({ t: 'typing', circle: chat.id, on: true, kind: 'text' }); }
   };
+  /**
+   * A name tapped inside a message (plan §11). It opens the one-to-one chat with that person, as the web does.
+   * Yourself does nothing, and the person is reached by their id, which /api/direct accepts for someone you
+   * share a group with — which, inside a group, is exactly who can be mentioned.
+   */
+  const openMentioned = useCallback((userId: number) => {
+    if (userId === me.id) return;
+    void (async () => {
+      try {
+        const { id } = await openDirect({ userId });
+        const row = (await api<Chat[]>('/circles').catch(() => [])).find(x => x.id === id);
+        if (row) onOpenChat?.(row);
+      } catch { /* not someone this person may open a chat with */ }
+    })();
+  }, [me.id, onOpenChat]);
   const notices = useNotices(chat.id, enc);
   const encDraft = useRef<{ body: string; reply: number | null; cid: string } | null>(null);
-  const [msgs, setMsgs] = useState<Msg[]>(() => (enc ? [] : pageCache.get(chat.id) ?? []));
-  const [loaded, setLoaded] = useState(() => !enc && pageCache.has(chat.id));
+  // Opened with what the phone already has: this session's copy, else (plain chats) the copy kept on the phone. The server's
+  // answer then replaces it quietly. Nothing to show yet only for an encrypted chat not read since the app started.
+  const [msgs, setMsgs] = useState<Msg[]>(() => (enc ? encCache.get(chat.id) : pageCache.get(chat.id) ?? savedNow(chat.id)) ?? []);
+  const [loaded, setLoaded] = useState(() => (enc ? encCache.has(chat.id) : pageCache.has(chat.id) || !!savedNow(chat.id)?.length));
   const draftKey = `tamtim_draft_${me.id}_${chat.id}`;
   const [text, setText] = useState(() => { if (enc) return ''; try { return Storage.getItemSync(draftKey) ?? ''; } catch { return ''; } });
   // Where the caret is, for @mentions; `place` moves it once after a name is picked in.
@@ -169,6 +199,15 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // A recording left unsent in this chat comes back, ready to listen to and send or delete (the web's voice drafts).
   const [voiceDraft, setVoiceDraft] = useState<VoiceDraft | null>(() => readVoiceDraft(chat.id));
   const [recording, setRecording] = useState(() => !!readVoiceDraft(chat.id));
+  // While a voice note is being recorded the others see "recording audio…": a frame every 2.5 s, and "stopped"
+  // the moment it ends or is cancelled. The web has always done this (CircleView.tsx); the phone now does too.
+  useEffect(() => {
+    if (!recording) return;
+    const tell = () => live.send({ t: 'typing', circle: chat.id, on: true, kind: 'voice' });
+    tell();
+    const i = setInterval(tell, 2500);
+    return () => { clearInterval(i); live.send({ t: 'typing', circle: chat.id, on: false, kind: 'voice' }); };
+  }, [recording, chat.id]);
   // Hold to record (the web's gesture): while the mic is held the recorder only listens; letting go sends, sliding toward the
   // middle cancels, sliding up locks it (then it is the same as a tap). `end` carries the finger's decision to the recorder.
   const [holding, setHolding] = useState(false);
@@ -215,7 +254,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       const rows = await api<Msg[]>(`/circles/${chat.id}/messages`);
       if (enc && !e2ee) return;   // the engine is still opening: the skeleton stays until it can decrypt
       const all = enc ? (await e2ee!.decryptRows(chat.id, rows as never)) as unknown as Msg[] : rows;
-      setMsgs(all); if (!enc) { pageCache.set(chat.id, all); void saveChat(chat.id, all); }
+      setMsgs(all); if (!enc) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);
       const top = Math.max(0, ...all.map(m => m.seq ?? 0));
@@ -497,7 +536,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           ) : (
           <Pressable disabled={tabs.length < 2 && !other} onPress={() => (other ? setProfile(true) : setTab('settings'))} accessibilityRole="button" accessibilityLabel={other ? detail?.name ?? chat.name : `${detail?.name ?? chat.name} · ${t.settingsTab}`}
             style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: pressed ? 0.6 : 1 })}>
-          <Avatar name={detail?.name ?? chat.name} kind={kind} size={40} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
+          <Avatar name={detail?.name ?? chat.name} kind={kind} size={42} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
           <View style={{ flex: 1, minWidth: 0 }}>
             {enc && other ? (
               // One to one and encrypted: the lock sits by the name (it still opens the security panel), so the line under
@@ -556,7 +595,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
               <View style={s.searchBox}>
                 <Icon name="search" size={18} color={p.muted} />
                 <TextInput autoFocus={!starredOnly} value={query} onChangeText={v => { setQuery(v); if (v) setStarredOnly(false); }} placeholder={t.searchChats} placeholderTextColor={p.muted}
-                  style={{ flex: 1, fontSize: 15, fontFamily: font.regular, color: p.ink, paddingVertical: 8 }} returnKeyType="search" />
+                  style={{ flex: 1, fontSize: 15, ...font.regular, color: p.ink, paddingVertical: 8 }} returnKeyType="search" />
               </View>
               {/* The web's "Starred" view: every message you starred in this chat. */}
               <Pressable onPress={() => { setStarredOnly(v => !v); setQuery(''); }} accessibilityRole="button" accessibilityState={{ selected: starredOnly }}
@@ -610,8 +649,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           )}
 
           <View style={{ flex: 1, backgroundColor: p.wall }}>
-            <Wallpaper value={detail?.wallpaper} />
-            {!loaded && shown.length === 0 ? <MessagesSkeleton /> : (
+            <Wallpaper value={detail?.wallpaper} mine={me.wallpaper} />
+            {/* Not loaded and nothing kept: the plain wall for the moment it takes (no placeholder bars), never "no messages". */}
+            {!loaded && shown.length === 0 ? <View style={{ flex: 1 }} /> : (
               <FlatList
                 ref={list} data={rev} keyExtractor={m => m.cid ?? String(m.id)} inverted
                 onScroll={e => { const away = e.nativeEvent.contentOffset.y > 600; if (away !== awayFromLatest) setAwayFromLatest(away); }} scrollEventThrottle={100}
@@ -664,6 +704,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         onSwipeReply={x => { setEditing(null); setReplyTo(x); }} onJump={jumpTo}
                         selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={toggleChosen}
                         onOpenPhoto={a => setViewing(photos.findIndex(x => x.att.id === a.id))} onOpenVideo={setPlaying} onChanged={() => { void reload(); }} circleId={chat.id}
+                        onMention={openMentioned}
                         onRetry={x => { if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
                         upload={m.cid === 'uploading' ? uploading ?? undefined : queuedState(m.cid)}
                         onOpenArchive={kind === 'circle' ? () => setTab('archive') : undefined}
@@ -758,7 +799,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                     beside it: the shape people already know from every chat app. */}
                 <View style={s.pill}>
                   <IconButton name="attach" label={t.attach} size={40} onPress={() => { composer.current?.blur(); setAttachOpen(true); }} />
-                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round(16 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed} placeholder={t.write} placeholderTextColor={p.muted} multiline maxLength={4000}
+                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round(16 * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed} placeholder={t.write} placeholderTextColor={p.muted} multiline maxLength={4000}
                     selection={place} onSelectionChange={e => { setCaret(e.nativeEvent.selection.end); if (place) setPlace(undefined); }} />
                   <IconButton name="sticker" label={t.stickersAndGifs} size={40} onPress={() => { composer.current?.blur(); setSharing(true); }} />
                 </View>
@@ -881,23 +922,28 @@ function SendButton({ active, onPress, onHoldStart, onHoldEnd }: { active: boole
   return (
     <View {...pan.panHandlers} accessible accessibilityRole="button" accessibilityLabel={active ? t.send : t.voice} accessibilityHint={active ? undefined : t.holdToRecord}
       onAccessibilityTap={onPress}
-      style={[{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.greenSoft },
-        elevation(p, active ? 2 : 1), pressed && { transform: [{ scale: held.current === 'holding' ? 1.15 : 0.94 }] }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: p.brand, opacity: v }]} />
-      <Icon name={active ? 'send' : 'mic'} size={21} color={active ? p.onBrand : p.green} />
+      style={[{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand },
+        elevation(p, 2), pressed && { transform: [{ scale: held.current === 'holding' ? 1.15 : 0.94 }] }]}>
+      <Animated.View style={{ transform: [{ scale: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.7, 1] }) }] }}>
+        <Icon name={active ? 'send' : 'mic'} size={21} color={p.onBrand} />
+      </Animated.View>
     </View>
   );
 }
 
 const styles = (p: Palette) => StyleSheet.create({
   wrap: { flex: 1, backgroundColor: p.card },
-  head: { backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line },
+  head: { backgroundColor: p.card, zIndex: 2, ...elevation(p, 2) },
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper },
   context: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
-  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingHorizontal: space.sm + 2, paddingTop: space.sm, backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
-  pill: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper, paddingHorizontal: 4, paddingVertical: 4 },
+  // The message box floats on the conversation's own wall: a white pill with a soft shadow, the round button beside it.
+  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingHorizontal: space.sm + 2, paddingTop: space.sm, backgroundColor: p.wall },
+  pill: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', minHeight: 48, borderRadius: 24, backgroundColor: p.card, paddingHorizontal: 4, paddingVertical: 4, ...elevation(p, 2) },
   // outlineStyle: the web build's browser focus ring; phones draw none.
-  input: { flex: 1, maxHeight: 120, minHeight: 40, ...({ outlineStyle: 'none' } as object), paddingHorizontal: 4, paddingTop: Platform.OS === 'ios' ? 10 : 8, paddingBottom: 8, fontSize: 16, fontFamily: font.regular, color: p.ink },
+  // A fixed line height and the same space above and below: without them the first line (and the placeholder) sat high,
+  // most of all in Arabic, whose letters reach far above and below the Latin ones.
+  input: { flex: 1, maxHeight: 120, minHeight: 40, ...({ outlineStyle: 'none' } as object), paddingHorizontal: 6, paddingTop: 9, paddingBottom: 9,
+    fontSize: 16, lineHeight: 22, textAlignVertical: 'center', ...font.regular, color: p.ink },
 });
 
 

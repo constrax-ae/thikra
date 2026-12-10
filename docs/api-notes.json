@@ -97,7 +97,9 @@
       "name": "string",
       "lang": "string: ar | en",
       "read_receipts": "boolean",
-      "push_preview": "boolean"
+      "push_preview": "boolean",
+      "link_previews": "boolean: off means the server never fetches the page behind a link you send, and no card is attached (plan §15)",
+      "wallpaper": "string|null: the wallpaper behind every chat that has not chosen its own (plan §22) — a built-in name, #rrggbb, or 'photo:<id>' of your own picture"
     }
   },
   "DELETE /api/me": {
@@ -185,13 +187,24 @@
       "phone": "string"
     },
     "response": {
-      "id": "integer: the chat"
+      "id": "number: the one-to-one chat (the same one every time for a pair and a kind)",
+      "user": "{ id, name, avatarAt, about }: who the number turned out to belong to, so the screen can show the person; about is null when they blocked you"
     },
     "errors": [
       "invalid_phone",
       "user_not_found",
       "too_many_requests"
     ]
+  },
+  "GET /api/people": {
+    "summary": "The people you know here: everyone in your circles and groups, and everyone you have a one-to-one chat with — which is how someone you started a chat with by number stays findable afterwards. Never yourself, never someone either of you blocked, never a chat you locked, and never an invitation or message request nobody has answered.",
+    "response": {
+      "[].id": "number",
+      "[].name": "string: the name they chose",
+      "[].avatarAt": "string|null: when their picture last changed",
+      "[].via": "string: the groups you share, up to two, or empty for someone you only have a private chat with",
+      "[].chatId": "number|null: the one-to-one chat you already have with them"
+    }
   },
   "POST /api/circles/join": {
     "summary": "Join a circle with its invite code.",
@@ -1115,6 +1128,39 @@
       "circle_frozen",
       "nobody_chosen",
       "too_many_requests"
+    ]
+  },
+  "POST /api/me/wallpapers": {
+    "summary": "Upload a picture to put behind a conversation (plan §22). It belongs to the person who uploaded it: only they can list it, fetch it or point a chat at it. JPEG, PNG or WebP, decided by the bytes and not the name; at most 8 MB and 10 kept per person.",
+    "response": {
+      "id": "number",
+      "value": "string: 'photo:<id>', the value to send as a wallpaper"
+    },
+    "errors": [
+      "invalid_attachment",
+      "attachment_too_large",
+      "too_many_wallpapers",
+      "too_many_requests"
+    ]
+  },
+  "GET /api/me/wallpapers": {
+    "summary": "The pictures this person has uploaded for wallpapers, newest first.",
+    "response": {
+      "[].id": "number",
+      "[].value": "string: 'photo:<id>'",
+      "[].createdAt": "string"
+    }
+  },
+  "DELETE /api/me/wallpapers/:id": {
+    "summary": "Remove one of your wallpaper pictures. Any chat using it, and your own default, fall back to the app's own wallpaper.",
+    "errors": [
+      "not_found"
+    ]
+  },
+  "GET /api/wallpapers/:id": {
+    "summary": "One of your own wallpaper pictures. Nobody else can fetch it, so an id cannot be guessed into view.",
+    "errors": [
+      "not_found"
     ]
   }
 }

@@ -178,7 +178,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
                 <View style={{ gap: space.sm }}>
                   <Txt size="small" weight="medium">{t.impAlbumName}</Txt>
                   <TextInput value={title} onChangeText={setTitle} maxLength={80} editable={!busy} placeholderTextColor={p.muted}
-                    style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.card }} />
+                    style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.card }} />
                   {([['image', t.impPhotos], ['voice', t.impVoices], ['video', t.impVideos]] as const).map(([k, label]) => {
                     if (!plan.items.some(i => i.kind === k)) return null;
                     const count = plan.items.filter(i => years.has(i.year) && i.kind === k).length;
@@ -221,7 +221,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
                     <View style={{ flex: 1, gap: 4 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
                         <View style={{ paddingHorizontal: 8, height: 22, borderRadius: 11, justifyContent: 'center', backgroundColor: p.greenSoft }}>
-                          <Text style={{ fontSize: 11, fontFamily: font.bold, color: p.green }}>{t.cat[ev.category ?? 'other'] ?? ev.category}</Text>
+                          <Text style={{ fontSize: 11, ...font.bold, color: p.green }}>{t.cat[ev.category ?? 'other'] ?? ev.category}</Text>
                         </View>
                         <Muted style={{ fontSize: 12, writingDirection: 'ltr' }}>{ltr(ev.date)}</Muted>
                         {ev.reactions > 0 && <Muted style={{ fontSize: 12 }}>+{ev.reactions}</Muted>}
@@ -263,7 +263,7 @@ function Choice({ on, label, onPress, disabled }: { on: boolean; label: string; 
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ selected: on }}
       style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', borderWidth: 1, borderColor: on ? p.green : p.line, backgroundColor: on ? p.greenSoft : p.card }}>
-      <Text style={{ fontSize: 13, fontFamily: on ? font.bold : font.medium, color: on ? p.green : p.muted }}>{label}</Text>
+      <Text style={{ fontSize: 13, ...(on ? font.bold : font.medium), color: on ? p.green : p.muted }}>{label}</Text>
     </Pressable>
   );
 }

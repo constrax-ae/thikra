@@ -757,6 +757,54 @@ a reminder actually ringing, Android.
   copy of `data/qa/qa.db` on a private port: lookup, direct add with its notice, an invitation (`requestFrom` named,
   no notice and not a member until accepted, then the "joined" notice), refusal, and the policy refusals.
 
+- **10 Dec, the half of requirement 1 that was still missing.** The client asked for two things: "when you start a
+  chat by number, the person's name and information should show, and they should appear in a contact list". The
+  "Add members" half was done; this half was not, and the brief's own claim that `POST /api/direct` already returns
+  the person's name turned out to be wrong.
+  - `POST /api/direct` now answers `{ id, user: { id, name, avatarAt, about } }`: who the number turned out to
+    belong to, so a screen can show the person instead of opening a nameless chat. `about` follows the usual rule
+    and is null for someone who blocked you.
+  - `GET /api/people` — the app's contact list — only held people you share a circle or group with, so someone you
+    started a chat with by number appeared in no contact list at all. It now holds one-to-one chats too, with `via`
+    empty for a person you share no group with. Everything it already refused it still refuses: yourself, either
+    direction of a block, a chat you locked, a group invitation nobody answered, and (tested) a message request
+    nobody answered — writing to a stranger does not put you in their contact list, accepting does.
+  - The phone's Contacts screen merges the two: the address-book contacts who are on Tamtim, plus the people the
+    server already counts as known and who are not in the book, sorted together under one heading. A row opens the
+    chat it already has, else the number from the book, else the id — the id route only works for someone you share
+    a group with, which is why the order matters.
+  - Four tests for it in `server/contacts.test.ts` (20 there now). Full suite green: 919 tests, 0 failures —
+    `push-device.test.ts`, which was failing on 30 Nov as another session's work in progress, now passes.
+
+- **10 Dec, the gaps against the client's own feature plan (Tamtim_Chat_Features_Plan.pdf), all closed.** Read the
+  plan's 26 features against the code. Twenty-two were already there; three wait on keys the plan itself asks the
+  client for (GIPHY, a speech provider, Apple/Firebase); six were real gaps, and these are them:
+  - **§15 a setting to turn link previews off.** The web had one, but it was a *device* preference that only stopped
+    that browser asking. It is now an account setting (`users.link_previews`): the server refuses to fetch the page
+    (`previews_off`) and attaches no card, so with it off nothing about what you link to reaches the server at all.
+    Added to the phone's settings too, mirrored into the key `Cards.previewsOn()` reads.
+  - **§24 the unread number on the app icon.** The server now works out everything a person has not read — counted
+    exactly as the chat list counts it, so the icon and the list never disagree — and sends it with each
+    notification (`aps.badge` on iOS, in `data` for Android, which has no badge of its own). The phone sets it from
+    the notification and clears it when the app comes to the front. Browsers still get exactly the four fields their
+    service worker reads: the badge is the phone's.
+  - **§22 a wallpaper of your own.** A person can upload up to ten pictures (`wallpapers` table, 8 MB each, type
+    decided by the bytes); a chat points at one with `photo:<id>`. Nobody else can list, fetch or use them, and
+    deleting one puts every chat that used it back on the app's own wallpaper.
+  - **§22 a wallpaper for all chats.** `users.wallpaper` is the default behind every chat that has not chosen its
+    own; a chat's `null` now means "follow my default" and `'none'` is how one chat asks for nothing. Both apps draw
+    it, and both offer "use for all chats" from the chat's own wallpaper.
+  - **§11 tapping a mention.** On the phone a mention was coloured but inert; it now opens the chat with that
+    person, as the web does.
+  - **§2 the recording indicator.** The web has always told the others "…is recording audio"; the phone only ever
+    sent "typing". It now sends the same frame every 2.5 s while recording and a "stopped" when it ends.
+  Also recorded, not a gap to fix in code: **§26 says the encryption is the Signal protocol; it is MLS (RFC 9420)**.
+  MLS is an IETF standard and does everything the plan promises of it, but it is not what the document says and our
+  integration is unaudited — that line needs correcting with the client in writing.
+  Checks: 9 tests in `server/plan-gaps.test.ts`, full suite 923 of 928 (the one failure is the zip-bomb timing test,
+  which passes on its own), `tsc` clean at the root and in `mobile/`, `npm run build` clean, route snapshot and
+  `docs/openapi.json` regenerated. Nothing committed.
+
 ## 10. Order of work for the next session
 
 1. Phase 0 encryption spike: run `core/e2ee.ts` inside the app on a real device and report which crypto path works.

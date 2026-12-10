@@ -27,7 +27,7 @@ function VideoOnce({ uri, headers }: { uri: string; headers?: Record<string, str
 function VoiceOnce({ uri, headers }: { uri: string; headers?: Record<string, string> }) {
   const player = useAudioPlayer({ uri, headers });
   useEffect(() => { player.play(); }, [player]);
-  return <View style={{ alignItems: 'center', gap: space.sm, padding: space.xl }}><Icon name="mic" size={40} color="#fff" /><Text style={{ color: '#fff', fontFamily: font.medium }}>{t.priv.viewOnceVoice}</Text></View>;
+  return <View style={{ alignItems: 'center', gap: space.sm, padding: space.xl }}><Icon name="mic" size={40} color="#fff" /><Text style={{ color: '#fff', ...font.medium }}>{t.priv.viewOnceVoice}</Text></View>;
 }
 
 export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mine: boolean; meId: number; p: Palette; onChanged: () => void }) {
@@ -105,9 +105,9 @@ export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mi
               : shown.kind === 'video' ? <VideoOnce uri={shown.uri} headers={shown.headers} />
               : <VoiceOnce uri={shown.uri} headers={shown.headers} />}
           </View>
-          <Text style={{ color: 'rgba(255,255,255,0.75)', fontFamily: font.regular, fontSize: 12, textAlign: 'center', paddingHorizontal: space.xl, marginTop: space.md }}>{t.priv.viewOnceClosing} {t.priv.viewOnceNote}</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.75)', ...font.regular, fontSize: 12, textAlign: 'center', paddingHorizontal: space.xl, marginTop: space.md }}>{t.priv.viewOnceClosing} {t.priv.viewOnceNote}</Text>
           <Pressable onPress={close} accessibilityRole="button" style={{ marginTop: space.md, marginHorizontal: space.xl, minHeight: 48, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff', fontFamily: font.medium, fontSize: 16 }}>{t.priv.viewOnceClose}</Text>
+            <Text style={{ color: '#fff', ...font.medium, fontSize: 16 }}>{t.priv.viewOnceClose}</Text>
           </Pressable>
         </View>
       </Modal>

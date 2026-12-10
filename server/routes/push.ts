@@ -1,6 +1,6 @@
 import { app } from '../app.ts';
 import { one } from '../db.ts';
-import { isPhoneToken, removePhoneToken, removeSubscription, savePhoneToken, saveSubscription, vapidPublicKey } from '../push.ts';
+import { phoneFromRequest, phonePushReady, removePhone, removeSubscription, savePhone, saveSubscription, vapidPublicKey } from '../push.ts';
 
 // ---- notifications (Web Push) ---------------------------------------------------------------
 
@@ -18,16 +18,17 @@ app.delete('/api/push/subscribe', async c => {
   if (typeof b.endpoint === 'string') removeSubscription(c.get('user').id, b.endpoint);
   return c.json({ ok: true });
 });
-// The phone app: its Expo push token (iOS / Android). Sending it again (a new token, a reinstall) just refreshes it.
+// The phone app: its own push token from Apple or Google ({ token, platform: 'ios' | 'android', env?: 'production' | 'sandbox' }).
+// Sending it again (a new token, a reinstall) just refreshes it.
 app.post('/api/push/device', async c => {
-  const b = await c.req.json().catch(() => ({}));
-  if (!isPhoneToken(b.token)) return c.json({ error: 'invalid_subscription' }, 400);
-  savePhoneToken(c.get('user').id, b.token, c.req.header('user-agent') ?? '');
-  return c.json({ ok: true });
+  const d = phoneFromRequest(await c.req.json().catch(() => ({})));
+  if (!d) return c.json({ error: 'invalid_subscription' }, 400);
+  savePhone(c.get('user').id, d, c.req.header('user-agent') ?? '');
+  return c.json({ ok: true, ready: phonePushReady()[d.kind === 'apns' ? 'ios' : 'android'] });
 });
 app.delete('/api/push/device', async c => {
-  const b = await c.req.json().catch(() => ({}));
-  if (isPhoneToken(b.token)) removePhoneToken(c.get('user').id, b.token);
+  const d = phoneFromRequest(await c.req.json().catch(() => ({})));
+  if (d) removePhone(c.get('user').id, d);
   return c.json({ ok: true });
 });
 app.get('/api/push/status', c => c.json({ devices: one('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?', c.get('user').id)!.n }));

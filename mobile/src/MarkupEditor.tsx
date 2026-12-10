@@ -100,8 +100,8 @@ export function MarkupEditor({ tool, photo, onDone, onCancel }: { tool: Tool; ph
       <StatusBar barStyle="light-content" />
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         <View style={{ position: 'absolute', top: inset.top + 10, left: space.lg, right: space.lg, alignItems: 'center', gap: 4 }}>
-          <Text style={{ color: '#fff', fontFamily: font.medium, fontSize: 16 }}>{tool === 'hide' ? t.hide : t.draw}</Text>
-          <Text style={{ color: 'rgba(255,255,255,0.7)', fontFamily: font.regular, fontSize: 12, textAlign: 'center' }}>{tool === 'hide' ? t.hideHelp : t.drawHelp}</Text>
+          <Text style={{ color: '#fff', ...font.medium, fontSize: 16 }}>{tool === 'hide' ? t.hide : t.draw}</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.7)', ...font.regular, fontSize: 12, textAlign: 'center' }}>{tool === 'hide' ? t.hideHelp : t.drawHelp}</Text>
         </View>
         {/* Always laid out left to right (as the crop editor): in Arabic "left" is mirrored and the finger is not, so the
             frame's handles moved the wrong way, and the squares shown could sit on the mirror of what gets hidden. */}
@@ -159,5 +159,5 @@ export function MarkupEditor({ tool, photo, onDone, onCancel }: { tool: Tool; ph
 }
 const btn = (primary: boolean) => ({ flex: 1, flexDirection: 'row' as const, gap: 8, minHeight: 48, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: primary ? '#1f4d3f' : 'rgba(255,255,255,0.16)' });
 const chip = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, minHeight: 36, paddingHorizontal: 10, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.16)' };
-const label = { color: '#fff', fontFamily: font.medium, fontSize: 15 };
-const labelSmall = { color: '#fff', fontFamily: font.medium, fontSize: 13 };
+const label = { color: '#fff', ...font.medium, fontSize: 15 };
+const labelSmall = { color: '#fff', ...font.medium, fontSize: 13 };

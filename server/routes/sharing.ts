@@ -29,6 +29,9 @@ app.post('/api/messages/:mid/played', c => {
 let lastPurge = 0;
 app.post('/api/link-preview', async c => {
   const user = c.get('user');
+  // Previews off (plan §15): the server does not go and look at the page, so nothing about what this person
+  // links to reaches it or any site. The client sends the message without a card.
+  if (user.link_previews === 0) return c.json({ error: 'previews_off' }, 409);
   const b = await c.req.json().catch(() => ({}));
   const u = cleanLink(b.url);
   if (!u) return c.json({ error: 'unsafe_link' }, 400);

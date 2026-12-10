@@ -154,7 +154,7 @@ function useAgentReason() {
 }
 
 export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }: { id: number; me: Me; initialTab?: Tab; onBack: () => void; onLeft: () => void; /** Put the open tab in the URL, so it can be linked, reloaded and stepped back through. */ onTab?: (t: Tab) => void; docked?: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [circle, setCircle] = useState<CircleDetail | null>(() => circleCache.get(id) ?? null);
   const [tab, setTab] = useState<Tab>(initialTab ?? 'chat');
   // The URL owns which tab is open. This used to ignore an absent initialTab, so stepping
@@ -240,7 +240,7 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
               The full sentence about who can read it lives in that sheet, not across the header. */}
           <span className="mt-0.5 flex items-center gap-2 min-w-0 text-caption">
             {other && !blocked ? <PresenceLine userId={other.id} />
-              : circle.kind !== 'direct' && <span className="text-muted truncate">{circle.members.length === 1 ? t.oneMember : `${circle.members.length} ${t.members}`}</span>}
+              : circle.kind !== 'direct' && <span className="text-muted truncate">{circle.members.length === 1 ? t.oneMember : memberCount(circle.members.length, lang, t.members)}</span>}
             {(circle.encrypted || circle.kind === 'circle') && (
               <button type="button" onClick={() => setSecurity(true)} title={circle.encrypted ? (circle.kind === 'direct' ? t.e2ee.headerDirect : t.e2ee.headerGroup) : t.e2ee.headerCircle}
                 className={`shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full font-bold transition-colors duration-[var(--dur-instant)]
@@ -1226,7 +1226,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           <button type="button" className="btn btn-ghost !py-1 text-sm" onClick={() => setChosen(null)}>{t.pick.cancel}</button>
         </div>
       )}
-      <div ref={wall} data-chat-wall {...wallProps(circle.wallpaper)} className="chat-wall flex-1 overflow-y-auto pb-3" onScroll={e => onWallScroll(e.currentTarget)}
+      <div ref={wall} data-chat-wall {...wallProps(circle.wallpaper, me.wallpaper)} className="chat-wall flex-1 overflow-y-auto pb-3" onScroll={e => onWallScroll(e.currentTarget)}
         onWheel={() => { followUntil.current = 0; }} onTouchMove={() => { followUntil.current = 0; }} onKeyDown={() => { followUntil.current = 0; }}>
         {/* Messages start at the top of the thread. (Bottom-anchoring was tried and
             reverted: on a tall desktop window it left a large void above a short chat.) */}
@@ -1356,7 +1356,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                 {m.replyTo && (
                   <button type="button" onClick={() => jumpTo(m.replyTo!.id)}
                     className={`block w-full text-start mb-1 rounded-lg border-s-4 px-2 py-1 text-xs ${mine ? 'bg-current/15 border-current/60' : 'bg-green-soft border-green'}`}>
-                    <b className="block">{m.replyTo.author ?? ''}</b>
+                    <b className="block">{m.replyTo.author && m.replyTo.author === me.name ? t.supportYou : m.replyTo.author ?? ''}</b>
                     <span className="line-clamp-2">{m.replyTo.deleted
                       ? <span className="inline-flex items-center gap-1 italic"><Icon name="ban" className="w-3 h-3" />{t.quotedDeleted}</span>
                       : (m.replyTo.text && plainText(m.replyTo.text)) || cardWord(m.replyTo.card, t) || (m.replyTo.kind === 'voice' ? <span className="inline-flex items-center gap-1"><Icon name="mic" className="w-3 h-3" />{t.voiceWord}</span> : '')}</span>
@@ -2678,4 +2678,12 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
       {note && <p role="status" className="text-center text-sm text-green">{note}</p>}
     </div>
   );
+}
+
+/** "2 عضو" is not Arabic: two is its own word, 3 to 10 take the plural, 11 and up the singular with -an. Other languages: "{n} members". */
+function memberCount(n: number, lang: Lang, members: string): string {
+  if (lang !== 'ar') return `${n} ${members}`;
+  if (n === 2) return 'عضوان';
+  const k = n % 100;
+  return k >= 3 && k <= 10 ? `${n} أعضاء` : `${n} عضواً`;
 }

@@ -85,17 +85,17 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
   }
 
   const title = view.kind === 'edit' ? (view.id === null ? t.priv.broadcastNew : name || t.priv.broadcast) : view.kind === 'send' ? view.name : t.priv.broadcast;
-  const field = { borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const field = { borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
   const primary = (label: string, onPress: () => void, disabled?: boolean, icon?: 'send' | 'check') => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
       style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, backgroundColor: p.brand, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, elevation(p, 1)]}>
       {busy && icon === 'send' ? <ActivityIndicator color="#fff" /> : icon ? <Icon name={icon} size={19} color="#fff" /> : null}
-      <Text style={{ fontFamily: font.heavy, fontSize: 15.5, color: '#fff' }}>{label}</Text>
+      <Text style={{ ...font.heavy, fontSize: 15.5, color: '#fff' }}>{label}</Text>
     </Pressable>
   );
   const ghost = (label: string, onPress: () => void) => (
     <Pressable onPress={onPress} accessibilityRole="button" style={{ minHeight: 52, paddingHorizontal: space.lg, borderRadius: 26, borderWidth: 1, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontFamily: font.heavy, fontSize: 15.5, color: p.green }}>{label}</Text>
+      <Text style={{ ...font.heavy, fontSize: 15.5, color: p.green }}>{label}</Text>
     </Pressable>
   );
 
@@ -110,24 +110,24 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
         ) : (
           <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#b7832a', alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={22} color="#fff" /></View>
         )}
-        <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontFamily: font.heavy, fontSize: 22, color: p.ink }}>{title}</Text>
+        <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, ...font.heavy, fontSize: 22, color: p.ink }}>{title}</Text>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={6}
           style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
           <Icon name="x" size={20} color={p.ink} />
         </Pressable>
       </View>
-      <Text style={{ fontFamily: font.regular, fontSize: 13, lineHeight: 19, color: p.muted, marginBottom: space.md }}>{note}</Text>
+      <Text style={{ ...font.regular, fontSize: 13, lineHeight: 19, color: p.muted, marginBottom: space.md }}>{note}</Text>
 
       {view.kind === 'lists' && (
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
           {!lists && <ActivityIndicator color={p.green} style={{ marginVertical: space.lg }} />}
-          {lists && lists.length === 0 && <Text style={{ fontFamily: font.regular, fontSize: 15, color: p.muted, textAlign: 'center', paddingVertical: space.lg }}>{t.priv.broadcastEmpty}</Text>}
+          {lists && lists.length === 0 && <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', paddingVertical: space.lg }}>{t.priv.broadcastEmpty}</Text>}
           {(lists ?? []).map(l => (
             <View key={l.id} style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }, elevation(p, 1)]}>
               <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={20} color={p.green} /></View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={{ fontFamily: font.heavy, fontSize: 15.5, color: p.ink }}>{l.name}</Text>
-                <Text style={{ fontFamily: font.regular, fontSize: 12.5, color: p.muted }}>{l.count === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(l.count))}</Text>
+                <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15.5, color: p.ink }}>{l.name}</Text>
+                <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{l.count === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(l.count))}</Text>
               </View>
               <Pressable onPress={() => { void edit(l.id); }} accessibilityRole="button" accessibilityLabel={t.editWord} hitSlop={4}
                 style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}><Icon name="pen" size={19} color={p.green} /></Pressable>
@@ -136,10 +136,10 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
                 style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="send" size={18} color="#fff" /></Pressable>
             </View>
           ))}
-          {!!error && <Text accessibilityRole="alert" style={{ fontFamily: font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
+          {!!error && <Text accessibilityRole="alert" style={{ ...font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
           <Pressable onPress={() => { void edit(null); }} accessibilityRole="button"
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 52, borderRadius: 26, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.gold, backgroundColor: pressed ? p.paper : 'transparent', marginTop: space.xs })}>
-            <Icon name="plus" size={18} color={p.green} /><Text style={{ fontFamily: font.heavy, fontSize: 15, color: p.green }}>{t.priv.broadcastNew}</Text>
+            <Icon name="plus" size={18} color={p.green} /><Text style={{ ...font.heavy, fontSize: 15, color: p.green }}>{t.priv.broadcastNew}</Text>
           </Pressable>
         </View>
       )}
@@ -147,8 +147,8 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
       {view.kind === 'edit' && (
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
           <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.priv.broadcastName} placeholderTextColor={p.muted} accessibilityLabel={t.priv.broadcastName} style={[field, { minHeight: 50 }]} />
-          <Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.ink, marginTop: space.sm }}>{t.priv.broadcastPeople}{pick.length ? ` · ${pick.length}` : ''}</Text>
-          {people.length === 0 && <Text style={{ fontFamily: font.regular, fontSize: 14, color: p.muted }}>{t.priv.broadcastNoOne}</Text>}
+          <Text style={{ ...font.heavy, fontSize: 14, color: p.ink, marginTop: space.sm }}>{t.priv.broadcastPeople}{pick.length ? ` · ${pick.length}` : ''}</Text>
+          {people.length === 0 && <Text style={{ ...font.regular, fontSize: 14, color: p.muted }}>{t.priv.broadcastNoOne}</Text>}
           <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
             {people.map(x => {
               const on = pick.includes(x.id), full = !on && pick.length >= 100;
@@ -159,19 +159,19 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
                     {on && <Icon name="check" size={15} color="#fff" />}
                   </View>
                   <Avatar name={x.name} size={36} />
-                  <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.medium, fontSize: 15, color: p.ink }}>{x.name}</Text>
-                  {!!x.via && <Text numberOfLines={1} style={{ maxWidth: 120, fontFamily: font.regular, fontSize: 12, color: p.muted }}>{x.via}</Text>}
+                  <Text numberOfLines={1} style={{ flex: 1, ...font.medium, fontSize: 15, color: p.ink }}>{x.name}</Text>
+                  {!!x.via && <Text numberOfLines={1} style={{ maxWidth: 120, ...font.regular, fontSize: 12, color: p.muted }}>{x.via}</Text>}
                 </Pressable>
               );
             })}
           </ScrollView>
-          {!!error && <Text accessibilityRole="alert" style={{ fontFamily: font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
+          {!!error && <Text accessibilityRole="alert" style={{ ...font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
           <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
             {primary(t.save, () => { void save(); }, !name.trim(), 'check')}
           </View>
           {view.id !== null && (
             <Pressable onPress={() => { void remove(view.id!); }} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', paddingVertical: space.sm }}>
-              <Icon name="trash" size={17} color={p.danger} /><Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.danger }}>{t.priv.broadcastDelete}</Text>
+              <Icon name="trash" size={17} color={p.danger} /><Text style={{ ...font.heavy, fontSize: 14, color: p.danger }}>{t.priv.broadcastDelete}</Text>
             </Pressable>
           )}
         </View>
@@ -181,10 +181,10 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
           <TextInput value={text} onChangeText={v => { setText(v); setDone(false); }} multiline maxLength={4000} autoFocus placeholder={t.priv.broadcastWrite} placeholderTextColor={p.muted}
             accessibilityLabel={t.priv.broadcastWrite} style={[field, { minHeight: 110, maxHeight: 200, borderRadius: radius.lg, paddingTop: 14, paddingBottom: 14, textAlignVertical: 'top' }]} />
-          {!!error && <Text accessibilityRole="alert" style={{ fontFamily: font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
+          {!!error && <Text accessibilityRole="alert" style={{ ...font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
           {done && (
             <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Icon name="check" size={18} color={p.green} /><Text style={{ fontFamily: font.heavy, fontSize: 14, color: p.green }}>{t.priv.broadcastSent}</Text>
+              <Icon name="check" size={18} color={p.green} /><Text style={{ ...font.heavy, fontSize: 14, color: p.green }}>{t.priv.broadcastSent}</Text>
             </View>
           )}
           <View style={{ flexDirection: 'row', gap: space.sm }}>

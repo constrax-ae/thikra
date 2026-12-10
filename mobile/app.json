@@ -51,22 +51,22 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-light.png",
+          "image": "./assets/splash-dark.png",
           "imageWidth": 320,
           "resizeMode": "contain",
-          "backgroundColor": "#f5f1e8",
+          "backgroundColor": "#143d32",
           "dark": {
             "image": "./assets/splash-dark.png",
-            "backgroundColor": "#0d1411"
+            "backgroundColor": "#143d32"
           },
           "android": {
-            "image": "./assets/splash-android-light.png",
+            "image": "./assets/splash-android-dark.png",
             "imageWidth": 288,
             "resizeMode": "contain",
-            "backgroundColor": "#f5f1e8",
+            "backgroundColor": "#143d32",
             "dark": {
               "image": "./assets/splash-android-dark.png",
-              "backgroundColor": "#0d1411"
+              "backgroundColor": "#143d32"
             }
           }
         }

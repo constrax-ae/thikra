@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ALL_REACTIONS, QUICK_REACTIONS } from '../../core/reactions.ts';
@@ -7,7 +7,7 @@ import { forget, presets, remind, useReminders } from './reminders';
 import { api, type Chat, type Msg } from './api';
 import { getE2ee } from './e2ee';
 import { askConfirm, toast } from './feedback';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { cardWord, t, locale } from './i18n';
 import { alignOwn } from './textDir';
 import { Avatar, Button, Sheet, SheetRow } from './ui';
@@ -73,7 +73,7 @@ export function MessageActions(
       {m && page === 'remind' && (
         <>
           {/* Kept on this phone and rung as a notification; the message's words go nowhere. */}
-          <Text style={{ fontFamily: font.regular, fontSize: 13, color: p.muted, marginBottom: space.sm }}>{t.rem.note}</Text>
+          <Text style={{ ...font.regular, fontSize: 13, color: p.muted, marginBottom: space.sm }}>{t.rem.note}</Text>
           {presets(new Date()).map(x => (
             <SheetRow key={x.k} icon="clock" label={t.rem[x.k]} onPress={() => {
               const when = new Date(x.at).toLocaleString(locale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' });
@@ -107,8 +107,8 @@ export function MessageActions(
         <>
           {/* Which message this is about: its first lines (or what it is, for a photo, voice note, card). */}
           <View style={{ marginBottom: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: p.paper, borderStartWidth: 3, borderStartColor: p.green }}>
-            {!!m.author && <Text numberOfLines={1} style={{ fontSize: 12, fontFamily: font.heavy, color: p.green }}>{mine ? t.you : m.author}</Text>}
-            <Text numberOfLines={2} style={{ fontSize: 14, fontFamily: font.regular, color: p.muted, ...alignOwn(m.body) }}>{previewOf(m)}</Text>
+            {!!m.author && <Text numberOfLines={1} style={{ fontSize: 12, ...font.heavy, color: p.green }}>{mine ? t.you : m.author}</Text>}
+            <Text numberOfLines={2} style={{ fontSize: 14, ...font.regular, color: p.muted, ...alignOwn(m.body) }}>{previewOf(m)}</Text>
           </View>
           {/* The six people actually use. Tapping the one you already chose takes it off. */}
           {/* Each circle shrinks to fit a narrow phone (seven at 50 pt need ~400 pt with the sheet's padding). */}
@@ -125,28 +125,37 @@ export function MessageActions(
               <Icon name="plus" size={22} color={p.muted} />
             </Pressable>
           </View>
-          <SheetRow icon="reply" label={t.reply} onPress={() => { onReply(m); onClose(); }} />
-          {canForward && <SheetRow icon="forward" label={t.forward} onPress={() => { later.current = () => onForward(m); onClose(); }} />}
-          {!!(m.body || m.transcript) && <SheetRow icon="copy" label={t.copy} onPress={() => { void Clipboard.setStringAsync(m.body || m.transcript || ''); onClose(); toast(t.copied); }} />}
-          {onSelect && m.id > 0 && <SheetRow icon="check" label={t.pick.start} onPress={() => { onSelect(m); onClose(); }} />}
-          {mine && onInfo && <SheetRow icon="check-double" label={t.msgInfo} onPress={() => { later.current = () => onInfo(m); onClose(); }} />}
-          <SheetRow icon={m.starred ? 'star-fill' : 'star'} label={m.starred ? t.unstar : t.star} onPress={() => run(() => api(`/messages/${m.id}/star`, { body: { on: !m.starred } }))} />
-          {pinned
-            ? <SheetRow icon="pin" label={t.unpinMessage} onPress={() => run(() => api(`/messages/${m.id}/pin`, { method: 'DELETE' }), onPinsChanged)} />
-            : <SheetRow icon="pin" label={t.pinMessage} onPress={() => setPage('pin')} />}
-          {m.id > 0 && <SheetRow icon="bell" label={reminders.some(r => r.id === `${circleId}:${m.id}`) ? t.rem.has : t.rem.title} onPress={() => setPage('remind')} />}
-          {canArchive && <SheetRow icon="sparkle" label={t.archiveThis} onPress={() => run(() => api(`/messages/${m.id}/archive`, { body: {} }), () => toast(t.archiveQueued))} />}
-          {canEdit && <SheetRow icon="pen" label={t.edit} onPress={() => { onEdit(m); onClose(); }} />}
-          <SheetRow icon="hide" label={t.deleteForMe} onPress={() => run(() => api(`/messages/${m.id}/hide`, { body: {} }))} />
-          {canDeleteAll && (!enc || e2ee) && <SheetRow icon="trash" label={t.deleteForEveryone} danger onPress={() => {
-            // Asked first, as on the web; the question comes once this sheet has gone (iOS shows one sheet at a time).
-            later.current = async () => {
-              if (!(await askConfirm({ title: t.deleteForEveryone, body: t.deleteForEveryoneNote, ok: t.deleteForEveryone, danger: true }))) return;
-              try { await removeForAll(m.id); onChanged(); } catch { toast(t.failed); }
-            };
-            onClose();
-          }} />}
-          {!mine && <SheetRow icon="alert" label={t.report} danger onPress={() => setPage('report')} />}
+          {/* The four everyone reaches for, as big tiles; the rest grouped below; deleting and reporting apart, in red. */}
+          <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
+            <QuickTile icon="reply" label={t.reply} onPress={() => { onReply(m); onClose(); }} />
+            {canForward && <QuickTile icon="forward" label={t.forward} onPress={() => { later.current = () => onForward(m); onClose(); }} />}
+            {!!(m.body || m.transcript) && <QuickTile icon="copy" label={t.copy} onPress={() => { void Clipboard.setStringAsync(m.body || m.transcript || ''); onClose(); toast(t.copied); }} />}
+            <QuickTile icon={m.starred ? 'star-fill' : 'star'} label={m.starred ? t.unstar : t.star} onPress={() => run(() => api(`/messages/${m.id}/star`, { body: { on: !m.starred } }))} />
+          </View>
+          <ActionGroup>
+            {onSelect && m.id > 0 && <SheetRow icon="check" label={t.pick.start} onPress={() => { onSelect(m); onClose(); }} />}
+            {mine && onInfo && <SheetRow icon="check-double" label={t.msgInfo} onPress={() => { later.current = () => onInfo(m); onClose(); }} />}
+            {pinned
+              ? <SheetRow icon="pin" label={t.unpinMessage} onPress={() => run(() => api(`/messages/${m.id}/pin`, { method: 'DELETE' }), onPinsChanged)} />
+              : <SheetRow icon="pin" label={t.pinMessage} onPress={() => setPage('pin')} />}
+            {m.id > 0 && <SheetRow icon="bell" label={reminders.some(r => r.id === `${circleId}:${m.id}`) ? t.rem.has : t.rem.title} onPress={() => setPage('remind')} />}
+            {canArchive && <SheetRow icon="sparkle" label={t.archiveThis} onPress={() => run(() => api(`/messages/${m.id}/archive`, { body: {} }), () => toast(t.archiveQueued))} />}
+            {canEdit && <SheetRow icon="pen" label={t.edit} onPress={() => { onEdit(m); onClose(); }} />}
+            <SheetRow icon="hide" label={t.deleteForMe} onPress={() => run(() => api(`/messages/${m.id}/hide`, { body: {} }))} />
+          </ActionGroup>
+          {((canDeleteAll && (!enc || e2ee)) || !mine) && (
+            <ActionGroup>
+              {canDeleteAll && (!enc || e2ee) && <SheetRow icon="trash" label={t.deleteForEveryone} danger onPress={() => {
+                // Asked first, as on the web; the question comes once this sheet has gone (iOS shows one sheet at a time).
+                later.current = async () => {
+                  if (!(await askConfirm({ title: t.deleteForEveryone, body: t.deleteForEveryoneNote, ok: t.deleteForEveryone, danger: true }))) return;
+                  try { await removeForAll(m.id); onChanged(); } catch { toast(t.failed); }
+                };
+                onClose();
+              }} />}
+              {!mine && <SheetRow icon="alert" label={t.report} danger onPress={() => setPage('report')} />}
+            </ActionGroup>
+          )}
         </>
       )}
     </Sheet>
@@ -183,7 +192,7 @@ export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; o
     <Sheet open={!!msg} onClose={onClose} title={t.forwardTo}>
       {!!msg && (
         <View style={{ padding: space.sm, borderRadius: radius.md, backgroundColor: p.paper, marginBottom: space.sm }}>
-          <Text numberOfLines={2} style={{ fontFamily: font.regular, fontSize: 14, color: p.muted }}>{plainText(msg.body)}</Text>
+          <Text numberOfLines={2} style={{ ...font.regular, fontSize: 14, color: p.muted }}>{plainText(msg.body)}</Text>
         </View>
       )}
       {(chats ?? []).map(c => {
@@ -193,7 +202,7 @@ export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; o
             style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: radius.md },
               pressed && { backgroundColor: p.greenSoft }]}>
             <Avatar name={c.name} kind={c.kind} size={40} />
-            <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.medium, fontSize: 16, color: p.ink }}>{c.name}</Text>
+            <Text numberOfLines={1} style={{ flex: 1, ...font.medium, fontSize: 16, color: p.ink }}>{c.name}</Text>
             <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: on ? p.green : p.line, backgroundColor: on ? p.green : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
               {on && <Icon name="check" size={14} color={p.onBrand} />}
             </View>
@@ -219,13 +228,13 @@ export function InfoSheet({ msg, onClose }: { msg: Msg | null; onClose: () => vo
     <View style={{ marginBottom: space.md }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
         <Icon name={icon} size={16} color={tint} />
-        <Text style={{ fontFamily: font.medium, fontSize: 14, color: p.ink }}>{title} · {people.length}</Text>
+        <Text style={{ ...font.medium, fontSize: 14, color: p.ink }}>{title} · {people.length}</Text>
       </View>
       {people.map(x => (
         <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 }}>
           <Avatar name={x.name} size={32} />
-          <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 15, color: p.ink }} numberOfLines={1}>{x.name}</Text>
-          {!!x.at && <Text style={{ fontFamily: font.regular, fontSize: 12, color: p.muted }}>{when(x.at)}</Text>}
+          <Text style={{ flex: 1, ...font.regular, fontSize: 15, color: p.ink }} numberOfLines={1}>{x.name}</Text>
+          {!!x.at && <Text style={{ ...font.regular, fontSize: 12, color: p.muted }}>{when(x.at)}</Text>}
         </View>
       ))}
     </View>
@@ -252,4 +261,23 @@ function previewOf(m: Msg): string {
   const a = m.attachments?.[0];
   if (a) return a.kind === 'image' ? t.photo : a.kind === 'video' ? t.attachVideo : a.name || t.attachFile;
   return cardWord((m as { card?: string | null }).card) || t.photo;
+}
+
+/** One of the four big actions at the top of the message menu. */
+function QuickTile({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => [{ flex: 1, alignItems: 'center', gap: 6, paddingVertical: space.md, borderRadius: 16, backgroundColor: pressed ? p.greenSoft : p.paper },
+        pressed && { transform: [{ scale: 0.97 }] }]}>
+      <Icon name={icon} size={22} color={p.green} />
+      <Text numberOfLines={1} style={{ fontSize: 12.5, ...font.medium, color: p.ink }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A few menu rows on one soft card. */
+function ActionGroup({ children }: { children: ReactNode }) {
+  const p = usePalette();
+  return <View style={{ borderRadius: 18, backgroundColor: p.paper, paddingVertical: 4, paddingHorizontal: 2, marginBottom: space.md }}>{children}</View>;
 }

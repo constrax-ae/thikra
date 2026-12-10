@@ -3,6 +3,7 @@
 // user's country so most people never have to open the picker.
 
 import { AsYouType, getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min';
+import { COUNTRY_NAMES } from './country-names.ts';
 
 export type { CountryCode };
 
@@ -83,8 +84,15 @@ export interface CountryOption { code: CountryCode; name: string; dial: string; 
 /** Every country, named in the given language and sorted by that name. */
 export function listCountries(locale: string): CountryOption[] {
   let names: Intl.DisplayNames | null = null;
-  try { names = new Intl.DisplayNames([locale], { type: 'region' }); } catch { /* unknown locale: fall back to codes */ }
+  try { names = new Intl.DisplayNames([locale], { type: 'region' }); } catch { /* no region names here (Hermes): the table below */ }
+  // The engine's own name when it has one, else the built-in table (Arabic for Arabic, English for every other language).
+  const nameOf = (code: string) => {
+    const own = (() => { try { return names?.of(code); } catch { return undefined; } })();
+    if (own && own !== code) return own;
+    const t = COUNTRY_NAMES[code];
+    return t ? (locale.startsWith('ar') ? t[1] : t[0]) : code;
+  };
   return getCountries()
-    .map(code => ({ code, name: names?.of(code) ?? code, dial: getCountryCallingCode(code), flag: flagEmoji(code) }))
+    .map(code => ({ code, name: nameOf(code), dial: getCountryCallingCode(code), flag: flagEmoji(code) }))
     .sort((a, b) => a.name.localeCompare(b.name, locale));
 }

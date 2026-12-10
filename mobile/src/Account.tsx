@@ -3,13 +3,14 @@ import { callingCode, flagEmoji } from '../../core/phone.ts';
 import { deviceCountry, withCountry } from './country';
 import { alignOwn } from './textDir';
 import { e2eeProblem, useE2ee } from './e2ee';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Notices } from './Notices';
 import { AboutCard, EmailCard, LastSeenCard, PushCard, SessionsPanel } from './AccountExtras';
 import { StarredAll, type StarHit } from './Starred';
 import { StorageByChat } from './Storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { setPreviewsLocal } from './Cards';
 import { api, apiForm, ApiError, avatarSource, openRemote, type Me } from './api';
 import * as ImagePicker from 'expo-image-picker';
 import { hasCamera } from './Attach';
@@ -19,6 +20,7 @@ import { LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
+import { Aurora, BRAND_DEEP } from './Aurora';
 import { AppHeader, Avatar, Badge, Button, Card, FadeIn, ListRow, Muted, Sheet, SheetRow, Toggle, Txt } from './ui';
 import { askConfirm, toast } from './feedback';
 import { elevation, font, radius, space, useIsDark, usePalette } from './theme';
@@ -43,7 +45,10 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
   const [receipts, setReceipts] = useState(!!me.read_receipts);
   const [preview, setPreview] = useState(!!me.push_preview);
   const [keepArchived, setKeepArchived] = useState(me.keep_archived !== 0);
-  useEffect(() => { setReceipts(!!me.read_receipts); setPreview(!!me.push_preview); setKeepArchived(me.keep_archived !== 0); }, [me]);
+  // Link previews (plan §15). It belongs to the account, so the choice follows the person to the web; this phone
+  // also keeps it where Cards.previewsOn() looks, so a card stops being asked for and shown at once.
+  const [previews, setPreviews] = useState(me.link_previews !== 0);
+  useEffect(() => { setReceipts(!!me.read_receipts); setPreview(!!me.push_preview); setKeepArchived(me.keep_archived !== 0); setPreviews(me.link_previews !== 0); setPreviewsLocal(me.link_previews !== 0); }, [me]);
   // Circles you deleted, restorable for 90 days (the web's "Recently deleted").
   const [deleted, setDeleted] = useState<Array<{ id: number; name: string; daysLeft: number }>>([]);
   const loadDeleted = () => api<Array<{ id: number; name: string; daysLeft: number }>>('/me/deleted-circles').then(setDeleted).catch(() => {});
@@ -87,20 +92,29 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
         <ProfileCard me={me} onChanged={onChanged} />
       </FadeIn>
 
-      <FadeIn delay={60} style={{ gap: 10 }}>
-        <MenuRow icon="star" tint="#b98a2f" label={t.rowStarred} sub={t.subStarred} onPress={() => setPanel('starred')} />
-        <MenuRow icon="key" tint="#2f7d64" label={t.rowAccount} sub={t.subAccount} onPress={() => setPanel('account')} />
-        <MenuRow icon="lock" tint="#3b82f6" label={t.rowPrivacy} sub={t.subPrivacy} onPress={() => setPanel('privacy')} />
-        <MenuRow icon="shield" tint="#0f766e" label={t.rowSessions} sub={t.subSessions} onPress={() => setPanel('sessions')} />
-        {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
-        {(e2eeOn || e2eeProblem() === 'device_revoked') && <MenuRow icon="key" tint="#1f4d3f" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} />}
-        <MenuRow icon="chart" tint="#0369a1" label={t.rowStorage} sub={t.subStorage} onPress={() => setPanel('storage')} />
-        <MenuRow icon="palette" tint="#8b5cf6" label={t.rowAppearance} sub={themes.find(x => x.value === prefs.theme)?.label} onPress={() => setPanel('appearance')} />
-        <MenuRow icon="globe" tint="#0e9f9a" label={t.languageTitle} sub={LANG_INFO[current].name} onPress={() => setPanel('language')} />
-        <MenuRow icon="bell" tint="#d97706" label={t.rowNotifications} sub={t.subNotifications} onPress={() => setPanel('notifications')} />
-        <MenuRow icon="help" tint="#64748b" label={t.rowHelp} sub={t.subHelp} onPress={() => setPanel('help')} />
-        <MenuRow icon="envelope" tint="#b98a2f" label={t.sealedTitle} sub={t.subSealed} onPress={onSealed} />
-        <MenuRow icon="heart" tint="#e11d48" label={t.rowInvite} sub={t.subInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
+      {/* The settings in a few groups, each one card with thin lines between its rows, the way a phone lays out its own. */}
+      <FadeIn delay={60} style={{ gap: space.lg }}>
+        <MenuGroup>
+          <MenuRow icon="star" tint="#c8962c" label={t.rowStarred} sub={t.subStarred} onPress={() => setPanel('starred')} last />
+        </MenuGroup>
+        <MenuGroup>
+          <MenuRow icon="key" tint="#2f7d64" label={t.rowAccount} sub={t.subAccount} onPress={() => setPanel('account')} />
+          <MenuRow icon="lock" tint="#3b82f6" label={t.rowPrivacy} sub={t.subPrivacy} onPress={() => setPanel('privacy')} />
+          <MenuRow icon="shield" tint="#0f766e" label={t.rowSessions} sub={t.subSessions} onPress={() => setPanel('sessions')} last={!(e2eeOn || e2eeProblem() === 'device_revoked')} />
+          {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
+          {(e2eeOn || e2eeProblem() === 'device_revoked') && <MenuRow icon="key" tint="#1f4d3f" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} last />}
+        </MenuGroup>
+        <MenuGroup>
+          <MenuRow icon="chart" tint="#0369a1" label={t.rowStorage} sub={t.subStorage} onPress={() => setPanel('storage')} />
+          <MenuRow icon="palette" tint="#8b5cf6" label={t.rowAppearance} sub={themes.find(x => x.value === prefs.theme)?.label} onPress={() => setPanel('appearance')} />
+          <MenuRow icon="globe" tint="#0e9f9a" label={t.languageTitle} sub={LANG_INFO[current].name} onPress={() => setPanel('language')} />
+          <MenuRow icon="bell" tint="#d97706" label={t.rowNotifications} sub={t.subNotifications} onPress={() => setPanel('notifications')} last />
+        </MenuGroup>
+        <MenuGroup>
+          <MenuRow icon="help" tint="#64748b" label={t.rowHelp} sub={t.subHelp} onPress={() => setPanel('help')} />
+          <MenuRow icon="envelope" tint="#b98a2f" label={t.sealedTitle} sub={t.subSealed} onPress={onSealed} />
+          <MenuRow icon="heart" tint="#e11d48" label={t.rowInvite} sub={t.subInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} last />
+        </MenuGroup>
       </FadeIn>
 
       {deleted.length > 0 && (
@@ -120,18 +134,10 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
         </FadeIn>
       )}
 
-      <View style={{ gap: 10, marginTop: space.sm }}>
-        <Pressable onPress={() => { void signOut(); }} accessibilityRole="button"
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, borderWidth: 1.5, borderColor: p.danger }, pressed && { backgroundColor: p.dangerSoft }]}>
-          <Icon name="arrow-back" size={18} color={p.danger} />
-          <Txt weight="medium" style={{ color: p.danger }}>{t.logout}</Txt>
-        </Pressable>
-        <Pressable onPress={confirmDelete} accessibilityRole="button"
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, backgroundColor: p.dangerFill }, pressed && { opacity: 0.85 }]}>
-          <Icon name="trash" size={18} color="#fff" />
-          <Txt weight="medium" style={{ color: '#fff' }}>{t.deleteTitle}</Txt>
-        </Pressable>
-      </View>
+      <MenuGroup>
+        <MenuRow icon="arrow-back" tint={p.danger} label={t.logout} onPress={() => { void signOut(); }} danger />
+        <MenuRow icon="trash" tint={p.danger} label={t.deleteTitle} onPress={confirmDelete} danger last />
+      </MenuGroup>
 
       <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.aboutApp}</Muted>
 
@@ -169,6 +175,8 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
           <LastSeenCard me={me} onChanged={onChanged} />
           <Toggle label={t.readReceipts} note={t.readReceiptsNote} value={receipts} onChange={v => { setReceipts(v); void save({ read_receipts: v }, () => setReceipts(!v)); }} />
           <Toggle label={t.keepArchived} note={t.keepArchivedNote} value={keepArchived} onChange={v => { setKeepArchived(v); void save({ keep_archived: v }, () => setKeepArchived(!v)); }} />
+          <Toggle label={t.linkPreviews} note={t.linkPreviewsNote} value={previews}
+            onChange={v => { setPreviews(v); setPreviewsLocal(v); void save({ link_previews: v }, () => { setPreviews(!v); setPreviewsLocal(!v); }); }} />
           <Toggle label={t.voiceNext.label} note={t.voiceNext.note} value={prefs.voiceNext} onChange={v => void setPref('voiceNext', v)} />
         </View>
       </Sheet>
@@ -268,7 +276,7 @@ function Support() {
     catch (e) { setMsg(e instanceof ApiError && e.code === 'too_many_open' ? t.supportTooMany : t.failed); }
     finally { setBusy(false); }
   }
-  const input = { borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper };
+  const input = { borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper };
   return (
     <View style={{ gap: space.md, paddingBottom: space.sm }}>
       <Muted>{t.aboutApp}</Muted>
@@ -324,7 +332,7 @@ function ChangeNumber({ onDone }: { onDone: () => void }) {
     try { await api('/me/phone/confirm', { body: { phone: withCountry(phone.trim()), code: value } }); setDone(true); setStep('idle'); setPhone(''); setCode(''); onDone(); }
     catch (e) { fail(e); setCode(''); } finally { setBusy(false); }
   }
-  const input = { height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper, writingDirection: 'ltr' as const, textAlign: 'left' as const };
+  const input = { height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper, writingDirection: 'ltr' as const, textAlign: 'left' as const };
   return (
     <Card style={{ gap: space.sm }}>
       <Txt weight="medium">{t.changeMyNumber}</Txt>
@@ -400,21 +408,30 @@ function lighten(hex: string, by: number) {
   const n = parseInt(hex.slice(1), 16), mix = (c: number) => Math.round(c + (255 - c) * by);
   return `#${[n >> 16, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('')}`;
 }
-function MenuRow({ icon, tint: base, label, sub, onPress }: { icon: IconName; tint: string; label: string; sub?: string; onPress: () => void }) {
+/** A card holding a few rows of settings. */
+function MenuGroup({ children }: { children: ReactNode }) {
   const p = usePalette();
-  const tint = useIsDark() ? lighten(base, 0.45) : base;
+  return <View style={[{ borderRadius: 18, backgroundColor: p.card, overflow: 'hidden' }, elevation(p, 1)]}>{children}</View>;
+}
+
+/** One setting: a small filled tile with a white icon (as the phone's own settings draw them), its name and a hint. */
+function MenuRow({ icon, tint: base, label, sub, onPress, last, danger }: { icon: IconName; tint: string; label: string; sub?: string; onPress: () => void; last?: boolean; danger?: boolean }) {
+  const p = usePalette();
+  const tint = useIsDark() && !danger ? lighten(base, 0.2) : base;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: 14, borderRadius: 16, backgroundColor: p.card,
-        borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 1), pressed && { backgroundColor: p.greenSoft }]}>
-      <View style={{ width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: `${tint}1f` }}>
-        <Icon name={icon} size={20} color={tint} />
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: 14 }, pressed && { backgroundColor: p.greenSoft }]}>
+      <View style={{ width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: danger ? p.dangerSoft : tint }}>
+        <Icon name={icon} size={18} color={danger ? p.danger : '#fff'} />
       </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt weight="medium">{label}</Txt>
-        {!!sub && <Muted numberOfLines={2} style={{ fontSize: 13, marginTop: 1 }}>{sub}</Muted>}
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: sub ? 11 : 15, paddingEnd: 14,
+        borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt style={{ fontSize: 16, ...font.medium, color: danger ? p.danger : p.ink }}>{label}</Txt>
+          {!!sub && <Muted numberOfLines={2} style={{ fontSize: 13, marginTop: 1 }}>{sub}</Muted>}
+        </View>
+        {!danger && <Icon name="chevron" size={15} color={p.muted} rotate={FORWARD} />}
       </View>
-      <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
     </Pressable>
   );
 }
@@ -481,11 +498,12 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
   }
 
   return (
-    <View style={[{ marginTop: 56, paddingTop: 60, paddingBottom: space.lg, paddingHorizontal: space.lg, alignItems: 'center', borderRadius: 20, backgroundColor: p.card,
-      borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 2)]}>
-      {/* The picture, rising out of the card's top edge. */}
+    <View style={[{ marginTop: 56, paddingTop: 62, paddingBottom: space.xl, paddingHorizontal: space.lg, alignItems: 'center', borderRadius: 24, backgroundColor: BRAND_DEEP }, elevation(p, 3)]}>
+      {/* The brand's own light behind the name: the same living background as the sign-in screen. */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 24, overflow: 'hidden' }]}><Aurora /></View>
+      {/* The picture, rising out of the card's top edge, in a gold ring. */}
       <Pressable onPress={() => setPhotoOpen(true)} accessibilityRole="button" accessibilityLabel={t.profilePhoto} disabled={busy}
-        style={[{ position: 'absolute', top: -52, width: 104, height: 104, borderRadius: 52, borderWidth: 4, borderColor: p.card, backgroundColor: p.card,
+        style={[{ position: 'absolute', top: -52, width: 106, height: 106, borderRadius: 53, borderWidth: 3, borderColor: '#e8b85a', backgroundColor: p.card,
           alignItems: 'center', justifyContent: 'center' }, elevation(p, 3)]}>
         <Avatar name={me.name} size={96} photo={photo} />
         <View style={{ position: 'absolute', right: -2, bottom: -2, width: 32, height: 32, borderRadius: 16, backgroundColor: p.brand, borderWidth: 3, borderColor: p.card,
@@ -496,21 +514,21 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
 
       <Pressable onPress={() => setNameOpen(true)} accessibilityRole="button" accessibilityLabel={t.editName} hitSlop={8}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Txt size="title" weight="heavy" numberOfLines={1} style={{ fontSize: 24 }}>{me.name}</Txt>
-        <Icon name="pen" size={15} color={p.muted} />
+        <Txt weight="heavy" numberOfLines={1} style={{ fontSize: 26, lineHeight: 34, color: '#fdf8ec' }}>{me.name}</Txt>
+        <Icon name="pen" size={15} color="#e9dfc6" />
       </Pressable>
-      <Txt style={{ marginTop: 6, fontSize: 16, color: p.muted, writingDirection: 'ltr', letterSpacing: 0.3 }}>{ltr(prettyPhone(me.phone))}</Txt>
+      <Txt style={{ marginTop: 4, fontSize: 16, color: '#e9dfc6', writingDirection: 'ltr', letterSpacing: 0.4 }}>{ltr(prettyPhone(me.phone))}</Txt>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: space.md }}>
         {!!since && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: p.greenSoft }}>
-            <Icon name="calendar" size={12} color={p.green} />
-            <Text style={{ fontSize: 12, fontFamily: font.medium, color: p.green }}>{t.memberSince.replace('{d}', since)}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40' }}>
+            <Icon name="calendar" size={12} color="#f0d28a" />
+            <Text style={{ fontSize: 12.5, ...font.medium, color: '#fdf8ec' }}>{t.memberSince.replace('{d}', since)}</Text>
           </View>
         )}
         {!!me.has_pin && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: p.greenSoft }}>
-            <Icon name="lock" size={12} color={p.green} />
-            <Text style={{ fontSize: 12, fontFamily: font.medium, color: p.green }}>PIN</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40' }}>
+            <Icon name="lock" size={12} color="#f0d28a" />
+            <Text style={{ fontSize: 12.5, ...font.medium, color: '#fdf8ec' }}>PIN</Text>
           </View>
         )}
       </View>
@@ -523,7 +541,7 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
       <Sheet open={nameOpen} onClose={() => setNameOpen(false)} title={t.editName}>
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.name} placeholderTextColor={p.muted}
-            style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper }} />
+            style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, ...font.regular, color: p.ink, backgroundColor: p.paper }} />
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button label={t.cancel} kind="ghost" onPress={() => { setName(me.name); setNameOpen(false); }} style={{ flex: 1 }} />
             <Button label={t.saveName} onPress={() => { void saveName(); }} disabled={!name.trim()} style={{ flex: 1 }} />

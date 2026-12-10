@@ -4,9 +4,9 @@
 //  - "Add members": WhatsApp's multi-select for a group. Whoever is on Tamtim is added (or invited, when they do
 //    not share a chat with you yet); the rest get an invite link by SMS or WhatsApp.
 //
-// The address book never leaves the phone: see src/contacts.ts for what is sent and what is not.
+// The address book never leaves the phone: see src/addressBook.ts for what is sent and what is not.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError, avatarSource, type Chat, type CircleDetail } from './api';
 import { API_URL } from './config';
@@ -16,14 +16,17 @@ import { toast } from './feedback';
 import { iso, t } from './i18n';
 import { Icon } from './icons';
 import { openChat } from './nav';
-import { Avatar, Button, Card, EmptyState, Field, IconButton, ListSkeleton, Muted, Press, SectionLabel, Txt } from './ui';
-import { radius, space, usePalette } from './theme';
+import { Avatar, Button, Card, EmptyState, Field, IconButton, ListSkeleton, Muted, Press, SectionLabel, Sheet, SheetRow, Txt } from './ui';
+import { NATIVE_DRIVER, font, radius, space, usePalette } from './theme';
+import { motionOn } from './prefs';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
 /** How many people the server takes in one "add members" call (server/routes/contacts.ts). */
 const MAX_ADD = 50;
 
 type Phase = 'asking' | 'denied' | 'reading' | 'ready' | 'failed';
+/** A person the server already counts as someone you know (GET /api/people): a circle, a group, or a private chat. */
+interface Person { id: number; name: string; via: string; avatarAt?: string | null; chatId: number | null }
 
 /**
  * Reads the address book once and asks the server which of those people are here. Shared by the
@@ -59,71 +62,85 @@ const matches = (q: string, ...fields: Array<string | undefined>) =>
 /** The card that stands in for the list while there is nothing to show: the permission question, or the waiting. */
 function Gate({ phase, onRetry }: { phase: Phase; onRetry: () => void }) {
   const p = usePalette();
-  if (phase === 'reading' || phase === 'asking') {
-    return (
-      <View style={{ gap: space.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <ActivityIndicator size="small" color={p.green} /><Muted>{t.contacts.reading}</Muted>
-        </View>
-        <ListSkeleton rows={5} />
-      </View>
-    );
-  }
+  const waiting = phase === 'reading' || phase === 'asking';
+  // A soft ring that keeps widening around the icon while the address book is read: alive, without a spinner.
+  const ring = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!waiting || !motionOn()) return;
+    const l = Animated.loop(Animated.timing(ring, { toValue: 1, duration: 1600, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }));
+    l.start();
+    return () => { l.stop(); ring.setValue(0); };
+  }, [waiting, ring]);
   return (
-    <Card>
-      <View style={{ gap: space.md }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Icon name="lock" size={17} color={p.green} />
-          <Txt weight="medium" style={{ flex: 1 }}>{t.contacts.allow}</Txt>
+    <View style={{ gap: space.xl }}>
+      <Card style={{ alignItems: 'center', paddingVertical: space.xl + 4, paddingHorizontal: space.xl, gap: space.md }}>
+        <View style={{ width: 96, height: 96, alignItems: 'center', justifyContent: 'center' }}>
+          {waiting && (
+            <Animated.View style={{ position: 'absolute', width: 96, height: 96, borderRadius: 48, borderWidth: 2, borderColor: p.gold,
+              opacity: ring.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }), transform: [{ scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1.15] }) }] }} />
+          )}
+          <View style={{ width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
+            <Icon name={waiting ? 'group' : 'lock'} size={32} color={p.onBrand} />
+          </View>
         </View>
-        <Muted style={{ lineHeight: 20 }}>{t.contacts.why}</Muted>
-        {phase === 'denied' && <Muted style={{ lineHeight: 20 }}>{t.contacts.denied}</Muted>}
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Button label={t.contacts.allow} onPress={onRetry} style={{ flex: 1 }} />
-          {phase === 'denied' && <Button label={t.contacts.openSettings} kind="ghost" onPress={() => { void Linking.openSettings(); }} style={{ flex: 1 }} />}
-        </View>
-      </View>
-    </Card>
+        <Txt weight="heavy" style={{ fontSize: 20, lineHeight: 27, textAlign: 'center' }}>{waiting ? t.contacts.reading : t.contacts.allow}</Txt>
+        <Muted style={{ textAlign: 'center', lineHeight: 21, fontSize: 14.5 }}>{t.contacts.why}</Muted>
+        {phase === 'denied' && <Muted style={{ textAlign: 'center', lineHeight: 21, fontSize: 14.5 }}>{t.contacts.denied}</Muted>}
+        {!waiting && (
+          <View style={{ alignSelf: 'stretch', gap: space.sm, marginTop: space.sm }}>
+            <Button label={t.contacts.allow} onPress={onRetry} />
+            {phase === 'denied' && <Button label={t.contacts.openSettings} kind="ghost" onPress={() => { void Linking.openSettings(); }} />}
+          </View>
+        )}
+      </Card>
+      {/* Where the people will appear, faintly. */}
+      {waiting && <View style={{ opacity: 0.5 }}><ListSkeleton rows={4} /></View>}
+    </View>
   );
 }
 
-/** One contact who is on Tamtim: their Tamtim name and picture, and the name you keep for them when it differs. */
-function KnownRow({ person, right, onPress }: { person: Known; right?: React.ReactNode; onPress?: () => void }) {
+/** A person on Tamtim: their own name and picture, with one line under it saying how you know them. */
+function KnownRow({ person, second, right, onPress }: { person: { id: number; name: string; avatarAt: string | null }; second: string; right?: React.ReactNode; onPress?: () => void }) {
   const p = usePalette();
-  const second = person.contactName && person.contactName !== person.name ? person.contactName : person.e164;
   return (
     <Press onPress={onPress} label={person.name}
       style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm + 2 }}>
-      <Avatar name={person.name} size={46} photo={avatarSource(person.id, person.avatarAt)} />
+      <Avatar name={person.name} size={48} photo={avatarSource(person.id, person.avatarAt)} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt weight="medium" numberOfLines={1}>{person.name}</Txt>
-        <Muted numberOfLines={1} style={{ fontSize: 13 }}>{iso(second)}</Muted>
+        <Txt numberOfLines={1} style={{ fontSize: 16.5, ...font.bold }}>{person.name}</Txt>
+        <Muted numberOfLines={1} style={{ fontSize: 13.5 }}>{iso(second)}</Muted>
       </View>
-      {right ?? <Icon name="chats" size={19} color={p.muted} />}
+      {right ?? (
+        <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
+          <Icon name="chats" size={18} color={p.onBrand} />
+        </View>
+      )}
     </Press>
   );
 }
 
-/** The SMS and WhatsApp buttons for a number with no account: the only thing we can offer them is the link. */
+/** A number with no account: one Invite button, then SMS or WhatsApp (the only thing we can offer them is the link). */
 function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
+  const [open, setOpen] = useState(false);
   const digits = person.e164.replace(/[^\d+]/g, '');
   const wa = digits.replace(/^\+/, '');
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm + 2 }}>
-      <Avatar name={person.name} size={40} />
+      <Avatar name={person.name} size={44} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt weight="medium" numberOfLines={1}>{person.name}</Txt>
-        <Muted numberOfLines={1} style={{ fontSize: 13 }}>{iso(person.raw)}</Muted>
+        <Txt numberOfLines={1} style={{ fontSize: 16, ...font.medium }}>{person.name}</Txt>
+        <Muted numberOfLines={1} style={{ fontSize: 13.5, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
       </View>
-      <Press label={`${t.contacts.invite} SMS`} onPress={() => { void Linking.openURL(`sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`); }}
-        style={{ paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, backgroundColor: p.greenSoft }}>
-        <Txt size="small" weight="medium" color="green">SMS</Txt>
+      <Press label={`${t.contacts.invite} ${person.name}`} onPress={() => setOpen(true)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.2, borderColor: p.gold }}>
+        <Icon name="plus" size={14} color={p.goldDark} />
+        <Txt size="small" weight="heavy" style={{ color: p.goldDark }}>{t.contacts.invite}</Txt>
       </Press>
-      <Press label={`${t.contacts.invite} WhatsApp`} onPress={() => { void Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`); }}
-        style={{ paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, backgroundColor: p.greenSoft }}>
-        <Txt size="small" weight="medium" color="green">WhatsApp</Txt>
-      </Press>
+      <Sheet open={open} onClose={() => setOpen(false)} title={`${t.contacts.invite} ${person.name}`}>
+        <SheetRow icon="envelope" label="SMS" chevron onPress={() => { setOpen(false); void Linking.openURL(`sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`); }} />
+        <SheetRow icon="chats" label="WhatsApp" chevron onPress={() => { setOpen(false); void Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`); }} />
+      </Sheet>
     </View>
   );
 }
@@ -137,17 +154,31 @@ export function Contacts({ onBack }: { onBack: () => void }) {
   const { phase, here, away, retry } = useContacts(true);
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<number | null>(null);
+  // The people Tamtim already knows you know: everyone in your circles and groups, and everyone you have a private
+  // chat with. That last part is what keeps someone you started a chat with by number in this list even when their
+  // number was never in your address book.
+  const [known, setKnown] = useState<Person[]>([]);
+  useEffect(() => { api<Person[]>('/people').then(setKnown).catch(() => {}); }, []);
   const q = query.trim().toLowerCase();
-  const mine = useMemo(() => here.filter(x => matches(q, x.name, x.contactName, x.e164)), [here, q]);
+  const rows = useMemo(() => {
+    const fromBook = here.map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt, e164: x.e164, chatId: null as number | null,
+      second: x.contactName && x.contactName !== x.name ? x.contactName : x.e164 }));
+    const seen = new Set(fromBook.map(x => x.id));
+    const fromTamtim = known.filter(x => !seen.has(x.id))
+      .map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt ?? null, e164: undefined, chatId: x.chatId, second: x.via || t.contacts.viaChat }));
+    return [...fromBook, ...fromTamtim].sort((a, b) => a.name.localeCompare(b.name));
+  }, [here, known]);
+  const mine = useMemo(() => rows.filter(x => matches(q, x.name, x.second)), [rows, q]);
   const rest = useMemo(() => away.filter(x => matches(q, x.name, x.raw, x.e164)), [away, q]);
   const inviteText = t.contacts.inviteText.replace('{link}', API_URL);
 
-  async function open(person: Known) {
+  async function open(person: { id: number; name: string; e164?: string; chatId?: number | null }) {
     setBusy(person.id);
     try {
-      // The chat may be brand new, so the row for it is fetched from the chat list the same way the home screen does.
-      // By the number in the address book, as "New chat" does: the user-id route is only for people who share a group with you.
-      const { id } = await openDirect({ phone: person.e164 });
+      // Three ways in, in the order of what is known about this row: the chat we already have; the number from the
+      // address book, as "New chat" does; or their id, which the server accepts only for someone you share a group
+      // with. The chat may be brand new, so its row is fetched from the chat list the way the home screen does.
+      const id = person.chatId ?? (await openDirect(person.e164 ? { phone: person.e164 } : { userId: person.id })).id;
       const row = (await api<Chat[]>('/circles').catch(() => [])).find(c => c.id === id);
       if (row) openChat(row); else toast(t.failed);
     } catch (e) { fail(e); } finally { setBusy(null); }
@@ -155,17 +186,19 @@ export function Contacts({ onBack }: { onBack: () => void }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.paper }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + 4, paddingHorizontal: space.sm, minHeight: 56 + inset.top }}>
+      <View style={{ paddingTop: inset.top + 4, paddingHorizontal: space.sm }}>
         <IconButton name="arrow-back" label={t.back} onPress={onBack} />
-        <Txt size="bodyLg" weight="medium" style={{ flex: 1 }} numberOfLines={1}>{t.contacts.title}</Txt>
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.lg, paddingBottom: space.xxl * 2 }}>
-        <Muted>{t.contacts.sub}</Muted>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingTop: 0, gap: space.lg, paddingBottom: space.xxl * 2 }}>
+        <View style={{ gap: 4 }}>
+          <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 32, lineHeight: 40, letterSpacing: -0.4 }}>{t.contacts.title}</Txt>
+          <Muted style={{ fontSize: 15 }}>{t.contacts.sub}</Muted>
+        </View>
         {phase !== 'ready' ? <Gate phase={phase} onRetry={retry} /> : (
           <>
-            {here.length + away.length > 8 && <Field value={query} onChange={setQuery} icon="search" placeholder={t.contacts.searchPh} autoCapitalize="none" />}
-            {here.length === 0 && away.length === 0 ? <Muted>{t.contacts.emptyBook}</Muted> : null}
-            {here.length === 0 && away.length > 0 && (
+            {rows.length + away.length > 8 && <Field value={query} onChange={setQuery} icon="search" placeholder={t.contacts.searchPh} autoCapitalize="none" />}
+            {rows.length === 0 && away.length === 0 ? <Muted>{t.contacts.emptyBook}</Muted> : null}
+            {rows.length === 0 && away.length > 0 && (
               <EmptyState icon="group" title={t.contacts.noneTitle} body={t.contacts.noneBody} />
             )}
             {mine.length > 0 && (
@@ -174,7 +207,7 @@ export function Contacts({ onBack }: { onBack: () => void }) {
                 <Card padded={false}>
                   {mine.map((x, i) => (
                     <View key={x.id} style={i > 0 ? divider(p) : undefined}>
-                      <KnownRow person={x} onPress={() => { void open(x); }}
+                      <KnownRow person={x} second={x.second} onPress={() => { void open(x); }}
                         right={busy === x.id ? <ActivityIndicator size="small" color={p.green} /> : undefined} />
                     </View>
                   ))}
@@ -264,7 +297,7 @@ export function AddMembers({ chat, detail, reload }: { chat: Chat; detail: Circl
             <Card padded={false}>
               {mine.map((x, i) => (
                 <View key={x.id} style={i > 0 ? divider(p) : undefined}>
-                  <KnownRow person={x} onPress={() => toggle(x.id)}
+                  <KnownRow person={x} second={x.contactName && x.contactName !== x.name ? x.contactName : x.e164} onPress={() => toggle(x.id)}
                     right={
                       <View style={{ width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
                         borderWidth: 1.5, borderColor: chosen.has(x.id) ? p.brand : p.line, backgroundColor: chosen.has(x.id) ? p.brand : 'transparent' }}>

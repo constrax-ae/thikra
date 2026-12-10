@@ -217,7 +217,7 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
         </View>
         <Pressable onPress={cycle} accessibilityRole="button" accessibilityLabel={`${t.playbackSpeed} ${speed}×`} hitSlop={8}
           style={({ pressed }) => ({ height: 28, minWidth: 44, paddingHorizontal: 8, borderRadius: radius.pill, backgroundColor: `${ink}1c`, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.95 : 1 }] })}>
-          <Text style={{ fontSize: 12, fontFamily: font.medium, color: ink, fontVariant: ['tabular-nums'] }}>{speed}×</Text>
+          <Text style={{ fontSize: 12, ...font.medium, color: ink, fontVariant: ['tabular-nums'] }}>{speed}×</Text>
         </Pressable>
       </View>
       {/* Length (and whether it was listened to), the text, and the bubble's time and ticks, on one line. */}
@@ -225,19 +225,19 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} accessibilityLabel={played ? t.voicePlayed : t.voiceNotPlayed}>
           {!mine && !played && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: accent }} />}
           <Icon name="mic" size={12} color={played ? accent : quiet} />
-          <Text style={{ fontSize: 11, fontFamily: font.regular, color: quiet, fontVariant: ['tabular-nums'] }}>{time}</Text>
+          <Text style={{ fontSize: 11, ...font.regular, color: quiet, fontVariant: ['tabular-nums'] }}>{time}</Text>
         </View>
         {!!msg.transcript?.trim() && (
           <Pressable onPress={() => setShowText(v => !v)} accessibilityRole="button" accessibilityState={{ expanded: showText }} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
             <Icon name="down" size={13} color={p.green} rotate={showText ? 180 : 0} />
-            <Text style={{ fontSize: 11, fontFamily: font.medium, color: p.green }}>{showText ? t.hideTranscript : t.showTranscript}</Text>
+            <Text style={{ fontSize: 11, ...font.medium, color: p.green }}>{showText ? t.hideTranscript : t.showTranscript}</Text>
           </Pressable>
         )}
         <View style={{ flex: 1 }} />
         {meta}
       </View>
       {showText && !!msg.transcript && (
-        <Text style={{ marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: `${ink}14`, fontSize: 14, fontFamily: font.regular, color: ink, lineHeight: 21, ...alignOwn(msg.transcript) }}>{msg.transcript}</Text>
+        <Text style={{ marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: `${ink}14`, fontSize: 14, ...font.regular, color: ink, lineHeight: 21, ...alignOwn(msg.transcript) }}>{msg.transcript}</Text>
       )}
     </View>
   );

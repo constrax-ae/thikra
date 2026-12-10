@@ -218,8 +218,8 @@ export function AttachTray(
       {/* Header: what is being sent, to whom and how big; close on the right. */}
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md }}>
         <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={{ fontFamily: font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
-          {!!sub && <Text numberOfLines={1} style={{ fontFamily: font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{sub}</Text>}
+          <Text accessibilityRole="header" style={{ ...font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
+          {!!sub && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{sub}</Text>}
         </View>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
           style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
@@ -234,7 +234,7 @@ export function AttachTray(
           {cur.isFile ? (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: p.greenSoft, padding: space.lg }}>
               <Icon name="file" size={48} color={p.green} />
-              <Text numberOfLines={2} style={{ fontFamily: font.medium, fontSize: 15, color: p.ink, textAlign: 'center' }}>{cur.name}</Text>
+              <Text numberOfLines={2} style={{ ...font.medium, fontSize: 15, color: p.ink, textAlign: 'center' }}>{cur.name}</Text>
             </View>
           ) : (
             <Image source={{ uri: cur.isVideo ? frames[cur.uri] ?? cur.uri : cur.uri }} accessibilityLabel={cur.name} resizeMode="cover"
@@ -249,7 +249,7 @@ export function AttachTray(
           )}
           {isPhoto(cur) && (
             <View style={{ position: 'absolute', top: 14, right: 14, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: 'rgba(31,77,63,0.92)', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: font.heavy, fontSize: 14, color: '#fff' }}>{quality === 'original' ? 'HD' : 'SD'}</Text>
+              <Text style={{ ...font.heavy, fontSize: 14, color: '#fff' }}>{quality === 'original' ? 'HD' : 'SD'}</Text>
             </View>
           )}
           {isPhoto(cur) && !!cur.w && !!cur.h && (
@@ -294,7 +294,7 @@ export function AttachTray(
               {(['standard', 'original'] as Quality[]).map(q => (
                 <Pressable key={q} onPress={() => { setQuality(q); saveQuality(q); }} accessibilityRole="radio" accessibilityState={{ checked: quality === q }}
                   style={[{ flex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, quality === q && { backgroundColor: p.card, ...elevation(p, 1) }]}>
-                  <Text style={{ fontFamily: quality === q ? font.heavy : font.medium, fontSize: 15, color: quality === q ? p.ink : p.muted }}>{q === 'standard' ? t.qualityStandard : t.qualityHd}</Text>
+                  <Text style={{ ...(quality === q ? font.heavy : font.medium), fontSize: 15, color: quality === q ? p.ink : p.muted }}>{q === 'standard' ? t.qualityStandard : t.qualityHd}</Text>
                 </Pressable>
               ))}
             </View>
@@ -304,7 +304,7 @@ export function AttachTray(
               style={{ flex: 1, height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, borderRadius: 26, borderWidth: 1.5,
                 borderColor: once ? p.green : p.line, backgroundColor: once ? p.greenSoft : p.paper }}>
               <Icon name="once" size={20} color={once ? p.green : p.ink} />
-              <Text style={{ fontFamily: once ? font.heavy : font.medium, fontSize: 15, color: once ? p.green : p.ink }}>{t.priv.viewOnce}</Text>
+              <Text style={{ ...(once ? font.heavy : font.medium), fontSize: 15, color: once ? p.green : p.ink }}>{t.priv.viewOnce}</Text>
             </Pressable>
           )}
         </View>
@@ -318,7 +318,7 @@ export function AttachTray(
               value={caption} onChangeText={setCaption} placeholder={t.addCaption} placeholderTextColor={p.muted}
               accessibilityLabel={t.addCaption} multiline maxLength={4000} autoComplete="off" textContentType="none" importantForAutofill="no"
               style={{ flex: 1, minHeight: 56, maxHeight: 120, borderWidth: 1, borderColor: p.line, borderRadius: 28,
-                paddingHorizontal: space.lg, paddingTop: 17, paddingBottom: 17, fontSize: 16, fontFamily: font.regular, color: p.ink, backgroundColor: p.paper, textAlignVertical: 'center' }} />}
+                paddingHorizontal: space.lg, paddingTop: 17, paddingBottom: 17, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper, textAlignVertical: 'center' }} />}
         <Pressable onPress={send} accessibilityRole="button" accessibilityLabel={t.send}
           style={({ pressed }) => [{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] }, elevation(p, 2)]}>
           <Icon name="send" size={24} color="#fff" />
@@ -394,8 +394,8 @@ export function AttachMenu({ open, onClose, onPick, chatName, onPoll, onLocation
     <Sheet open={open} onClose={onClose} onClosed={closed}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.lg }}>
         <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={{ fontFamily: font.heavy, fontSize: 24, color: p.ink }}>{t.attachTitle}</Text>
-          {!!chatName && <Text numberOfLines={1} style={{ fontFamily: font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{t.sendTo.replace('{name}', iso(chatName))}</Text>}
+          <Text accessibilityRole="header" style={{ ...font.heavy, fontSize: 24, color: p.ink }}>{t.attachTitle}</Text>
+          {!!chatName && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{t.sendTo.replace('{name}', iso(chatName))}</Text>}
         </View>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
           style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
@@ -409,7 +409,7 @@ export function AttachMenu({ open, onClose, onPick, chatName, onPoll, onLocation
             <View style={[{ width: 64, height: 64, borderRadius: 32, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }, elevation(p, 1)]}>
               <Icon name={icon} size={28} color="#fff" />
             </View>
-            <Text numberOfLines={1} style={{ fontSize: 14, fontFamily: font.medium, color: p.ink }}>{label}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 14, ...font.medium, color: p.ink }}>{label}</Text>
           </Pressable>
         ))}
       </View>

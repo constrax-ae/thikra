@@ -6,7 +6,6 @@ import { Appearance, Image, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { Stack, router } from 'expo-router';
 import { devStartRoute } from '../src/platform/devSignIn';
@@ -19,9 +18,11 @@ import { FeedbackHost } from '../src/feedback';
 import { useIsDark, usePalette } from '../src/theme';
 import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
+import { AnimatedSplash, SPLASH_IMAGE, SPLASH_H, SPLASH_W } from '../src/AnimatedSplash';
+import { BRAND_DEEP } from '../src/Aurora';
 
-// Keep the native splash (logo on the paper colour) up until the font and the session are known, so the app never
-// flashes a blank frame or the system font before its first screen.
+// Keep the native splash (the cream logo on the brand's deep green) up until the session and the language are known, so the
+// app never flashes a blank frame before its first screen.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: true, duration: 350 });
 
@@ -52,18 +53,14 @@ function Shell() {
   // the system's setting, not React Native's, and stayed light under a dark app.
   useEffect(() => { Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme); setAppNightMode(theme); }, [theme]);
   const { me } = useSession();
-  // A font that fails to load must never keep the app on the splash: fall back to the system font.
-  // Tajawal with the web's vertical-metric correction baked in (assets/fonts, see theme.ts).
-  const [fontsLoaded, fontError] = useFonts({
-    'Tamtim-Regular': require('../assets/fonts/Tajawal_400Regular.ttf'),
-    'Tamtim-Medium': require('../assets/fonts/Tajawal_500Medium.ttf'),
-    'Tamtim-Bold': require('../assets/fonts/Tajawal_700Bold.ttf'),
-  });
+  // The text is in the phone's own font (theme.ts), so there is no font to wait for.
   const lang = useLang();
   const [langReady, setLangReady] = useState(false);
   useEffect(() => { loadLang().finally(() => setLangReady(true)); }, []);
 
-  const ready = (fontsLoaded || !!fontError) && me !== undefined && langReady;
+  const ready = me !== undefined && langReady;
+  // The animated splash plays once, over the first screen, as the app opens.
+  const [cover, setCover] = useState(true);
   useEffect(() => { if (ready) SplashScreen.hideAsync().catch(() => {}); }, [ready]);
   // A tapped notification (a reminder) opens what it points at: tamtim://chat/12?m=345 → that chat, at that message.
   const lastTap = Notifications.useLastNotificationResponse();
@@ -83,9 +80,9 @@ function Shell() {
   if (!ready) {
     // Behind the native splash; matches it exactly in case the splash lifts first.
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.paper }}>
-        {bar}
-        <Image source={dark ? require('../assets/splash-dark.png') : require('../assets/splash-light.png')} style={{ width: 320, height: 275 }} resizeMode="contain" />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: BRAND_DEEP }}>
+        <StatusBar style="light" />
+        <Image source={SPLASH_IMAGE} style={{ width: SPLASH_W, height: SPLASH_H }} resizeMode="contain" />
       </View>
     );
   }
@@ -108,6 +105,7 @@ function Shell() {
         </Stack.Protected>
       </Stack>
       <FeedbackHost />
+      {cover && <AnimatedSplash onDone={() => setCover(false)} />}
     </View>
   );
 }
