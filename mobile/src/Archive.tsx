@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { Alert, FlatList, Image, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Image, Pressable, RefreshControl, View } from 'react-native';
 import { api, mediaSource, openBook, type Chat, type CircleDetail } from './api';
-import { API_URL } from './config';
 import { lang, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { Avatar, Badge, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSkeleton, Muted, Picker, Txt } from './ui';
 import { Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
-import { elevation, radius, space, usePalette } from './theme';
+import { radius, space, usePalette } from './theme';
 
 export interface Entry {
   id: number; title: string; summary: string; category: string | null;
@@ -70,7 +69,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
 
       {/* The family story in one row: the book, the year, and the way to read it. */}
       <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg + 2,
-        backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 1)]}>
+        backgroundColor: p.card }]}>
         <IconTile name="book" size={44} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt weight="medium" numberOfLines={1}>{detail?.storyTitle || t.storyHead}</Txt>
@@ -94,25 +93,25 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       {manager && !q.trim() && (
         <Pressable onPress={() => setImporting(true)} accessibilityRole="button" accessibilityLabel={t.importButton}
           style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 46, borderRadius: radius.md + 2,
-            borderWidth: 1, borderColor: p.line, backgroundColor: pressed ? p.greenSoft : p.card }]}>
+            backgroundColor: pressed ? p.pressed : p.card }]}>
           <Icon name="upload" size={18} color={p.green} />
           <Txt size="small" weight="medium" color="green">{t.importButton}</Txt>
         </Pressable>
       )}
 
-      <Field icon="search" value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />
+      <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />
     </View>
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: p.paper }}>
+    <View style={{ flex: 1, backgroundColor: p.inset }}>
       <FlatList
         data={rows} keyExtractor={e => String(e.id)} ListHeaderComponent={header}
         contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={list === null ? <TimelineSkeleton rows={3} /> : (
-          <View style={{ borderRadius: 24, borderWidth: 1, borderStyle: 'dashed', borderColor: p.line, backgroundColor: p.card }}>
+          <View style={{ borderRadius: 14, backgroundColor: p.card }}>
             <EmptyState art icon="archive" title={q.trim() ? t.chatNoMatch : t.archEmptyTitle}
               body={q.trim() ? undefined : detail?.agentActive ? t.emptyArchive : t.archiveAgentOff} />
           </View>
@@ -134,10 +133,10 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
               <View style={{ flexDirection: 'row', gap: space.md, paddingBottom: last ? 0 : space.md }}>
                 <View style={{ width: 14 }}>
                   <View style={{ position: 'absolute', left: 6, width: 2, backgroundColor: '#c79a3b59', top: first ? 26 : 0, ...(last ? { height: first ? 0 : 26 } : { bottom: -space.md }) }} />
-                  <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.paper }} />
+                  <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
                 </View>
                 <Pressable onLongPress={manager && !e.protected ? () => remove(e) : undefined} delayLongPress={400}
-                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: radius.lg + 2, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, padding: space.md + 2, gap: space.sm }, elevation(p, 1)]}>
+                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 }}>
                     {!!e.category && (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 24, borderRadius: 12, backgroundColor: p.greenSoft }}>

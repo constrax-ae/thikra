@@ -4,6 +4,7 @@ import { blobs } from '../storage.ts';
 import { sniff } from '../sniff.ts';
 import { isFile } from '../lib/moments.ts';
 import { limited } from '../lib/helpers.ts';
+import { maySeePhoto } from '../lib/audience.ts';
 import { dropBlobIfUnused } from '../lib/deletes.ts';
 
 // A person's profile picture. Set and removed only by the person; seen only by the person and by people who share a
@@ -45,7 +46,7 @@ app.get('/api/users/:id/avatar', async c => {
   const shares = id === me.id || !!one(
     'SELECT 1 FROM circle_members a JOIN circle_members b ON a.circle_id = b.circle_id JOIN circles c ON c.id = a.circle_id WHERE a.user_id = ? AND b.user_id = ? AND c.deleted_at IS NULL',
     me.id, id);
-  const row = shares ? one('SELECT avatar_hash FROM users WHERE id = ?', id) : null;
+  const row = shares && maySeePhoto(me.id, id) ? one('SELECT avatar_hash FROM users WHERE id = ?', id) : null;
   if (!row?.avatar_hash) return c.json({ error: 'not_found' }, 404);
   const data = await blobs.get(row.avatar_hash);
   if (!data) return c.json({ error: 'not_found' }, 404);

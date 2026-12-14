@@ -9,7 +9,7 @@ import { splitMentions } from '../../core/mentions';
 import { colorOf, font, useIsDark, usePalette } from './theme';
 
 // onLinkLongPress: a long press on a link is the message's long press (the menu); without it iOS would open the link on release.
-export function Formatted({ text, style, mentions = [], onLinkLongPress, onMention }: { text: string; style?: TextStyle; mentions?: Array<{ id: number; name: string }>; onLinkLongPress?: () => void;
+export function Formatted({ text, style, mentions = [], onLinkLongPress, onMention, tail }: { text: string; /** Drawn after the last word, on its line (the room a bubble keeps for its time). */ tail?: ReactNode; style?: TextStyle; mentions?: Array<{ id: number; name: string }>; onLinkLongPress?: () => void;
   /** Tapping someone's name opens the chat with them, as on the web. Left out, a mention is only coloured. */
   onMention?: (userId: number) => void }) {
   const p = usePalette();
@@ -38,5 +38,5 @@ export function Formatted({ text, style, mentions = [], onLinkLongPress, onMenti
       default: return <Text key={k} style={{ fontFamily: 'Menlo', fontSize: (style?.fontSize ?? 16) * 0.9, backgroundColor: `${p.ink}14`, writingDirection: 'ltr' }}>{inner}</Text>;
     }
   });
-  return <Text style={style}>{draw(parseFormat(text))}</Text>;
+  return <Text style={style}>{draw(parseFormat(text))}{tail}</Text>;
 }

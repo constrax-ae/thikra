@@ -48,13 +48,16 @@ export function Sessions() {
       <p className="text-muted">{t.sess.note}</p>
       <ul className="divide-y divide-line">
         {rows.map(s => (
-          <li key={s.id} className="py-2 flex items-center gap-2">
-            <Icon name={/iPhone|Android|iPad/.test(s.userAgent ?? '') ? 'phone' : 'storage'} className="w-4 h-4 text-muted shrink-0" />
-            <span className="min-w-0 flex-1">
-              <b className="block">{deviceName(s.userAgent, t.sess.unknown)}{s.current && <span className="ms-2 text-xs text-green">{t.sess.thisOne}</span>}</b>
-              <span className="block text-caption text-muted">{t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}</span>
+          <li key={s.id} className="py-3 flex items-center gap-3.5">
+            {/* WhatsApp's linked devices: the kind of device in a round grey badge (a phone, a computer, or a globe when the browser did not say). */}
+            <span className="w-11 h-11 shrink-0 rounded-full bg-[var(--color-input)] text-muted flex items-center justify-center">
+              <Icon name={/iPhone|Android|iPad/.test(s.userAgent ?? '') ? 'phone' : s.userAgent ? 'laptop' : 'globe'} className="w-5 h-5" />
             </span>
-            <button className="btn btn-ghost !py-1 text-xs shrink-0" disabled={busy} onClick={() => end(s)}>{s.current ? t.sess.endThis : t.sess.end}</button>
+            <span className="min-w-0 flex-1">
+              <b className="block font-medium text-ink">{deviceName(s.userAgent, t.sess.unknown)}{s.current && <span className="ms-2 text-preview text-green">{t.sess.thisOne}</span>}</b>
+              <span className="block text-preview text-muted mt-0.5">{t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}</span>
+            </span>
+            <button className="btn btn-ghost !py-1 text-preview shrink-0" disabled={busy} onClick={() => end(s)}>{s.current ? t.sess.endThis : t.sess.end}</button>
           </li>
         ))}
       </ul>

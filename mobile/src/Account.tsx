@@ -3,45 +3,54 @@ import { callingCode, flagEmoji } from '../../core/phone.ts';
 import { deviceCountry, withCountry } from './country';
 import { alignOwn } from './textDir';
 import { e2eeProblem, useE2ee } from './e2ee';
-import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { Notices } from './Notices';
-import { AboutCard, EmailCard, LastSeenCard, PushCard, SessionsPanel } from './AccountExtras';
-import { StarredAll, type StarHit } from './Starred';
+import { AboutCard, EmailCard, PushCard, SessionsPanel } from './AccountExtras';
+import { StarredAll } from './Starred';
+import { TAB_SPACE } from './Tabs';
 import { StorageByChat } from './Storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { setPreviewsLocal } from './Cards';
-import { api, apiForm, ApiError, avatarSource, openRemote, type Me } from './api';
+import { api, apiForm, ApiError, avatarSource, openRemote, type Audience, type Me } from './api';
 import * as ImagePicker from 'expo-image-picker';
 import { hasCamera } from './Attach';
-import { FORWARD, Icon, type IconName } from './icons';
+import { FORWARD, Icon } from './icons';
 import { API_URL } from './config';
-import { LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
+import { isRtl, LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
-import { Aurora, BRAND_DEEP } from './Aurora';
-import { AppHeader, Avatar, Badge, Button, Card, FadeIn, ListRow, Muted, Sheet, SheetRow, Toggle, Txt } from './ui';
+import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, Row, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 import { askConfirm, toast } from './feedback';
-import { elevation, font, radius, space, useIsDark, usePalette } from './theme';
+import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 
-type Panel = null | 'starred' | 'storage' | 'account' | 'privacy' | 'appearance' | 'notifications' | 'help' | 'pin' | 'language' | 'sessions';
+type Field = 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy';
+type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help';
+/** The page each one goes back to, where that is not the list itself. */
+const PARENT: Partial<Record<Page, Page>> = { about: 'profile', email: 'account', number: 'account', data: 'account', last_seen_privacy: 'privacy', photo_privacy: 'privacy', about_privacy: 'privacy', group_add_privacy: 'privacy', blocked: 'privacy' };
 interface Case { id: number; subject: string; status: 'open' | 'answered' | 'closed'; messages: Array<{ fromStaff: number; body: string }> }
 
 /**
- * You: the web's You page for a phone. A profile card, then one list of sections; each
- * opens as a sheet from the bottom, so the page itself stays a short, scannable menu.
+ * Settings, laid out as WhatsApp's: you at the top, then blocks of plain rows, each opening a full page of its own.
  */
-export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onChanged: () => void; onSignedOut: () => void; onSealed: () => void }) {
+export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: Me; onChanged: () => void; onSignedOut: () => void; onSealed: () => void; /** Android: Settings is a page behind the chat list, with a way back. */ onBack?: () => void }) {
   const { on: e2eeOn } = useE2ee();   // the row shows only where the server has encryption on
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const prefs = usePrefs();
   const current = useLang();
-  const [panel, setPanel] = useState<Panel>(null);
-  const [starGo, setStarGo] = useState<StarHit | null>(null);
-  // iOS cannot show a sheet while another is still leaving: a sheet that leads to another closes first, then opens it.
-  const [after, setAfter] = useState<Panel>(null);
+  const [page, setPage] = useState<Page>('home');
+  const [pinOpen, setPinOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const back = () => setPage(PARENT[page] ?? 'home');
+  useEffect(() => {
+    if (page === 'home') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
+    return () => sub.remove();
+  }, [page]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const slide = useRef(new Animated.Value(0)).current;
+  useEffect(() => { slide.setValue(1); Animated.timing(slide, { toValue: 0, duration: dur.quick, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE_DRIVER }).start(); }, [page, slide]);
   const [receipts, setReceipts] = useState(!!me.read_receipts);
   const [preview, setPreview] = useState(!!me.push_preview);
   const [keepArchived, setKeepArchived] = useState(me.keep_archived !== 0);
@@ -82,136 +91,152 @@ export function Account({ me, onChanged, onSignedOut, onSealed }: { me: Me; onCh
   const themes: Array<{ value: ThemePref; label: string }> = [{ value: 'system', label: t.themeSystem }, { value: 'light', label: t.themeLight }, { value: 'dark', label: t.themeDark }];
   const sizes: Array<{ value: TextSize; label: string }> = [{ value: 'normal', label: t.sizeNormal }, { value: 'large', label: t.sizeLarge }, { value: 'xlarge', label: t.sizeXLarge }];
 
-  return (
-    <ScrollView style={{ flex: 1, backgroundColor: p.paper, marginTop: inset.top }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}>
-      <Notices />
+  const audiences: Array<[Field, string, string | undefined]> = [['last_seen_privacy', t.lastSeenTitle, t.lastSeenNote], ['photo_privacy', t.privPhoto, undefined], ['about_privacy', t.privAbout, undefined], ['group_add_privacy', t.privGroups, t.privGroupsNote]];
+  const audienceWord = { everyone: t.lastSeenEveryone, family: t.lastSeenFamily, nobody: t.lastSeenNobody };
+  const audiencePage = (f: Field) => () => {
+    const [, , note] = audiences.find(a => a[0] === f)!;
+    return <AudiencePage me={me} field={f} note={note} onChanged={onChanged} />;
+  };
+  const devicesRow = e2eeOn || e2eeProblem() === 'device_revoked';
 
-      {/* The profile, as Staicy shows it: the picture rising out of the card (tap to change it), the name
-          (tap to edit), the number written the way people write it, and how long they have been here. */}
-      <FadeIn>
-        <ProfileCard me={me} onChanged={onChanged} />
-      </FadeIn>
-
-      {/* The settings in a few groups, each one card with thin lines between its rows, the way a phone lays out its own. */}
-      <FadeIn delay={60} style={{ gap: space.lg }}>
-        <MenuGroup>
-          <MenuRow icon="star" tint="#c8962c" label={t.rowStarred} sub={t.subStarred} onPress={() => setPanel('starred')} last />
-        </MenuGroup>
-        <MenuGroup>
-          <MenuRow icon="key" tint="#2f7d64" label={t.rowAccount} sub={t.subAccount} onPress={() => setPanel('account')} />
-          <MenuRow icon="lock" tint="#3b82f6" label={t.rowPrivacy} sub={t.subPrivacy} onPress={() => setPanel('privacy')} />
-          <MenuRow icon="shield" tint="#0f766e" label={t.rowSessions} sub={t.subSessions} onPress={() => setPanel('sessions')} last={!(e2eeOn || e2eeProblem() === 'device_revoked')} />
-          {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
-          {(e2eeOn || e2eeProblem() === 'device_revoked') && <MenuRow icon="key" tint="#1f4d3f" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} last />}
-        </MenuGroup>
-        <MenuGroup>
-          <MenuRow icon="chart" tint="#0369a1" label={t.rowStorage} sub={t.subStorage} onPress={() => setPanel('storage')} />
-          <MenuRow icon="palette" tint="#8b5cf6" label={t.rowAppearance} sub={themes.find(x => x.value === prefs.theme)?.label} onPress={() => setPanel('appearance')} />
-          <MenuRow icon="globe" tint="#0e9f9a" label={t.languageTitle} sub={LANG_INFO[current].name} onPress={() => setPanel('language')} />
-          <MenuRow icon="bell" tint="#d97706" label={t.rowNotifications} sub={t.subNotifications} onPress={() => setPanel('notifications')} last />
-        </MenuGroup>
-        <MenuGroup>
-          <MenuRow icon="help" tint="#64748b" label={t.rowHelp} sub={t.subHelp} onPress={() => setPanel('help')} />
-          <MenuRow icon="envelope" tint="#b98a2f" label={t.sealedTitle} sub={t.subSealed} onPress={onSealed} />
-          <MenuRow icon="heart" tint="#e11d48" label={t.rowInvite} sub={t.subInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} last />
-        </MenuGroup>
-      </FadeIn>
-
-      {deleted.length > 0 && (
-        <FadeIn delay={140}>
-          <Card style={{ gap: space.sm }}>
-            <Txt weight="medium">{t.recentlyDeleted}</Txt>
-            {deleted.map(d => (
-              <View key={d.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 4 }}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Txt weight="medium" numberOfLines={1}>{d.name}</Txt>
-                  <Muted style={{ fontSize: 12 }}>{d.daysLeft} {t.daysLeftWord}</Muted>
-                </View>
-                <Button label={t.restore} icon="refresh" onPress={() => { void restore(d.id); }} style={{ minWidth: 120 }} />
-              </View>
-            ))}
-          </Card>
-        </FadeIn>
-      )}
-
-      <MenuGroup>
-        <MenuRow icon="arrow-back" tint={p.danger} label={t.logout} onPress={() => { void signOut(); }} danger />
-        <MenuRow icon="trash" tint={p.danger} label={t.deleteTitle} onPress={confirmDelete} danger last />
-      </MenuGroup>
-
-      <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.aboutApp}</Muted>
-
-      {/* Starred, from every chat: choosing one closes the sheet, then opens its chat on that message. */}
-      <Sheet open={panel === 'starred'} onClose={() => setPanel(null)} onClosed={() => { const m = starGo; if (m) { setStarGo(null); router.push({ pathname: '/chat/[id]', params: { id: String(m.circleId), m: String(m.id) } }); } }} title={t.rowStarred}>
-        <StarredAll onOpen={m => { setStarGo(m); setPanel(null); }} />
-      </Sheet>
-
-      <Sheet open={panel === 'storage'} onClose={() => setPanel(null)} title={t.rowStorage}>
-        <StorageByChat />
-      </Sheet>
-
-      {/* Account */}
-      <Sheet open={panel === 'account'} onClose={() => setPanel(null)} onClosed={() => { if (after) { setPanel(after); setAfter(null); } }} title={t.rowAccount}>
-        <View style={{ gap: space.md, paddingBottom: space.sm }}>
-          <AboutCard me={me} onChanged={onChanged} />
-          <EmailCard me={me} onChanged={onChanged} />
-          <Card style={{ gap: space.sm }}>
-            <Txt weight="medium">{t.pinTitle}</Txt>
-            <Muted>{me.has_pin ? t.pinOnShort : t.pinOffNote}</Muted>
-            <Button label={me.has_pin ? t.pinChange : t.pinTurnOn} kind={me.has_pin ? 'ghost' : 'primary'} icon="key" onPress={() => { setAfter('pin'); setPanel(null); }} />
-          </Card>
-          <ChangeNumber onDone={onChanged} />
-          <DataRights />
-
-        </View>
-      </Sheet>
-      <PinSheet open={panel === 'pin'} hasPin={!!me.has_pin} onClose={() => setPanel(null)} onDone={() => { setPanel(null); onChanged(); }} />
-
-      <LangSheet open={panel === 'language'} onClose={() => setPanel(null)} signedIn />
-
-      {/* Privacy */}
-      <Sheet open={panel === 'privacy'} onClose={() => setPanel(null)} title={t.rowPrivacy}>
-        <View style={{ gap: space.lg, paddingBottom: space.sm }}>
-          <LastSeenCard me={me} onChanged={onChanged} />
-          <Toggle label={t.readReceipts} note={t.readReceiptsNote} value={receipts} onChange={v => { setReceipts(v); void save({ read_receipts: v }, () => setReceipts(!v)); }} />
-          <Toggle label={t.keepArchived} note={t.keepArchivedNote} value={keepArchived} onChange={v => { setKeepArchived(v); void save({ keep_archived: v }, () => setKeepArchived(!v)); }} />
-          <Toggle label={t.linkPreviews} note={t.linkPreviewsNote} value={previews}
+  const pages: Record<Page, [string, () => ReactNode]> = {
+    home: [t.settingsTab, () => (
+      <>
+        <Group>
+          <Pressable onPress={() => setPage('profile')} accessibilityRole="button" accessibilityLabel={`${t.profilePhoto}, ${me.name}`} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: 13 }, pressed && { backgroundColor: p.pressed }]}>
+            <Avatar name={me.name} size={62} photo={avatarSource(me.id, me.avatar_at)} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Txt numberOfLines={1} style={{ fontSize: 21, lineHeight: 27 }}>{me.name}</Txt>
+              {/* 'left' is the starting side in either direction: React Native swaps it in a right-to-left layout. */}
+              <Txt numberOfLines={1} style={[{ fontSize: 15, color: p.muted }, !me.about && { writingDirection: 'ltr', textAlign: 'left' }]}>{me.about || ltr(prettyPhone(me.phone))}</Txt>
+            </View>
+            <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />
+          </Pressable>
+        </Group>
+        <Group>
+          <Row icon="star" label={t.rowStarred} onPress={() => setPage('starred')} />
+          <Row icon="phone" label={t.linkedDevices} onPress={() => setPage('devices')} />
+        </Group>
+        <Group>
+          <Row icon="key" label={t.rowAccount} onPress={() => setPage('account')} />
+          <Row icon="lock" label={t.rowPrivacy} onPress={() => setPage('privacy')} />
+          <Row icon="chats" label={t.tabChats} onPress={() => setPage('chats')} />
+          <Row icon="bell" label={t.rowNotifications} onPress={() => setPage('notifications')} />
+          <Row icon="storage" label={t.rowStorage} onPress={() => setPage('storage')} />
+          <Row icon="globe" label={t.languageTitle} value={LANG_INFO[current].name} onPress={() => setLangOpen(true)} />
+        </Group>
+        {deleted.length > 0 && (
+          // Circles you deleted, restorable for 90 days (the web's "Recently deleted").
+          <Group title={t.recentlyDeleted}>
+            {deleted.map(d => <Row key={d.id} label={d.name} sub={`${d.daysLeft} ${t.daysLeftWord}`} onPress={() => { void restore(d.id); }} right={<Txt color="green">{t.restore}</Txt>} />)}
+          </Group>
+        )}
+        <Group>
+          <Row icon="help" label={t.rowHelp} onPress={() => setPage('help')} />
+          <Row icon="heart" label={t.rowInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
+        </Group>
+        <Muted style={{ textAlign: 'center', fontSize: 12.5 }}>{t.aboutApp}</Muted>
+      </>
+    )],
+    profile: [t.profilePhoto, () => <Profile me={me} onChanged={onChanged} onAbout={() => setPage('about')} />],
+    about: [t.aboutLabel, () => <AboutCard me={me} onChanged={onChanged} />],
+    starred: [t.rowStarred, () => <StarredAll onOpen={m => router.push({ pathname: '/chat/[id]', params: { id: String(m.circleId), m: String(m.id) } })} />],
+    devices: [t.linkedDevices, () => (
+      <>
+        {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
+        {devicesRow && <Group><Row icon="key" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} /></Group>}
+        <SessionsPanel onSignedOut={onSignedOut} />
+      </>
+    )],
+    account: [t.rowAccount, () => (
+      <>
+        <Group>
+          <Row icon="envelope" label={t.emailLabel} value={me.email ?? undefined} onPress={() => setPage('email')} />
+          <Row icon="shield" label={t.pinTitle} value={me.has_pin ? t.on : t.off} onPress={() => setPinOpen(true)} />
+          <Row icon="phone" label={t.changeMyNumber} onPress={() => setPage('number')} />
+          <Row icon="file" label={t.rowRights} onPress={() => setPage('data')} />
+        </Group>
+        <Group>
+          <Row danger icon="arrow-back" label={t.logout} onPress={() => { void signOut(); }} />
+          <Row danger icon="trash" label={t.deleteTitle} onPress={confirmDelete} />
+        </Group>
+      </>
+    )],
+    email: [t.emailLabel, () => <EmailCard me={me} onChanged={onChanged} />],
+    number: [t.changeMyNumber, () => <ChangeNumber onDone={onChanged} />],
+    data: [t.rowRights, () => <DataRights />],
+    privacy: [t.rowPrivacy, () => (
+      <>
+        <Group>{audiences.map(([f, title]) => <Row key={f} label={title} value={audienceWord[me[f] ?? 'everyone']} onPress={() => setPage(f)} />)}</Group>
+        <Group>
+          <ToggleRow label={t.readReceipts} note={t.readReceiptsNote} value={receipts} onChange={v => { setReceipts(v); void save({ read_receipts: v }, () => setReceipts(!v)); }} />
+          <ToggleRow label={t.linkPreviews} note={t.linkPreviewsNote} value={previews}
             onChange={v => { setPreviews(v); setPreviewsLocal(v); void save({ link_previews: v }, () => { setPreviews(!v); setPreviewsLocal(!v); }); }} />
-          <Toggle label={t.voiceNext.label} note={t.voiceNext.note} value={prefs.voiceNext} onChange={v => void setPref('voiceNext', v)} />
-        </View>
-      </Sheet>
+        </Group>
+        <Group><Row label={t.blockedPeople} onPress={() => setPage('blocked')} /></Group>
+      </>
+    )],
+    last_seen_privacy: [t.lastSeenTitle, audiencePage('last_seen_privacy')], photo_privacy: [t.privPhoto, audiencePage('photo_privacy')],
+    about_privacy: [t.privAbout, audiencePage('about_privacy')], group_add_privacy: [t.privGroups, audiencePage('group_add_privacy')],
+    blocked: [t.blockedPeople, () => <Blocked />],
+    chats: [t.tabChats, () => (
+      <>
+        <ChoiceRows title={t.theme} value={prefs.theme} options={themes.map(x => [x.value, x.label])} onPick={v => void setPref('theme', v)} />
+        <ChoiceRows title={t.textSize} value={prefs.textSize} options={sizes.map(x => [x.value, x.label])} onPick={v => void setPref('textSize', v)} note={t.appearanceNote} />
+        <Group>
+          <ToggleRow label={t.keepArchived} note={t.keepArchivedNote} value={keepArchived} onChange={v => { setKeepArchived(v); void save({ keep_archived: v }, () => setKeepArchived(!v)); }} />
+          <ToggleRow label={t.voiceNext.label} note={t.voiceNext.note} value={prefs.voiceNext} onChange={v => void setPref('voiceNext', v)} />
+          <ToggleRow label={t.animations} note={t.animationsNote} value={prefs.motion} onChange={v => void setPref('motion', v)} />
+        </Group>
+      </>
+    )],
+    notifications: [t.rowNotifications, () => (
+      <>
+        <PushCard />
+        <Group><ToggleRow label={t.pushPreview} note={t.pushPreviewNote} value={preview} onChange={v => { setPreview(v); void save({ push_preview: v }, () => setPreview(!v)); }} /></Group>
+      </>
+    )],
+    storage: [t.rowStorage, () => <StorageByChat />],
+    help: [t.rowHelp, () => <Group><View style={{ padding: space.lg }}><Support /></View></Group>],
+  };
+  const [title, draw] = pages[page];
 
-      {/* Where you are signed in */}
-      <Sheet open={panel === 'sessions'} onClose={() => setPanel(null)} title={t.sess.title}>
-        {panel === 'sessions' && <SessionsPanel onSignedOut={onSignedOut} />}
-      </Sheet>
-
-      {/* Appearance */}
-      <Sheet open={panel === 'appearance'} onClose={() => setPanel(null)} title={t.rowAppearance}>
-        <Muted style={{ marginBottom: space.sm }}>{t.appearanceNote}</Muted>
-        <Txt size="small" weight="medium" style={{ marginBottom: 4 }}>{t.theme}</Txt>
-        {themes.map(o => <SheetRow key={o.value} icon={o.value === 'dark' ? 'moon' : o.value === 'light' ? 'sun' : 'phone'} label={o.label} selected={prefs.theme === o.value} onPress={() => void setPref('theme', o.value)} />)}
-        <Txt size="small" weight="medium" style={{ marginTop: space.md, marginBottom: 4 }}>{t.textSize}</Txt>
-        <View style={{ flexDirection: 'row', gap: space.sm, paddingBottom: space.sm }}>
-          {sizes.map(o => (
-            <Button key={o.value} label={o.label} kind={prefs.textSize === o.value ? 'primary' : 'ghost'} onPress={() => void setPref('textSize', o.value)} style={{ flex: 1 }} />
-          ))}
-        </View>
-        <Toggle value={prefs.motion} onChange={v => void setPref('motion', v)} label={t.animations} note={t.animationsNote} />
-      </Sheet>
-
-      {/* Notifications */}
-      <Sheet open={panel === 'notifications'} onClose={() => setPanel(null)} title={t.rowNotifications}>
-        {panel === 'notifications' && <View style={{ marginBottom: space.lg }}><PushCard /></View>}
-        <Toggle label={t.pushPreview} note={t.pushPreviewNote} value={preview} onChange={v => { setPreview(v); void save({ push_preview: v }, () => setPreview(!v)); }} />
-      </Sheet>
-
-      {/* Help */}
-      <Sheet open={panel === 'help'} onClose={() => setPanel(null)} title={t.rowHelp}>
-        <Support />
-      </Sheet>
-    </ScrollView>
+  return (
+    <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
+      {page !== 'home' ? <PageBar title={title} onBack={back} /> : onBack && <PageBar title={title} onBack={onBack} />}
+      <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
+        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE), gap: Platform.OS === 'android' ? space.md : space.xl }}>
+          {page === 'home' && !onBack && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
+          {page === 'home' && <Notices />}
+          {draw()}
+        </ScrollView>
+      </Animated.View>
+      <PinSheet open={pinOpen} hasPin={!!me.has_pin} onClose={() => setPinOpen(false)} onDone={() => { setPinOpen(false); onChanged(); }} />
+      <LangSheet open={langOpen} onClose={() => setLangOpen(false)} signedIn />
+    </View>
   );
+}
+
+/** One privacy question on its own page, with the same three answers everywhere: everyone, my family, nobody. */
+function AudiencePage({ me, field, note, onChanged }: { me: Me; field: Field; note?: string; onChanged: () => void }) {
+  const saved = me[field] ?? 'everyone';
+  const [value, setValue] = useState<Audience>(saved);
+  useEffect(() => { setValue(saved); }, [saved]);
+  async function pick(next: Audience) {
+    const before = value; setValue(next);
+    try { await api('/me', { method: 'PATCH', body: { [field]: next } }); onChanged(); } catch { setValue(before); toast(t.failed); }
+  }
+  return <ChoiceRows note={note} value={value} onPick={v => { void pick(v); }} options={[['everyone', t.lastSeenEveryone], ['family', t.lastSeenFamily], ['nobody', t.lastSeenNobody]]} />;
+}
+
+/** Everyone you blocked, each with the way back. */
+function Blocked() {
+  const [rows, setRows] = useState<Array<{ id: number; name: string }> | null>(null);
+  const load = () => api<Array<{ id: number; name: string }>>('/me/blocks').then(setRows).catch(() => setRows([]));
+  useEffect(() => { void load(); }, []);
+  if (!rows) return null;
+  if (!rows.length) return <Muted style={{ textAlign: 'center', paddingVertical: space.xxl }}>{t.lastSeenNobody}</Muted>;
+  return <Group>{rows.map(x => <Row key={x.id} label={x.name} right={<Txt color="green">{t.unblock}</Txt>} onPress={() => { api(`/users/${x.id}/block`, { body: { on: false } }).then(load).catch(() => toast(t.failed)); }} />)}</Group>;
 }
 
 /** Turn on, change or remove the two-step PIN (the web's Account section). */
@@ -276,7 +301,7 @@ function Support() {
     catch (e) { setMsg(e instanceof ApiError && e.code === 'too_many_open' ? t.supportTooMany : t.failed); }
     finally { setBusy(false); }
   }
-  const input = { borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper };
+  const input = { borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill };
   return (
     <View style={{ gap: space.md, paddingBottom: space.sm }}>
       <Muted>{t.aboutApp}</Muted>
@@ -292,7 +317,7 @@ function Support() {
             <Badge tone={k.status === 'answered' ? 'good' : k.status === 'closed' ? 'neutral' : 'warn'}>{t.supportStatus[k.status]}</Badge>
           </View>
           {k.messages.map((m, i) => (
-            <View key={i} style={{ padding: space.sm, borderRadius: radius.sm, backgroundColor: m.fromStaff ? p.greenSoft : p.paper, gap: 2 }}>
+            <View key={i} style={{ padding: space.sm, borderRadius: radius.sm, backgroundColor: m.fromStaff ? p.greenSoft : p.fill, gap: 2 }}>
               <Muted style={{ fontSize: 11 }}>{m.fromStaff ? t.supportTeam : t.supportYou}</Muted>
               <Txt size="small" style={alignOwn(m.body)}>{m.body}</Txt>
             </View>
@@ -332,7 +357,7 @@ function ChangeNumber({ onDone }: { onDone: () => void }) {
     try { await api('/me/phone/confirm', { body: { phone: withCountry(phone.trim()), code: value } }); setDone(true); setStep('idle'); setPhone(''); setCode(''); onDone(); }
     catch (e) { fail(e); setCode(''); } finally { setBusy(false); }
   }
-  const input = { height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper, writingDirection: 'ltr' as const, textAlign: 'left' as const };
+  const input = { height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill, writingDirection: 'ltr' as const, textAlign: 'left' as const };
   return (
     <Card style={{ gap: space.sm }}>
       <Txt weight="medium">{t.changeMyNumber}</Txt>
@@ -402,40 +427,6 @@ function DataRights() {
   );
 }
 
-/** A menu row as its own card: a tinted icon tile, the label with a line under it saying what is inside, a chevron. */
-// In dark mode the deep tints (green, teal, navy, slate) all but vanished on the dark card: the icon gets a lighter mix.
-function lighten(hex: string, by: number) {
-  const n = parseInt(hex.slice(1), 16), mix = (c: number) => Math.round(c + (255 - c) * by);
-  return `#${[n >> 16, (n >> 8) & 255, n & 255].map(c => mix(c).toString(16).padStart(2, '0')).join('')}`;
-}
-/** A card holding a few rows of settings. */
-function MenuGroup({ children }: { children: ReactNode }) {
-  const p = usePalette();
-  return <View style={[{ borderRadius: 18, backgroundColor: p.card, overflow: 'hidden' }, elevation(p, 1)]}>{children}</View>;
-}
-
-/** One setting: a small filled tile with a white icon (as the phone's own settings draw them), its name and a hint. */
-function MenuRow({ icon, tint: base, label, sub, onPress, last, danger }: { icon: IconName; tint: string; label: string; sub?: string; onPress: () => void; last?: boolean; danger?: boolean }) {
-  const p = usePalette();
-  const tint = useIsDark() && !danger ? lighten(base, 0.2) : base;
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: 14 }, pressed && { backgroundColor: p.greenSoft }]}>
-      <View style={{ width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: danger ? p.dangerSoft : tint }}>
-        <Icon name={icon} size={18} color={danger ? p.danger : '#fff'} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: sub ? 11 : 15, paddingEnd: 14,
-        borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Txt style={{ fontSize: 16, ...font.medium, color: danger ? p.danger : p.ink }}>{label}</Txt>
-          {!!sub && <Muted numberOfLines={2} style={{ fontSize: 13, marginTop: 1 }}>{sub}</Muted>}
-        </View>
-        {!danger && <Icon name="chevron" size={15} color={p.muted} rotate={FORWARD} />}
-      </View>
-    </Pressable>
-  );
-}
-
 /** The phone number the way people write it (+92 307 2208866), not as stored (+923072208866). */
 function prettyPhone(raw?: string) {
   if (!raw) return '';
@@ -447,11 +438,10 @@ function prettyPhone(raw?: string) {
 }
 
 /**
- * The profile card: the picture in a ring rising out of the top edge, with a camera badge; the name with
- * a pencil; the number; "Member since". The picture is chosen from the camera or the library, cropped
- * square by iOS, and sent to the server, which keeps it for the people who share a circle with you.
+ * Your own page: the picture (tap to change it), then your name, your About line and your number. The picture is chosen
+ * from the camera or the library, cropped square by iOS, and sent to the server, which shows it to whom you allow.
  */
-function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
+function Profile({ me, onChanged, onAbout }: { me: Me; onChanged: () => void; onAbout: () => void }) {
   const p = usePalette();
   const [photoOpen, setPhotoOpen] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
@@ -498,40 +488,17 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
   }
 
   return (
-    <View style={[{ marginTop: 56, paddingTop: 62, paddingBottom: space.xl, paddingHorizontal: space.lg, alignItems: 'center', borderRadius: 24, backgroundColor: BRAND_DEEP }, elevation(p, 3)]}>
-      {/* The brand's own light behind the name: the same living background as the sign-in screen. */}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 24, overflow: 'hidden' }]}><Aurora /></View>
-      {/* The picture, rising out of the card's top edge, in a gold ring. */}
-      <Pressable onPress={() => setPhotoOpen(true)} accessibilityRole="button" accessibilityLabel={t.profilePhoto} disabled={busy}
-        style={[{ position: 'absolute', top: -52, width: 106, height: 106, borderRadius: 53, borderWidth: 3, borderColor: '#e8b85a', backgroundColor: p.card,
-          alignItems: 'center', justifyContent: 'center' }, elevation(p, 3)]}>
-        <Avatar name={me.name} size={96} photo={photo} />
-        <View style={{ position: 'absolute', right: -2, bottom: -2, width: 32, height: 32, borderRadius: 16, backgroundColor: p.brand, borderWidth: 3, borderColor: p.card,
-          alignItems: 'center', justifyContent: 'center' }}>
-          {busy ? <ActivityIndicator size="small" color={p.onBrand} /> : <Icon name="camera" size={15} color={p.onBrand} />}
-        </View>
-      </Pressable>
-
-      <Pressable onPress={() => setNameOpen(true)} accessibilityRole="button" accessibilityLabel={t.editName} hitSlop={8}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Txt weight="heavy" numberOfLines={1} style={{ fontSize: 26, lineHeight: 34, color: '#fdf8ec' }}>{me.name}</Txt>
-        <Icon name="pen" size={15} color="#e9dfc6" />
-      </Pressable>
-      <Txt style={{ marginTop: 4, fontSize: 16, color: '#e9dfc6', writingDirection: 'ltr', letterSpacing: 0.4 }}>{ltr(prettyPhone(me.phone))}</Txt>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: space.md }}>
-        {!!since && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40' }}>
-            <Icon name="calendar" size={12} color="#f0d28a" />
-            <Text style={{ fontSize: 12.5, ...font.medium, color: '#fdf8ec' }}>{t.memberSince.replace('{d}', since)}</Text>
-          </View>
-        )}
-        {!!me.has_pin && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40' }}>
-            <Icon name="lock" size={12} color="#f0d28a" />
-            <Text style={{ fontSize: 12.5, ...font.medium, color: '#fdf8ec' }}>PIN</Text>
-          </View>
-        )}
+    <>
+      <View style={{ alignItems: 'center', gap: space.sm }}>
+        <Pressable onPress={() => setPhotoOpen(true)} accessibilityRole="button" accessibilityLabel={t.profilePhoto} disabled={busy}>
+          <Avatar name={me.name} size={124} photo={photo} />
+          {busy && <View style={[StyleSheet.absoluteFill, { borderRadius: 62, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }]}><ActivityIndicator color="#fff" /></View>}
+        </Pressable>
+        <Pressable onPress={() => setPhotoOpen(true)} accessibilityRole="button" hitSlop={8}><Txt color="green" style={{ fontSize: 16 }}>{t.edit}</Txt></Pressable>
       </View>
+      <Group title={t.name}><Row label={me.name} onPress={() => setNameOpen(true)} /></Group>
+      <Group title={t.aboutLabel} note={t.aboutHint}><Row label={me.about || t.aboutPlaceholder} onPress={onAbout} /></Group>
+      <Group title={t.phone.replace(/\s*\(.*\)$/, '')} note={since ? t.memberSince.replace('{d}', since) : undefined}><Row label={ltr(prettyPhone(me.phone))} /></Group>
 
       <Sheet open={photoOpen} onClose={() => setPhotoOpen(false)} title={t.profilePhoto}>
         <SheetRow icon="camera" label={t.takePhoto} onPress={() => { void pick('camera'); }} />
@@ -541,13 +508,13 @@ function ProfileCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
       <Sheet open={nameOpen} onClose={() => setNameOpen(false)} title={t.editName}>
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.name} placeholderTextColor={p.muted}
-            style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, ...font.regular, color: p.ink, backgroundColor: p.paper }} />
+            style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, ...font.regular, color: p.ink, backgroundColor: p.fill }} />
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button label={t.cancel} kind="ghost" onPress={() => { setName(me.name); setNameOpen(false); }} style={{ flex: 1 }} />
             <Button label={t.saveName} onPress={() => { void saveName(); }} disabled={!name.trim()} style={{ flex: 1 }} />
           </View>
         </View>
       </Sheet>
-    </View>
+    </>
   );
 }

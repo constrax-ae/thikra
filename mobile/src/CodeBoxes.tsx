@@ -1,20 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Animated, Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
 import type { ComponentRef } from 'react';
-import { elevation, font, move, space, usePalette } from './theme';
+import { font, move, usePalette } from './theme';
 
 /**
- * Six boxes for a six-digit code, as the web shows it.
+ * Six places for a six-digit code, in two threes over a line each, as WhatsApp draws it.
  *
  * One hidden field holds the value and the boxes are drawn from it: six real inputs mean
  * six places focus can be, and moving between them on a phone keyboard is miserable. The
- * boxes are a picture of what was typed; the next one to fill is outlined in green.
+ * places are a picture of what was typed; the line of the next one to fill is green.
  */
 export function CodeBoxes(
   { value, onChange, disabled, invalid, label, autoFocus = true, secure }:
   { value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean; label: string; autoFocus?: boolean; /** A PIN: dots instead of digits. */ secure?: boolean },
 ) {
-  const p = usePalette();
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
   const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
@@ -33,8 +32,8 @@ export function CodeBoxes(
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={summon}>
-      <View style={{ flexDirection: 'row', gap: space.sm, justifyContent: 'center' }}>
-        {digits.map((d, i) => <Box key={i} digit={d} secure={secure} invalid={invalid} active={focused && i === Math.min(value.length, 5)} />)}
+      <View style={{ flexDirection: 'row', direction: 'ltr', gap: 10, justifyContent: 'center' }}>
+        {digits.map((d, i) => <Box key={i} gap={i === 3} digit={d} secure={secure} invalid={invalid} active={focused && i === Math.min(value.length, 5)} />)}
       </View>
       <TextInput
         ref={input} value={value} onChangeText={v => onChange(v.replace(/\D/g, '').slice(0, 6))}
@@ -49,24 +48,19 @@ export function CodeBoxes(
   );
 }
 
-/** One box: empty, the next to fill (outlined), or filled (soft green, with a small pop as the digit lands). */
-function Box({ digit, active, invalid, secure }: { digit: string; active: boolean; invalid?: boolean; secure?: boolean }) {
+/** One place: a line, with the digit (or a dot, for a PIN) over it. */
+function Box({ digit, active, invalid, secure, gap }: { digit: string; active: boolean; invalid?: boolean; secure?: boolean; /** The first of the second three: a little space before it. */ gap?: boolean }) {
   const p = usePalette();
   const pop = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!digit) return;
-    pop.setValue(0.86);
-    move(pop, 1, { speed: 26, bounciness: 12 }).start();
+    pop.setValue(0.8);
+    move(pop, 1, { speed: 26, bounciness: 8 }).start();
   }, [digit, pop]);
   return (
-    <Animated.View style={[{
-      flex: 1, maxWidth: 54, height: 62, borderRadius: 16, borderWidth: active ? 2 : 1.5,
-      borderColor: invalid ? p.danger + 'aa' : active ? p.focus : digit ? p.green + '55' : p.line,
-      backgroundColor: digit ? (invalid ? p.card : p.greenSoft) : p.card, alignItems: 'center', justifyContent: 'center',
-      transform: [{ scale: pop }],
-    }, elevation(p, 1)]}>
-      <Text style={{ fontSize: 26, ...font.heavy, color: invalid ? p.danger : p.ink }}>{digit && secure ? '•' : digit}</Text>
-      {active && !digit && <View style={{ position: 'absolute', bottom: 14, width: 14, height: 2.5, borderRadius: 2, backgroundColor: p.focus }} />}
-    </Animated.View>
+    <View style={{ width: 34, height: 52, marginStart: gap ? 18 : 0, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2,
+      borderBottomColor: invalid ? p.danger : active ? p.focus : digit ? p.muted : p.line }}>
+      <Animated.Text style={{ fontSize: 28, ...font.medium, color: invalid ? p.danger : p.ink, transform: [{ scale: pop }] }}>{digit && secure ? '•' : digit}</Animated.Text>
+    </View>
   );
 }

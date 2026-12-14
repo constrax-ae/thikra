@@ -811,3 +811,61 @@ a reminder actually ringing, Android.
 2. Move the shared pure modules from `web/src` into `core/` (with their tests) so the app can import them.
 3. Move navigation to Expo Router and build the design foundation (tokens, components, motion, skeletons).
 4. Then phase 1.
+
+### 11 Dec — WhatsApp Web match, images 23–29 (web)
+
+- **New chat (+)** is now a pane that takes the chat list's place, not a card over it: back
+  arrow and title, a green-ringed search, solid green circular tiles for New group / Family
+  circle / Join with invite / Broadcast, then the people list. Picking a person opens the
+  chat. Typing filters the people and hides the tiles. On a phone it stays the old sheet.
+- **Overflow (⋮)** regrouped as WhatsApp has it: New group · Starred · Broadcast · Archived,
+  a divider, then App lock · Sign out. Sign-out goes through a `thikra:logout` event so the
+  session logic stays in main.tsx.
+- **Per-filter empty states** replace the single "nothing matched": each names what is
+  missing and offers the way out (View all chats / New group). 8 new strings, all 19 packs.
+- **The lists button** is now a chip-shaped `+` matching the filter chips beside it.
+- **Buttons are pills** (`.btn` radius 999px), as WhatsApp's are. Dark mode already painted
+  dark ink on the bright green fill, which is what WhatsApp does.
+- **Chevron, not arrow**: the row menu trigger, "jump to latest" and the You settings rows
+  were drawing `down` (an arrow with a stem). They now use `chevron`. Download buttons keep
+  the arrow, which is correct there.
+
+Measured, not guessed: WhatsApp **Web**'s active filter chip is `#2f3233` (neutral) — 8 points
+scanned across the live "Unread" chip. The green chip in the user's images 25/26 is a different
+client (narrow/desktop; image 28 shows the macOS dock). Web matches web; flagged for a ruling.
+
+Checks: `tsc` clean, build clean, web 209/211, contrast 8/8. Nothing committed.
+
+### 14 Dec — WhatsApp Web measured, and the admin rebuilt (web)
+
+Measured web.whatsapp.com live with `getComputedStyle` in both themes instead of sampling
+screenshots, and wrote it all down in `docs/WHATSAPP-WEB-MEASURED.md`. Then applied it.
+
+**Corrections to earlier guesses.** The active filter chip is green (`#103529` / `#d9fdd3`),
+not neutral — the `#2f3233` I had sampled was the selected chat *row*, which is a translucent
+`rgba(255,255,255,.1)` overlay. Message text is `14.2px/19px`, which was my first estimate
+before I talked myself into 15px on second-hand information.
+
+**Applied (web):** row name 16/24, preview 14/20, message 14.2/19, timestamp weight 420;
+bubble radius 7.5px with the tail corner squared; dark surfaces rail `#1d1f1f`, panes
+`#161717`, cards `#242626`; date divider became a pill; row separator lines removed
+(WhatsApp draws none); selected row is now a translucent overlay.
+
+**Light theme needed almost nothing** — paper, card, rail and wall already matched WhatsApp's
+exact hexes. Only the row overlay changed.
+
+**Admin rebuilt.** It filled a `max-w-[1400px]` centred column that left big voids on a wide
+screen, and stacked two header bands. Now: full width, one compact sticky header (logo, title,
+role, language, back), the side menu flush with a divider instead of a floating card, command
+chips wrap instead of being clipped off the right edge, and prose capped at 82ch so hints do
+not run 1400px wide. Checked in light, dark and Arabic RTL.
+
+**Bug found and fixed:** in dark mode the primary button rendered `#0a0a0a` on the dark tonal
+wash — about **1.85:1**. A rule meant for solid brand fills was also catching `.btn`, which
+the rule above it repaints as a dark wash. Scoped it to `.bg-brand`; the button keeps its
+gold-dark label at **5.26:1**. Pre-existing, not caused by the colour changes.
+
+**Gotcha worth remembering:** `.card` and friends are plain unlayered CSS, so they outrank
+Tailwind's layered utilities — a `md:border-0` on top of `card` is silently ignored.
+
+Checks: root `tsc` clean, mobile `tsc` clean, build clean, 929/933 tests, contrast 8/8.

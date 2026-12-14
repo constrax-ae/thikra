@@ -91,7 +91,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
   const olderUnapproved = (d: DeviceInfo) => !d.mine && !d.approved && d.deviceId < myId;
 
   const header = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + 4, paddingHorizontal: space.sm, minHeight: 56 + inset.top, backgroundColor: p.paper }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + 4, paddingHorizontal: space.sm, minHeight: 56 + inset.top, backgroundColor: p.fill }}>
       <IconButton name="arrow-back" label={t.back} onPress={onBack} />
       <Txt size="bodyLg" weight="medium" style={{ flex: 1 }} numberOfLines={1}>{t.e2ee.devicesTitle}</Txt>
     </View>
@@ -106,7 +106,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
   // "setting up…" before).
   if (!e2ee && e2eeProblem() === 'device_revoked') {
     return (
-      <View style={{ flex: 1, backgroundColor: p.paper }}>
+      <View style={{ flex: 1, backgroundColor: p.inset }}>
         {header}
         <View style={{ padding: space.lg, gap: space.md }}>
           {warn(t.e2ee.thisRemoved)}
@@ -118,10 +118,10 @@ export function Devices({ onBack }: { onBack: () => void }) {
     );
   }
   if (!on || !e2ee) {
-    return <View style={{ flex: 1, backgroundColor: p.paper }}>{header}<Muted style={{ padding: space.lg }}>{t.encSetup}</Muted><ListSkeleton rows={3} /></View>;
+    return <View style={{ flex: 1, backgroundColor: p.inset }}>{header}<Muted style={{ padding: space.lg }}>{t.encSetup}</Muted><ListSkeleton rows={3} /></View>;
   }
   return (
-    <View style={{ flex: 1, backgroundColor: p.paper }}>
+    <View style={{ flex: 1, backgroundColor: p.inset }}>
       {header}
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: inset.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
         {/* The devices. */}
@@ -226,7 +226,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
                 copy down wrong; shrinking to one line clipped it on Android). Left to right in every language. */}
             {!!shown && (
               <View accessible accessibilityLabel={`${t.e2ee.recoveryShown} ${shown.split('').join(' ')}`}
-                style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', direction: 'ltr', rowGap: 4, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper }}>
+                style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', direction: 'ltr', rowGap: 4, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: p.line, backgroundColor: p.fill }}>
                 {shown.split('-').map((g, i, all) => (
                   <Text key={i} selectable style={[mono, { fontSize: 18, color: p.ink }]}>{ltr(g + (i < all.length - 1 ? '-' : ''))}</Text>
                 ))}

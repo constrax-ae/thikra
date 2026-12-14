@@ -15,7 +15,7 @@ import { getE2ee } from './e2ee';
 import { askConfirm, toast } from './feedback';
 import { t } from './i18n';
 import { Icon, type IconName } from './icons';
-import { Button, Txt } from './ui';
+import { Txt } from './ui';
 import { font, radius, space, type Palette } from './theme';
 
 type Shown = { kind: 'image' | 'video' | 'voice'; uri: string; temp?: File; headers?: Record<string, string> };
@@ -81,10 +81,10 @@ export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mi
 
   return (
     <View style={{ minWidth: 220 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.lg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: `${mine ? p.mineInk : p.ink}55` }}>
-        <View style={{ width: 40, height: 40, borderRadius: radius.md, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="once" size={20} color={p.green} />
-        </View>
+      {/* As WhatsApp draws it: the circled 1, what it is, and a tap to open it. No frame. */}
+      <Pressable disabled={mine || mineOpened || gone || opening} onPress={() => { void open(); }} accessibilityRole="button" accessibilityHint={!mine && !mineOpened && !gone ? t.priv.viewOnceOpenNow : undefined}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4, opacity: pressed ? 0.7 : 1 })}>
+        {opening ? <ActivityIndicator color={p.green} style={{ width: 28 }} /> : <Icon name="once" size={26} color={!mine && !mineOpened && !gone ? p.green : mine ? p.mineMuted : p.muted} />}
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             <Icon name={whatIcon} size={14} color={mine ? p.mineInk : p.ink} />
@@ -92,10 +92,7 @@ export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mi
           </View>
           <Txt size="caption" style={{ color: mine ? p.mineMuted : p.muted }}>{line}</Txt>
         </View>
-        {!mine && !mineOpened && !gone && (
-          <Button label={t.priv.viewOnceOpenNow} busy={opening} disabled={opening} onPress={() => { void open(); }} style={{ minHeight: 36, paddingHorizontal: space.md }} />
-        )}
-      </View>
+      </Pressable>
       <Modal visible={!!shown} animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
         <StatusBar barStyle="light-content" />
         <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', paddingTop: inset.top, paddingBottom: inset.bottom + space.lg }}>

@@ -16,14 +16,14 @@ export function LangButton({ signedIn, glass }: { signedIn?: boolean; /** On a d
   const p = usePalette();
   const current = useLang();
   const [open, setOpen] = useState(false);
-  const ink = glass ? '#fdf8ec' : p.muted;
+  const ink = glass ? '#ffffff' : p.muted;
   return (
     <>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={t.languageTitle}
         style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: glass ? 38 : 42, paddingHorizontal: space.md + 2,
           borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth },
           glass ? { borderColor: '#ffffff40', backgroundColor: pressed ? '#ffffff30' : '#ffffff1a' }
-            : [{ borderColor: p.line, backgroundColor: p.card }, elevation(p, 1), pressed && { backgroundColor: p.greenSoft }]]}>
+            : [{ borderColor: p.line, backgroundColor: p.card }, elevation(p, 1), pressed && { backgroundColor: p.pressed }]]}>
         <Icon name="globe" size={glass ? 16 : 17} color={ink} />
         <Txt weight="medium" style={glass ? { color: ink, fontSize: 14 } : undefined}>{LANG_INFO[current].name}</Txt>
         <Icon name="chevron" size={15} color={ink} />

@@ -11,7 +11,7 @@ import { CodeBoxes } from './CodeBoxes';
 import { t } from './i18n';
 import { FORWARD, Icon } from './icons';
 import { Avatar, IconButton, Muted, Sheet, Txt } from './ui';
-import { font, radius, space, usePalette } from './theme';
+import { font, space, usePalette } from './theme';
 
 export function useChatLock() {
   const [, tick] = useState(0);
@@ -69,7 +69,7 @@ export function LockGate({ open, onClose, onDone, otherDevice }: { open: boolean
   return (
     <Sheet open={open} onClose={onClose}>
       <View style={{ alignItems: 'center', gap: space.md, paddingBottom: space.md }}>
-        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={26} color="#fff" /></View>
+        <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={26} color={p.onBrand} /></View>
         <Txt size="title" weight="medium" style={{ textAlign: 'center', alignSelf: 'stretch' }}>{hasPin === null ? t.priv.lockedChats : title}</Txt>
         {hasPin === false && <Muted style={{ textAlign: 'center' }}>{otherDevice ? t.priv.pinOtherDevice : t.lockPinNote}</Muted>}
         {hasPin !== null && <View style={{ alignSelf: 'stretch' }}><CodeBoxes value={pin} onChange={v => { void entered(v); }} label={title} secure invalid={!!error}
@@ -124,7 +124,7 @@ export function LockedFolder({ open, chats, onClose, onOpen, renderRow }: { open
           </View>
           {chats.map(c => renderRow ? <View key={c.id}>{renderRow(c)}</View> : (
             <Pressable key={c.id} onPress={() => onOpen(c)} accessibilityRole="button" accessibilityLabel={c.name}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: pressed ? p.greenSoft : 'transparent' })}>
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: pressed ? p.pressed : 'transparent' })}>
               <Avatar name={c.name} kind={c.kind} size={54} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
               <Txt weight="medium" numberOfLines={1} style={{ flex: 1 }}>{c.name}</Txt>
               <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />

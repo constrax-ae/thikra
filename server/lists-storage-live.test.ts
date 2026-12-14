@@ -140,6 +140,26 @@ test('every chat says what it is using, split by what the files are', async () =
   assert.equal(mine.files, 2);
 });
 
+test('the large files list is the biggest single files in my own chats, and nobody else\'s', async () => {
+  const { a, b, id } = await group('الكبيرة');
+  await attach(a, id, 'image', 1_000_000, 1);                       // under 5 MB: not listed
+  const big = await attach(a, id, 'video', 60_000_000, 3);
+  const bigger = await attach(b, id, 'file', 80_000_000, 2);
+  const outsider = await person('غريب');
+  const other = (await call(outsider.cookie, '/api/circles', 'POST', { name: 'لي وحدي', kind: 'group' })).json.id as number;
+  await attach(outsider, other, 'video', 90_000_000, 1);
+
+  const list = ((await call(a.cookie, '/api/storage/large')).json as any[]).filter(r => r.circleId === id || r.circleId === other);
+  assert.deepEqual(list.map(r => r.messageId), [bigger, big], 'biggest first, only 5 MB and over, only my chats');
+  assert.equal(list[0].chat, 'الكبيرة');
+  assert.equal(list[0].kind, 'file');
+  assert.ok(!('body' in list[0]), 'no message text');
+
+  await call(b.cookie, `/api/messages/${bigger}`, 'DELETE');
+  const after = ((await call(a.cookie, '/api/storage/large')).json as any[]).filter(r => r.circleId === id);
+  assert.deepEqual(after.map(r => r.messageId), [big], 'a deleted message drops out');
+});
+
 test('a clear-out counts before it deletes, is for managers only, and never touches the family archive', async () => {
   const { a, b, id } = await group('التنظيف');
   const fresh = await attach(a, id, 'image', 5_000_000, 1);

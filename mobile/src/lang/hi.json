@@ -1,4 +1,15 @@
 {
+ "deleteWord": "हटाएँ",
+ "linkedDevices": "लिंक किए गए डिवाइस",
+ "blockedPeople": "ब्लॉक किए गए",
+ "contactInfo": "संपर्क जानकारी",
+ "groupsInCommon": "साझा समूह",
+ "groupPermissions": "समूह अनुमतियाँ",
+ "messageBtn": "संदेश",
+ "searchInChat": "खोजें",
+ "tabFamily": "परिवार",
+ "muteChat": "म्यूट करें",
+ "moreActions": "और",
  "name": "आपका नाम",
  "chats": "चैट",
  "noChats": "अभी कोई चैट नहीं",
@@ -134,5 +145,9 @@
  "languageTitle": "भाषा",
  "searchLanguage": "भाषा खोजें",
  "restartForDirection": "इस भाषा के लिए लेआउट की दिशा बदलने के लिए ऐप बंद करके दोबारा खोलें।",
- "opensLabel": "खुलेगा"
+ "opensLabel": "खुलेगा",
+ "starredSkipped": "आपकी {n} एन्क्रिप्टेड चैट के स्टार किए गए संदेश यहाँ नहीं दिखते, क्योंकि सर्वर उन्हें पढ़ नहीं सकता: चैट खोलें, ऊपर नाम पर टैप करें और वहाँ स्टार किए गए संदेश देखें।",
+ "storeLarge": "5 MB से बड़ी",
+ "pushToggle": "इस फ़ोन पर सूचनाएँ",
+ "sendToTitle": "इसे भेजें"
 }

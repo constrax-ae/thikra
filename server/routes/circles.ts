@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { toMs } from '../lib/deletes.ts';
 import { e2eeEnabled, isEncrypted, requireRekey } from '../lib/e2ee.ts';
 import { evict, memberJoined } from '../live.ts';
+import { aboutSql, photoSql } from '../lib/audience.ts';
 import { WALLPAPERS, isWallpaper } from '../lib/wallpapers.ts';
 
 export { WALLPAPERS };
@@ -19,7 +20,7 @@ app.get('/api/circles', c => {
     `SELECT c.id, c.kind, CASE WHEN c.kind = 'direct' THEN (SELECT u.name FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) ELSE c.name END AS name,
        c.encrypted, c.sensitivity, c.agent_active AS agentActive, cm.role, c.created_at AS createdAt, c.photo_media_id AS photo,
        CASE WHEN c.kind = 'direct' THEN (SELECT o.user_id FROM circle_members o WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerId,
-       CASE WHEN c.kind = 'direct' THEN (SELECT u.avatar_at FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerAvatarAt,
+       CASE WHEN c.kind = 'direct' THEN (SELECT ${photoSql(u.id, 'u')} FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerAvatarAt,
        (SELECT COUNT(*) FROM circle_members WHERE circle_id = c.id AND (c.kind = 'direct' OR request = 0)) AS members,   -- an unanswered group invitation is not a member yet
        (SELECT id FROM messages WHERE circle_id = c.id AND kind != 'system' AND expired_at IS NULL AND COALESCE(enc_kind, '') NOT IN ('edit', 'ctl')
           AND seq > MAX(COALESCE(p.clear_through, 0), CASE WHEN c.history_policy = 'since_join' THEN COALESCE(cm.joined_seq, 0) ELSE 0 END)
@@ -36,19 +37,26 @@ app.get('/api/circles', c => {
      LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id`, u.id);
   const out: Row[] = rows.map(r => {
     const m = r.lastId ? one(
-      `SELECT m.body, m.transcript, m.kind, m.enc_kind, m.user_id, m.created_at, m.deleted_at IS NOT NULL AS deleted, us.name AS author,
+      `SELECT m.seq, m.body, m.transcript, m.kind, m.enc_kind, m.user_id, m.created_at, m.deleted_at IS NOT NULL AS deleted, us.name AS author,
               (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment,
               (SELECT k.type FROM message_cards k WHERE k.message_id = m.id AND k.type != 'link') AS card
          FROM messages m LEFT JOIN users us ON us.id = m.user_id WHERE m.id = ?`, r.lastId) : undefined;
     // An encrypted chat shows no kind and no text: the server does not know them (the device remembers the last message it decrypted).
     const lastKind = !m ? null : m.deleted ? 'deleted' : r.encrypted ? 'encrypted' : m.card ?? m.attachment ?? (m.kind === 'voice' ? 'voice' : 'text');
+    // My own last message: the same ticks the open chat draws, by the same rules (read marks only if both share them).
+    let lastTick: 'sent' | 'delivered' | 'read' | null = null;
+    if (m && m.user_id === u.id && !m.deleted && !r.locked) {
+      const o = one(`SELECT COUNT(*) AS n, MIN(o.delivered_seq) AS got, MIN(CASE WHEN us.read_receipts = 1 THEN o.read_seq ELSE 0 END) AS seen
+        FROM circle_members o JOIN users us ON us.id = o.user_id WHERE o.circle_id = ? AND o.user_id != ? AND (? = 'direct' OR o.request = 0)`, r.id, u.id, r.kind)!;
+      lastTick = !o.n ? 'sent' : u.read_receipts === 1 && (o.seen as number) >= (m.seq as number) ? 'read' : (o.got as number) >= (m.seq as number) ? 'delivered' : 'sent';
+    }
     const { lastId, ...rest } = r;
     return {
       ...rest, request: r.request === 1, encrypted: !!r.encrypted, locked: !!r.locked, mentioned: !!r.mentioned, pinned: !!r.pinnedAt, muted: !!r.muted, archived: !!r.archived, favourite: !!r.favourite, markedUnread: !!r.markedUnread,
       // A locked chat shows nothing of what was said: no text, no kind (the person asked for it to stay out of sight).
       lastMessage: m && !m.deleted && !r.locked ? (m.body || m.transcript || null) : null,   // kept for older clients
       lastKind: r.locked ? null : lastKind, lastText: m && !m.deleted && !r.locked ? (m.body || m.transcript || '') : '', lastAt: m?.created_at ?? r.createdAt,
-      lastAuthor: m?.user_id && m.user_id !== u.id && !r.locked ? m.author : null, lastFromMe: !!m && m.user_id === u.id,
+      lastAuthor: m?.user_id && m.user_id !== u.id && !r.locked ? m.author : null, lastFromMe: !!m && m.user_id === u.id, lastTick,
     };
   });
   // Pinned first (in the order pinned), then by latest activity.
@@ -140,9 +148,7 @@ app.post('/api/direct', async c => {
   // Who this turned out to be, so the screen can show the person the number belongs to (their own name, picture
   // and profile line) instead of opening a nameless chat. The profile line follows the usual rule: someone who
   // blocked you shows you none of it.
-  const who = one(`SELECT id, name, avatar_at AS avatarAt,
-      CASE WHEN EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = users.id AND b.blocked_id = ?) THEN NULL ELSE about END AS about
-    FROM users WHERE id = ?`, u.id, other.id)!;
+  const who = one(`SELECT id, name, ${photoSql(u.id)} AS avatarAt, ${aboutSql(u.id)} AS about FROM users WHERE id = ?`, other.id)!;
   return c.json({ id: chat.id, user: { ...who, avatarAt: who.avatarAt ?? null, about: who.about ?? null } }, chat.created ? 201 : 200);
 });
 // Turn a plain group into a circle (the family space with the agent). Same chat, same messages, nothing is copied or lost.
@@ -194,10 +200,9 @@ app.get('/api/circles/:id', c => {
   // reciprocal: you see another member's only if both of you have read receipts on (your own are always yours).
   const mine = a.user.read_receipts === 1;
   const members = all(
-    `SELECT u.id, u.name, cm.role, cm.delivered_seq AS deliveredSeq, cm.read_seq AS readSeq, u.read_receipts AS shares, u.avatar_at AS avatarAt,
-            CASE WHEN EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = u.id AND b.blocked_id = ?) THEN NULL ELSE u.about END AS about   -- someone who blocked you shows you no profile line
+    `SELECT u.id, u.name, cm.role, cm.delivered_seq AS deliveredSeq, cm.read_seq AS readSeq, u.read_receipts AS shares, ${photoSql(a.user.id, 'u')} AS avatarAt, ${aboutSql(a.user.id, 'u')} AS about
        FROM circle_members cm JOIN users u ON u.id = cm.user_id
-      WHERE cm.circle_id = ? AND (? = 'direct' OR cm.request = 0) ORDER BY cm.joined_at`, a.user.id, a.circleId, circle.kind)
+      WHERE cm.circle_id = ? AND (? = 'direct' OR cm.request = 0) ORDER BY cm.joined_at`, a.circleId, circle.kind)
     .map(({ shares, ...m }) => ({ ...m, readSeq: m.id === a.user.id || (mine && shares === 1) ? m.readSeq : null }));
   // The invite code is shown to managers, or to every member if the circle lets anyone invite. Never when invites are off.
   const sees = circle.inviteEnabled && (isManager(a.role) || circle.invitePolicy === 'members');
@@ -346,7 +351,7 @@ app.post('/api/circles/:id/invite/regenerate', c => {
 app.get('/api/people', c => {
   const me = c.get('user').id;
   const rows = all(
-    `SELECT u.id, u.name, u.avatar_at AS avatarAt,
+    `SELECT u.id, u.name, ${photoSql(me, 'u')} AS avatarAt,
             GROUP_CONCAT(DISTINCT CASE WHEN ci.kind != 'direct' THEN ci.name END) AS via   -- a one-to-one chat has no name to show
        FROM circle_members mine
        JOIN circles ci ON ci.id = mine.circle_id AND ci.deleted_at IS NULL

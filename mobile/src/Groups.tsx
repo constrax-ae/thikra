@@ -8,9 +8,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { api, ApiError, mediaSource, setGroupPhoto, type CircleDetail } from './api';
 import { askConfirm, toast } from './feedback';
 import { preparePhoto } from './media';
-import { isRtl, t } from './i18n';
-import { FORWARD, Icon } from './icons';
-import { Avatar, Card, Picker, Toggle, Txt } from './ui';
+import { t } from './i18n';
+import { Icon } from './icons';
+import { Avatar, Card, Group, Picker, Row, ToggleRow, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
@@ -47,10 +47,10 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
   return (
     <View style={{ alignItems: 'center', gap: space.sm, width: '100%' }}>
       <View>
-        <Avatar name={circle.name} kind={circle.kind} size={88} photo={circle.photo ? mediaSource(`/api/media/${circle.photo}`) : undefined} />
+        <Avatar name={circle.name} kind={circle.kind} round size={118} photo={circle.photo ? mediaSource(`/api/media/${circle.photo}`) : undefined} />
         {canEdit && (
           <Pressable onPress={() => { void pickPhoto(); }} disabled={busy} accessibilityRole="button" accessibilityLabel={t.changePhoto} hitSlop={6}
-            style={[{ position: 'absolute', bottom: -4, end: -4, width: 34, height: 34, borderRadius: 17, backgroundColor: p.brand, borderWidth: 2.5, borderColor: p.paper,
+            style={[{ position: 'absolute', bottom: 0, end: 0, width: 34, height: 34, borderRadius: 17, backgroundColor: p.brand, borderWidth: 2.5, borderColor: p.inset,
               alignItems: 'center', justifyContent: 'center' }, elevation(p, 2)]}>
             {busy ? <ActivityIndicator size="small" color="#fff" /> : <Icon name="camera" size={16} color="#fff" />}
           </Pressable>
@@ -82,8 +82,8 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
           </Text>
         </Pressable>
       ) : canEdit && (
-        <Pressable onPress={() => setEditing(true)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: space.md, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: p.gold, marginTop: 2 }}>
-          <Icon name="plus" size={15} color={p.green} /><Text style={{ ...font.medium, fontSize: 13.5, color: p.green }}>{circle.kind === 'circle' ? t.addCircleDescription : t.addDescription}</Text>
+        <Pressable onPress={() => setEditing(true)} accessibilityRole="button" style={{ minHeight: 34, justifyContent: 'center' }}>
+          <Text style={{ ...font.regular, fontSize: 16, color: p.green }}>{circle.kind === 'circle' ? t.addCircleDescription : t.addDescription}</Text>
         </Pressable>
       )}
     </View>
@@ -101,24 +101,15 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
   }, [circle]);
   const decide = (uid: number, approve: boolean) => api(`/circles/${circle.id}/join-requests/${uid}`, { body: { approve } }).then(reload).catch(e => { fail(e); reload(); });
   const word = (v?: string) => (v === 'admins' ? t.optOnlyAdmins : t.optAllMembers);
-  const row = (key: 'sendPolicy' | 'editPolicy', label: string, icon: 'chats' | 'pen') => (
-    <Pressable onPress={() => setPick(key)} accessibilityRole="button" accessibilityLabel={`${label}: ${word(circle[key])}`}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, opacity: pressed ? 0.7 : 1 })}>
-      <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={18} color={p.green} /></View>
-      <Txt weight="medium" style={{ flex: 1 }}>{label}</Txt>
-      <Text style={{ ...font.heavy, fontSize: 14, color: p.green }}>{word(circle[key])}</Text>
-      <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />
-    </Pressable>
-  );
   return (
     <>
       {waiting.length > 0 && (
-        <Card style={{ gap: space.sm, borderColor: p.gold, borderWidth: 1.5 }}>
+        <Card style={{ gap: space.sm, borderColor: p.brand, borderWidth: 1.5 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
             <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="group" size={18} color={p.green} /></View>
             <Txt weight="heavy" style={{ flex: 1 }}>{t.pendingRequests}</Txt>
-            <View style={{ minWidth: 26, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.gold, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ ...font.heavy, fontSize: 12, color: '#2a1d05' }}>{waiting.length}</Text>
+            <View style={{ minWidth: 26, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ ...font.heavy, fontSize: 12, color: p.onBrand }}>{waiting.length}</Text>
             </View>
           </View>
           {waiting.map(w => (
@@ -135,12 +126,11 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
           ))}
         </Card>
       )}
-      <Card style={{ gap: space.xs }}>
-        <Txt size="small" weight="heavy" color="muted" style={{ textTransform: 'uppercase', letterSpacing: isRtl ? 0 : 0.8, marginBottom: 2 }}>{t.groupRules}</Txt>
-        {row('sendPolicy', t.setSendWho, 'chats')}
-        {row('editPolicy', t.setEditWho, 'pen')}
-        <View style={{ marginTop: space.xs }}><Toggle value={!!circle.joinApproval} onChange={v => { void patch({ joinApproval: v }); }} label={t.joinApproval} note={t.joinApprovalNote} /></View>
-      </Card>
+      <Group>
+        <Row icon="chats" label={t.setSendWho} value={word(circle.sendPolicy)} onPress={() => setPick('sendPolicy')} />
+        <Row icon="pen" label={t.setEditWho} value={word(circle.editPolicy)} onPress={() => setPick('editPolicy')} />
+        <ToggleRow value={!!circle.joinApproval} onChange={v => { void patch({ joinApproval: v }); }} label={t.joinApproval} note={t.joinApprovalNote} />
+      </Group>
       <Picker open={pick !== null} onClose={() => setPick(null)} title={pick === 'editPolicy' ? t.setEditWho : t.setSendWho}
         value={(pick ? circle[pick] : 'all') ?? 'all'} options={(['all', 'admins'] as const).map(v => ({ value: v, label: word(v) }))}
         onPick={v => { if (pick) void patch({ [pick]: v }); }} />

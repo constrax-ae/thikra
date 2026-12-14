@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n, intlLocale, fill } from './i18n';
-import { Dialog } from './Dialog';
+import { Dialog, SheetHead } from './Dialog';
 import { Icon } from './icons';
 import { forget, presets, readReminders, split, useReminders, JUMP_KEY, JUMP_EVENT, type Reminder } from './reminders';
 
@@ -21,12 +21,12 @@ export function RemindSheet({ current, onClose, onPick, onClear }: { current?: R
   };
   return (
     <Dialog onClose={onClose} label={t.rem.title}>
-      <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="bell" className="w-5 h-5 text-green" />{t.rem.title}</h2>
-      <p className="text-sm text-muted mt-1">{t.rem.note}</p>
+      <SheetHead title={t.rem.title} onClose={onClose} />
+      <p className="text-body text-muted mt-2">{t.rem.note}</p>
       {current && (
-        <p className="mt-3 text-sm rounded-xl bg-green-soft text-green px-3 py-2 flex items-center gap-2">
+        <p className="mt-3 text-body rounded-xl bg-green-soft text-green px-3 py-2 flex items-center gap-2">
           <Icon name="clock" className="w-4 h-4 shrink-0" /><span className="flex-1">{fill(t.rem.at, { when: when(current.at, lang) })}</span>
-          <button className="underline text-xs" onClick={onClear}>{t.rem.cancel}</button>
+          <button className="underline text-preview" onClick={onClear}>{t.rem.cancel}</button>
         </p>
       )}
       <ul className="mt-3 space-y-1">
@@ -35,15 +35,15 @@ export function RemindSheet({ current, onClose, onPick, onClear }: { current?: R
             <button className="row-interactive w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-start" onClick={() => onPick(p.at)}>
               <Icon name="clock" className="w-5 h-5 text-muted shrink-0" />
               <span className="flex-1 font-medium">{t.rem[p.k]}</span>
-              <span className="text-xs text-muted tabular-nums" dir="auto">{when(p.at, lang)}</span>
+              <bdi className="text-preview text-muted tabular-nums">{when(p.at, lang)}</bdi>
             </button>
           </li>
         ))}
       </ul>
-      <label className="block mt-3 text-sm font-medium">{t.rem.custom}
+      <label className="block mt-3 text-body font-medium">{t.rem.custom}
         <input type="datetime-local" className="field mt-1" value={custom} min={localValue(new Date())} onChange={e => { setCustom(e.target.value); setError(''); }} />
       </label>
-      {error && <p role="alert" className="text-sm text-danger mt-1">{error}</p>}
+      {error && <p role="alert" className="text-body text-danger mt-1">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button className="btn btn-primary flex-1" onClick={choose}>{t.rem.set}</button>
         <button className="btn btn-ghost" onClick={onClose}>{t.cancel}</button>
@@ -87,10 +87,10 @@ export function ReminderAlarm({ meId, onOpen }: { meId: number; onOpen: (circleI
         <div key={r.id} role="alert" className="rounded-2xl bg-card border border-line elevated-3 p-3 flex items-center gap-3 animate-slide-in">
           <span aria-hidden className="w-10 h-10 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="bell" className="w-5 h-5" /></span>
           <span className="min-w-0 flex-1">
-            <b className="block text-sm">{t.rem.ringing}</b>
-            <span className="block text-sm text-muted truncate"><bdi>{r.chat}</bdi> · <span dir="auto">{when(r.at, lang)}</span></span>
+            <b className="block text-body">{t.rem.ringing}</b>
+            <span className="block text-body text-muted truncate"><bdi>{r.chat}</bdi> · <span dir="auto">{when(r.at, lang)}</span></span>
           </span>
-          <button className="btn btn-primary !px-3 !py-1.5 text-sm" onClick={() => { drop(r.id); try { sessionStorage.setItem(JUMP_KEY, String(r.messageId)); } catch { /* opens the chat, without the jump */ } onOpen(r.circleId); window.dispatchEvent(new Event(JUMP_EVENT)); }}>{t.rem.open}</button>
+          <button className="btn btn-primary !px-3 !py-1.5 text-body" onClick={() => { drop(r.id); try { sessionStorage.setItem(JUMP_KEY, String(r.messageId)); } catch { /* opens the chat, without the jump */ } onOpen(r.circleId); window.dispatchEvent(new Event(JUMP_EVENT)); }}>{t.rem.open}</button>
           <button aria-label={t.rem.dismiss} title={t.rem.dismiss} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:bg-green-soft hover:text-green" onClick={() => drop(r.id)}><Icon name="x" className="w-4 h-4" /></button>
         </div>
       ))}

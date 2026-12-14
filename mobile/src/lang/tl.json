@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Burahin",
+ "linkedDevices": "Mga naka-link na device",
+ "blockedPeople": "Mga naka-block",
+ "contactInfo": "Impormasyon ng contact",
+ "groupsInCommon": "Mga grupong pareho",
+ "groupPermissions": "Mga pahintulot ng grupo",
+ "messageBtn": "Mensahe",
+ "searchInChat": "Maghanap",
+ "tabFamily": "Pamilya",
+ "muteChat": "I-mute",
+ "moreActions": "Higit pa",
  "name": "Ang iyong pangalan",
  "chats": "Mga chat",
  "noChats": "Wala pang chat",
@@ -134,5 +145,9 @@
  "languageTitle": "Wika",
  "searchLanguage": "Maghanap ng wika",
  "restartForDirection": "Isara at buksan ulit ang app para mabago ang direksyon ng layout para sa wikang ito.",
- "opensLabel": "Magbubukas"
+ "opensLabel": "Magbubukas",
+ "starredSkipped": "Hindi nakalista rito ang mga naka-star na mensahe sa {n} sa mga naka-encrypt mong chat dahil hindi ito nababasa ng server: buksan ang chat, i-tap ang pangalan sa itaas at piliin doon ang mga naka-star na mensahe.",
+ "storeLarge": "Mas malaki sa 5 MB",
+ "pushToggle": "Mga notification sa teleponong ito",
+ "sendToTitle": "Ipadala sa"
 }

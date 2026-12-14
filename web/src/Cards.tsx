@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Card, type LinkPreview } from './api';
 import { intlLocale, useI18n } from './i18n';
-import { Dialog } from './Dialog';
+import { Dialog, SheetHead } from './Dialog';
 import { STICKER_PACKS, findSticker } from '../../core/stickers';
 import { mapLinks, vcard } from './links';
 import { isSharing, onShareChange, stopSharing } from './livelocation';
@@ -30,9 +30,9 @@ export function LinkCard({ url, title, description, site, image, mine, onRemove 
       <a href={url} {...OUT} className="flex min-w-0 flex-1 items-stretch">
         {image && <img alt="" loading="lazy" className="w-20 h-20 object-cover shrink-0" src={image} />}
         <span className="min-w-0 flex-1 px-3 py-2">
-          <b className="block text-sm font-bold line-clamp-2" dir="auto">{title}</b>
-          {description && <span className="block text-xs opacity-80 line-clamp-2" dir="auto">{description}</span>}
-          <span className="block text-[11px] opacity-70 truncate" dir="ltr">{host}</span>
+          <b className="block text-body font-bold line-clamp-2" dir="auto">{title}</b>
+          {description && <span className="block text-preview opacity-80 line-clamp-2" dir="auto">{description}</span>}
+          <span className="block text-caption opacity-70 truncate" dir="ltr">{host}</span>
         </span>
       </a>
       {onRemove && <button type="button" aria-label={t.removePreview} title={t.removePreview} className="px-3 shrink-0 self-start py-2 opacity-70 hover:opacity-100 transition-colors duration-[var(--dur-instant)]" onClick={onRemove}><Icon name="x" className="w-4 h-4" /></button>}
@@ -64,7 +64,7 @@ export function StickerView({ pack, id, small }: { pack: string; id: string; sma
   if (!s.text) return <span role="img" aria-label={s.id} className={small ? 'text-[1.7rem] leading-none' : 'text-7xl leading-none block py-1'}>{s.emoji}</span>;
   return (
     <span role="img" aria-label={s.text} dir="rtl" data-sticker={`${pack}/${id}`}
-      className={`inline-flex flex-col items-center justify-center text-center font-bold border-[var(--color-gold)] bg-[#fff8e6] text-[#1f4d3f] ${small ? 'w-[4.5rem] h-[4.5rem] rounded-2xl border text-[10px] gap-0.5 p-1' : 'w-36 h-36 rounded-[1.4rem] border-2 text-lg gap-1 p-2'}`}
+      className={`inline-flex flex-col items-center justify-center text-center font-bold border-[var(--color-gold)] bg-[#fff8e6] text-[#1f4d3f] ${small ? 'w-[4.5rem] h-[4.5rem] rounded-2xl border text-caption gap-0.5 p-1' : 'w-36 h-36 rounded-[1.4rem] border-2 text-title gap-1 p-2'}`}
 >
       <span aria-hidden className={small ? 'text-[1.6rem] leading-none' : 'text-5xl leading-none'}>{s.emoji}</span>
       <span className="leading-tight">{s.text}</span>
@@ -90,6 +90,7 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
     const timer = setTimeout(() => api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(q.trim())}`).then(r => { if (!gone) setGifs(r); }).catch(() => { if (!gone) setGifs({ configured: true, items: [] }); }), q ? 350 : 0);
     return () => { gone = true; clearTimeout(timer); };
   }, [tab, q]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const sticker = (pack: string, id: string) => { remember('thikra_recent_stickers', { pack, id }, (a, b) => a.pack === b.pack && a.id === b.id); onSticker(pack, id); };
   const gif = (g: GifItem) => { remember('thikra_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id); };
   const gifGrid = (list: GifItem[]) => (
@@ -113,22 +114,11 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
       </ul>
     );
   };
-  const head = (label: string) => <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">{label}</h3>;
+  const head = (label: string) => <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-caption font-bold uppercase tracking-[0.08em] text-muted">{label}</h3>;
   return (
     // A popover above the message box, not a block in the page: opening it never pushes the conversation up.
     <section aria-label={t.stickersAndGifs}
-      className="w-[min(25rem,calc(100vw-2rem))] h-[min(24rem,60vh)] flex flex-col rounded-2xl bg-card border border-line elevated-3 overflow-hidden animate-scale-in origin-bottom">
-      <div className="flex items-center gap-2 px-3 pt-3 pb-2 border-b border-line">
-        <div role="tablist" className="inline-flex p-0.5 rounded-xl bg-paper border border-line">
-          {(['emoji', 'stickers', 'gifs'] as const).map(k => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`h-8 px-3 rounded-[0.6rem] text-sm transition-[background-color,color,box-shadow] duration-[var(--dur-fast)] ${tab === k ? 'bg-card text-green font-bold elevated-1' : 'text-muted hover:text-ink'}`}>
-              {k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="ms-auto w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]" aria-label={t.closePanel} title={t.closePanel} onClick={onClose}><Icon name="x" className="w-4 h-4" /></button>
-      </div>
+      className="wa-panel w-full h-[min(28rem,60vh)] flex flex-col overflow-hidden animate-menu-in origin-bottom-left rtl:origin-bottom-right">
       {tab === 'emoji' ? <div className="flex-1 min-h-0"><EmojiTab onPick={onEmoji} /></div> : <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3">
         {tab === 'stickers' ? (
           <>
@@ -138,20 +128,32 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
         ) : gifs && !gifs.configured ? (
           <div role="status" className="h-full flex flex-col items-center justify-center gap-3 text-center px-6">
             <span className="w-12 h-12 rounded-2xl bg-green-soft text-green flex items-center justify-center"><Icon name="image" className="w-6 h-6" /></span>
-            <p className="text-sm text-muted">{t.gifsNotSetUp}</p>
+            <p className="text-body text-muted">{t.gifsNotSetUp}</p>
           </div>
         ) : (
           <div className="pt-2">
             <label className="flex items-center gap-2 h-10 px-3 mb-2 rounded-xl bg-paper border border-line focus-within:border-green">
               <Icon name="search" className="w-4 h-4 text-muted" />
-              <input className="bare-input flex-1 bg-transparent text-sm" value={q} placeholder={t.searchGifs} aria-label={t.searchGifs} onChange={e => setQ(e.target.value)} />
+              <input className="bare-input flex-1 bg-transparent text-body" value={q} placeholder={t.searchGifs} aria-label={t.searchGifs} onChange={e => setQ(e.target.value)} />
             </label>
             {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<div className="mb-2">{gifGrid(recentGifs)}</div></>}
-            {gifs && (gifs.items.length ? gifGrid(gifs.items) : <p className="text-sm text-muted p-2">{t.noResults}</p>)}
-            <p className="text-[10px] text-muted mt-2 text-center" dir="ltr">{t.poweredByGiphy}</p>
+            {gifs && (gifs.items.length ? gifGrid(gifs.items) : <p className="text-body text-muted p-2">{t.noResults}</p>)}
+            <p className="text-caption text-muted mt-2 text-center" dir="ltr">{t.poweredByGiphy}</p>
           </div>
         )}
       </div>}
+      {/* Emoji, GIF and stickers switch at the bottom, as three icons in one pill (WhatsApp Web). */}
+      <div className="shrink-0 flex justify-center py-2">
+        <div role="tablist" aria-label={t.stickersAndGifs} className="inline-flex gap-1 p-1 rounded-full bg-[rgb(194_189_184/0.15)]">
+          {(['emoji', 'gifs', 'stickers'] as const).map(k => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} aria-label={k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}
+              title={k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab} onClick={() => setTab(k)}
+              className={`h-8 w-11 rounded-full flex items-center justify-center text-meta font-bold transition-colors duration-[var(--dur-instant)] ${tab === k ? 'bg-[var(--color-menu,#fff)] text-ink elevated-1' : 'text-muted hover:text-ink'}`}>
+              {k === 'emoji' ? <Icon name="smile" className="w-5 h-5" /> : k === 'stickers' ? <Icon name="sticker" className="w-5 h-5" /> : <span dir="ltr">GIF</span>}
+            </button>
+          ))}
+        </div>
+      </div>
     </section>
   );
 }
@@ -177,13 +179,13 @@ export function ContactCard({ card, mine }: { card: Extract<Card, { type: 'conta
       <div className="flex items-center gap-2">
         <span aria-hidden className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${mine ? 'bg-current/15' : 'bg-green-soft text-green'}`}><Icon name="you" className="w-5 h-5" /></span>
         <span className="min-w-0"><b className="block truncate" dir="auto">{card.name}</b>
-          {card.phones.map(p => <a key={p} href={`tel:${p.replace(/[^\d+]/g, '')}`} className="block text-sm underline underline-offset-2" dir="ltr">{p}</a>)}</span>
+          {card.phones.map(p => <a key={p} href={`tel:${p.replace(/[^\d+]/g, '')}`} className="block text-body underline underline-offset-2" dir="ltr">{p}</a>)}</span>
       </div>
       <div className="mt-2 flex gap-2">
-        {!mine && <button type="button" className="btn btn-ghost !py-1 flex-1 text-sm" onClick={message}>{t.messageContact}</button>}
-        <button type="button" className="btn btn-ghost !py-1 flex-1 text-sm" onClick={save}>{t.saveContact}</button>
+        {!mine && <button type="button" className="btn btn-ghost !py-1 flex-1 text-body" onClick={message}>{t.messageContact}</button>}
+        <button type="button" className="btn btn-ghost !py-1 flex-1 text-body" onClick={save}>{t.saveContact}</button>
       </div>
-      {note && <p role="status" className="text-xs mt-1 opacity-80">{note}</p>}
+      {note && <p role="status" className="text-preview mt-1 opacity-80">{note}</p>}
     </div>
   );
 }
@@ -204,12 +206,12 @@ export function ContactSheet({ onClose, onSend }: { onClose: () => void; onSend:
   const ok = name.trim().length > 0 && clean.length > 0 && clean.every(p => /^\+?[\d\s().-]{3,30}$/.test(p) && p.replace(/\D/g, '').length >= 3);
   return (
     <Dialog onClose={onClose} label={t.shareContact}>
-      <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="you" className="w-5 h-5 text-green" />{t.shareContact}</h2>
+      <SheetHead title={t.shareContact} onClose={onClose} />
       {canPick && <button type="button" className="btn btn-ghost w-full mt-3 inline-flex items-center justify-center gap-2" onClick={pick}><Icon name="phone" className="w-5 h-5" />{t.pickFromPhone}</button>}
       <form className="mt-3 flex flex-col gap-2" onSubmit={e => { e.preventDefault(); if (ok) onSend(name.trim(), clean); }}>
         <input className="field" value={name} maxLength={100} placeholder={t.contactName} aria-label={t.contactName} onChange={e => setName(e.target.value)} />
         {phones.map((p, i) => <input key={i} className="field" dir="ltr" inputMode="tel" value={p} maxLength={30} placeholder={t.contactPhone} aria-label={t.contactPhone} onChange={e => setPhones(list => list.map((x, j) => (j === i ? e.target.value : x)))} />)}
-        {phones.length < 5 && <button type="button" className="text-sm font-bold text-green self-start inline-flex items-center gap-1.5 py-1" onClick={() => setPhones(l => [...l, ''])}><Icon name="plus-circle" className="w-5 h-5" />{t.addAnotherPhone}</button>}
+        {phones.length < 5 && <button type="button" className="text-body font-bold text-green self-start inline-flex items-center gap-1.5 py-1" onClick={() => setPhones(l => [...l, ''])}><Icon name="plus-circle" className="w-5 h-5" />{t.addAnotherPhone}</button>}
         <div className="mt-2 flex gap-2">
           <button className="btn flex-1" disabled={!ok}>{t.sendContact}</button>
           <button type="button" className="btn btn-ghost flex-1" onClick={onClose}>{t.cancel}</button>
@@ -231,13 +233,13 @@ export function LocationCard({ card, mine }: { card: Extract<Card, { type: 'loca
         <span aria-hidden className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${mine ? 'bg-current/15' : 'bg-card text-green'}`}><Icon name="location" className="w-5 h-5" /></span>
         <span className="min-w-0">
           <b className="block truncate" dir="auto">{card.label || t.locationWord}</b>
-          <span className="block text-xs opacity-80 tabular-nums" dir="ltr">{card.lat.toFixed(5)}, {card.lng.toFixed(5)}</span>
-          {card.accuracy !== null && <span className="block text-[11px] opacity-70">{fill(t.locationAccuracy, { m: card.accuracy })}</span>}
+          <span className="block text-preview opacity-80 tabular-nums" dir="ltr">{card.lat.toFixed(5)}, {card.lng.toFixed(5)}</span>
+          {card.accuracy !== null && <span className="block text-caption opacity-70">{fill(t.locationAccuracy, { m: card.accuracy })}</span>}
         </span>
       </div>
       <div className="mt-2 flex gap-2">
-        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-sm text-center whitespace-nowrap min-w-0" href={links.google} {...OUT}>{t.openGoogleMaps}</a>
-        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-sm text-center whitespace-nowrap min-w-0" href={links.apple} {...OUT}>{t.openAppleMaps}</a>
+        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-body text-center whitespace-nowrap min-w-0" href={links.google} {...OUT}>{t.openGoogleMaps}</a>
+        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-body text-center whitespace-nowrap min-w-0" href={links.apple} {...OUT}>{t.openAppleMaps}</a>
       </div>
     </div>
   );
@@ -264,17 +266,17 @@ export function LiveCard({ card, mine, mid, onChanged }: { card: Extract<Card, {
         </span>
         <span className="min-w-0">
           <b className="block truncate">{t.liveWord}</b>
-          <span className="block text-xs opacity-80">{over ? t.liveEnded : fill(t.liveUntil, { time: time(card.until) })}</span>
-          <span className="block text-[11px] opacity-70 tabular-nums" dir="ltr">{card.lat.toFixed(5)}, {card.lng.toFixed(5)}</span>
-          {card.at && <span className="block text-[11px] opacity-70">{fill(t.liveUpdated, { time: time(card.at) })}</span>}
+          <span className="block text-preview opacity-80">{over ? t.liveEnded : fill(t.liveUntil, { time: time(card.until) })}</span>
+          <span className="block text-caption opacity-70 tabular-nums" dir="ltr">{card.lat.toFixed(5)}, {card.lng.toFixed(5)}</span>
+          {card.at && <span className="block text-caption opacity-70">{fill(t.liveUpdated, { time: time(card.at) })}</span>}
         </span>
       </div>
       <div className="mt-2 flex gap-2">
-        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-sm text-center whitespace-nowrap min-w-0" href={links.google} {...OUT}>{t.openGoogleMaps}</a>
-        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-sm text-center whitespace-nowrap min-w-0" href={links.apple} {...OUT}>{t.openAppleMaps}</a>
+        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-body text-center whitespace-nowrap min-w-0" href={links.google} {...OUT}>{t.openGoogleMaps}</a>
+        <a className="btn btn-ghost !py-1 !px-2 flex-1 text-body text-center whitespace-nowrap min-w-0" href={links.apple} {...OUT}>{t.openAppleMaps}</a>
       </div>
       {mine && !over && isSharing(mid) && (
-        <button type="button" disabled={stopping} className="btn btn-ghost !py-1 w-full mt-2 text-sm text-danger"
+        <button type="button" disabled={stopping} className="btn btn-ghost !py-1 w-full mt-2 text-body text-danger"
           onClick={() => { setStopping(true); stopSharing(mid).then(() => onChanged?.()).finally(() => setStopping(false)); }}>{t.liveStop}</button>
       )}
     </div>
@@ -304,10 +306,10 @@ export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => 
   }, [round]);
   return (
     <Dialog onClose={onClose} label={t.shareLocation}>
-      <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="location" className="w-5 h-5 text-green" />{t.shareLocation}</h2>
+      <SheetHead title={t.shareLocation} onClose={onClose} />
       {problem ? (
         <>
-          <p role="alert" className="mt-3 text-sm text-danger flex items-start gap-2"><Icon name="alert" className="w-5 h-5 shrink-0" /><span>{problem === 'denied' ? t.locationDenied : problem === 'unavailable' ? t.locationUnavailable : t.locationUnsupported}</span></p>
+          <p role="alert" className="mt-3 text-body text-danger flex items-start gap-2"><Icon name="alert" className="w-5 h-5 shrink-0" /><span>{problem === 'denied' ? t.locationDenied : problem === 'unavailable' ? t.locationUnavailable : t.locationUnsupported}</span></p>
           <div className="mt-4 flex gap-2">
             {problem !== 'unsupported' && <button type="button" className="btn flex-1" onClick={() => setRound(n => n + 1)}>{t.tryAgain}</button>}
             <button type="button" className="btn btn-ghost flex-1" onClick={onClose}>{t.cancel}</button>
@@ -315,7 +317,7 @@ export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => 
         </>
       ) : !fix ? (
         <>
-          <p role="status" className="mt-3 text-sm text-muted flex items-center gap-2"><Spinner />{t.locating}</p>
+          <p role="status" className="mt-3 text-body text-muted flex items-center gap-2"><Spinner />{t.locating}</p>
           <button type="button" className="btn btn-ghost w-full mt-4" onClick={onClose}>{t.cancel}</button>
         </>
       ) : (
@@ -323,23 +325,23 @@ export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => 
           <div className="mt-3 rounded-2xl bg-card border border-line elevated-1 px-3 py-3 flex items-center gap-3">
             <span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="location" className="w-5 h-5" /></span>
             <span><b className="block tabular-nums" dir="ltr">{fix.lat.toFixed(5)}, {fix.lng.toFixed(5)}</b>
-              <span role="status" className="block text-xs text-muted">{fill(t.locationAccuracy, { m: Math.round(fix.accuracy) })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</span></span>
+              <span role="status" className="block text-preview text-muted">{fill(t.locationAccuracy, { m: Math.round(fix.accuracy) })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</span></span>
           </div>
           <input className="field mt-3" value={label} maxLength={100} placeholder={t.locationLabelHint} aria-label={t.locationLabelHint} onChange={e => setLabel(e.target.value)} />
-          <p className="text-xs text-muted mt-2">{t.locationPrivacyNote}</p>
+          <p className="text-preview text-muted mt-2">{t.locationPrivacyNote}</p>
           <div className="mt-4 flex gap-2">
             <button type="button" className="btn flex-1" onClick={() => onSend(fix, label.trim())}>{t.sendLocation}</button>
             <button type="button" className="btn btn-ghost flex-1" onClick={onClose}>{t.cancel}</button>
           </div>
           {onSendLive && (
             <div className="mt-4 pt-3 border-t border-line">
-              <p className="text-sm font-bold flex items-center gap-2"><Icon name="location" className="w-4 h-4 text-green" />{t.liveFor}</p>
+              <p className="text-body font-bold flex items-center gap-2"><Icon name="location" className="w-4 h-4 text-green" />{t.liveFor}</p>
               <div className="mt-2 flex gap-2">
                 {[15, 60, 480].map((m, i) => (
-                  <button key={m} type="button" className="btn btn-ghost flex-1 !py-1 text-sm" onClick={() => onSendLive(fix, m)}>{t.liveMins[i]}</button>
+                  <button key={m} type="button" className="btn btn-ghost flex-1 !py-1 text-body" onClick={() => onSendLive(fix, m)}>{t.liveMins[i]}</button>
                 ))}
               </div>
-              <p className="text-xs text-muted mt-2">{t.liveNote}</p>
+              <p className="text-preview text-muted mt-2">{t.liveNote}</p>
             </div>
           )}
         </>

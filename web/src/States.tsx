@@ -192,8 +192,8 @@ export function EmptyState(
       <span className="w-14 h-14 rounded-full bg-green-soft text-green flex items-center justify-center">
         <Icon name={icon} className="w-7 h-7" />
       </span>
-      <h2 className="text-lg font-bold text-green">{title}</h2>
-      {body && <p className="text-sm text-muted max-w-sm">{body}</p>}
+      <h2 className="text-title font-bold text-green">{title}</h2>
+      {body && <p className="text-body text-muted max-w-sm">{body}</p>}
       {action}
     </div>
   );
@@ -208,8 +208,8 @@ export function ErrorState({ message, onRetry }: { message?: string; onRetry?: (
       <span className="w-14 h-14 rounded-full bg-danger-soft text-danger flex items-center justify-center">
         <Icon name="alert" className="w-7 h-7" />
       </span>
-      <h2 className="text-lg font-bold">{t.loadFailedTitle}</h2>
-      <p className="text-sm text-muted max-w-sm">{message || t.loadFailedBody}</p>
+      <h2 className="text-title font-bold">{t.loadFailedTitle}</h2>
+      <p className="text-body text-muted max-w-sm">{message || t.loadFailedBody}</p>
       {onRetry && (
         <button className="btn btn-ghost" onClick={onRetry}>
           <span className="inline-flex items-center gap-2"><Icon name="refresh" className="w-4 h-4" />{t.retry}</span>

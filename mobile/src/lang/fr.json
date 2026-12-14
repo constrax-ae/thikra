@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Supprimer",
+ "linkedDevices": "Appareils connectés",
+ "blockedPeople": "Bloqués",
+ "contactInfo": "Infos du contact",
+ "groupsInCommon": "Groupes en commun",
+ "groupPermissions": "Autorisations du groupe",
+ "messageBtn": "Message",
+ "searchInChat": "Rechercher",
+ "tabFamily": "Famille",
+ "muteChat": "Mettre en sourdine",
+ "moreActions": "Plus",
  "name": "Votre nom",
  "chats": "Discussions",
  "noChats": "Aucune discussion pour l'instant",
@@ -134,5 +145,9 @@
  "languageTitle": "Langue",
  "searchLanguage": "Rechercher une langue",
  "restartForDirection": "Fermez et rouvrez l'application pour changer le sens de l'affichage pour cette langue.",
- "opensLabel": "S'ouvre le"
+ "opensLabel": "S'ouvre le",
+ "starredSkipped": "Les messages importants de {n} de vos discussions chiffrées ne figurent pas ici, car le serveur ne peut pas les lire : ouvrez la discussion, touchez le nom en haut, puis les messages importants.",
+ "storeLarge": "Plus de 5 Mo",
+ "pushToggle": "Notifications sur ce téléphone",
+ "sendToTitle": "Envoyer à"
 }

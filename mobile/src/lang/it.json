@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Elimina",
+ "linkedDevices": "Dispositivi collegati",
+ "blockedPeople": "Bloccati",
+ "contactInfo": "Info contatto",
+ "groupsInCommon": "Gruppi in comune",
+ "groupPermissions": "Permessi del gruppo",
+ "messageBtn": "Messaggio",
+ "searchInChat": "Cerca",
+ "tabFamily": "Famiglia",
+ "muteChat": "Silenzia",
+ "moreActions": "Altro",
  "name": "Il tuo nome",
  "chats": "Chat",
  "noChats": "Ancora nessuna chat",
@@ -134,5 +145,9 @@
  "languageTitle": "Lingua",
  "searchLanguage": "Cerca una lingua",
  "restartForDirection": "Chiudi e riapri l'app per cambiare la direzione del layout per questa lingua.",
- "opensLabel": "Si apre"
+ "opensLabel": "Si apre",
+ "starredSkipped": "I messaggi importanti di {n} delle tue chat cifrate non sono elencati qui, perché il server non può leggerli: apri la chat, tocca il nome in alto e scegli lì i messaggi importanti.",
+ "storeLarge": "Più di 5 MB",
+ "pushToggle": "Notifiche su questo telefono",
+ "sendToTitle": "Invia a"
 }

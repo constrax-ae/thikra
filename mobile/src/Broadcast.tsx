@@ -3,11 +3,11 @@
 // ENCRYPTED private chat with each person, encrypted on this phone one by one, never to a readable chat. A retry after a
 // failure uses the same ids, so nobody gets the message twice.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { api, ApiError } from './api';
 import { useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
-import { t } from './i18n';
+import { isRtl, t } from './i18n';
 import { Icon } from './icons';
 import { Avatar, Sheet } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
@@ -85,7 +85,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
   }
 
   const title = view.kind === 'edit' ? (view.id === null ? t.priv.broadcastNew : name || t.priv.broadcast) : view.kind === 'send' ? view.name : t.priv.broadcast;
-  const field = { borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const field = { borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill } as const;
   const primary = (label: string, onPress: () => void, disabled?: boolean, icon?: 'send' | 'check') => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
       style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, backgroundColor: p.brand, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, elevation(p, 1)]}>
@@ -104,15 +104,15 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md }}>
         {view.kind !== 'lists' ? (
           <Pressable onPress={() => setView({ kind: 'lists' })} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={6}
-            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="arrow-back" size={20} color={p.ink} />
+            style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: Platform.OS === 'android' ? p.fill : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+            {Platform.OS === 'android' ? <Icon name="arrow-back" size={20} color={p.ink} /> : <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={30} color={p.ink} strokeWidth={2} /></View>}
           </Pressable>
         ) : (
-          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#b7832a', alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={22} color="#fff" /></View>
+          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#1b8755', alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={22} color="#fff" /></View>
         )}
         <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, ...font.heavy, fontSize: 22, color: p.ink }}>{title}</Text>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={6}
-          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
+          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.fill, alignItems: 'center', justifyContent: 'center' })}>
           <Icon name="x" size={20} color={p.ink} />
         </Pressable>
       </View>
@@ -133,13 +133,13 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
                 style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}><Icon name="pen" size={19} color={p.green} /></Pressable>
               <Pressable onPress={() => { setText(''); setDone(false); setError(''); setBatch(null); sentTo.current.clear(); setView({ kind: 'send', id: l.id, name: l.name }); }}
                 accessibilityRole="button" accessibilityLabel={t.priv.broadcastSend}
-                style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="send" size={18} color="#fff" /></Pressable>
+                style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="send" size={18} color={p.onBrand} /></Pressable>
             </View>
           ))}
           {!!error && <Text accessibilityRole="alert" style={{ ...font.medium, fontSize: 14, color: p.danger }}>{error}</Text>}
           <Pressable onPress={() => { void edit(null); }} accessibilityRole="button"
-            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 52, borderRadius: 26, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.gold, backgroundColor: pressed ? p.paper : 'transparent', marginTop: space.xs })}>
-            <Icon name="plus" size={18} color={p.green} /><Text style={{ ...font.heavy, fontSize: 15, color: p.green }}>{t.priv.broadcastNew}</Text>
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.xs, opacity: pressed ? 0.6 : 1, marginTop: space.xs })}>
+            <Icon name="plus" size={20} color={p.green} /><Text style={{ ...font.medium, fontSize: 16, color: p.green }}>{t.priv.broadcastNew}</Text>
           </Pressable>
         </View>
       )}
@@ -154,7 +154,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
               const on = pick.includes(x.id), full = !on && pick.length >= 100;
               return (
                 <Pressable key={x.id} disabled={full} onPress={() => setPick(l => (on ? l.filter(y => y !== x.id) : [...l, x.id]))} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: full }}
-                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: radius.md, backgroundColor: pressed ? p.greenSoft : 'transparent', opacity: full ? 0.5 : 1 })}>
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, paddingHorizontal: space.xs, borderRadius: radius.md, backgroundColor: pressed ? p.pressed : 'transparent', opacity: full ? 0.5 : 1 })}>
                   <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: on ? p.brand : p.muted, backgroundColor: on ? p.brand : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
                     {on && <Icon name="check" size={15} color="#fff" />}
                   </View>

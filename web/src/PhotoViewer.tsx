@@ -41,6 +41,19 @@ export function PhotoViewer({ items, start, onClose, actions }: {
   const img = useRef<HTMLImageElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const item = items[index];
+  // The picture itself goes to the share sheet where the browser allows files; otherwise its address does.
+  const canShare = typeof navigator !== 'undefined' && !!navigator.share;
+  async function share() {
+    const it = items[index];
+    const url = it?.src;
+    if (!url) return;
+    try {
+      const blob = await fetch(url, { credentials: 'same-origin' }).then(r => (r.ok ? r.blob() : null));
+      const file = blob && new File([blob], it.name ?? 'photo.jpg', { type: blob.type || 'image/jpeg' });
+      if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      await navigator.share({ url: new URL(url, location.href).href });
+    } catch { /* the person closed the share sheet, or the browser refused the file */ }
+  }
 
   // The list can change under the viewer (a new message, a deletion): keep showing the same photo if it is still there.
   const keyRef = useRef(item?.key);
@@ -174,12 +187,19 @@ export function PhotoViewer({ items, start, onClose, actions }: {
       <div className="flex items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2">
         <button type="button" className={roundBtn} onClick={onClose} aria-label={t.closePanel} title={t.closePanel}><Icon name="x" className="w-5 h-5" /></button>
         <div className="min-w-0 flex-1 text-center">
-          {items.length > 1 && <p className="text-sm font-bold tabular-nums" aria-live="polite" data-viewer-count>{fill(t.viewer.count, { n: String(index + 1), total: String(items.length) })}</p>}
-          {item.caption && <p className="text-xs text-white/70 truncate"><bdi>{item.caption}</bdi></p>}
+          {items.length > 1 && <p className="text-body font-bold tabular-nums" aria-live="polite" data-viewer-count>{fill(t.viewer.count, { n: String(index + 1), total: String(items.length) })}</p>}
+          {item.caption && <p className="text-preview text-white/70 truncate"><bdi>{item.caption}</bdi></p>}
         </div>
         {item.att
           ? <MediaFile att={{ ...item.att, name: item.name ?? item.att.name ?? 'photo.jpg' }} className={`${roundBtn} !w-11 justify-center`}><Icon name="down" className="w-5 h-5" /><span className="sr-only">{t.download}</span></MediaFile>
           : item.src && <a className={roundBtn} href={item.src} download={item.name ?? 'photo.jpg'} aria-label={t.download} title={t.download}><Icon name="down" className="w-5 h-5" /></a>}
+        {/* Hand the picture to whatever the device shares with. Only shown where the browser can do it,
+            rather than offering a button that does nothing (Safari and Chrome on a phone can; Firefox cannot). */}
+        {canShare && (
+          <button type="button" className={roundBtn} onClick={share} aria-label={t.inviteShare} title={t.inviteShare}>
+            <Icon name="arrow-out" className="w-5 h-5" />
+          </button>
+        )}
       </div>
 
       <div ref={stage} className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden touch-none"
@@ -195,9 +215,9 @@ export function PhotoViewer({ items, start, onClose, actions }: {
         {items.length > 1 && (
           <>
             <button type="button" className={`${roundBtn} absolute start-3 top-1/2 -translate-y-1/2 hidden sm:flex`} disabled={prevDisabled}
-              onClick={() => go(-1)} aria-label={t.viewer.prev} title={t.viewer.prev}><Icon name="arrow-start" className="w-5 h-5 rtl:-scale-x-100" /></button>
+              onClick={() => go(-1)} aria-label={t.viewer.prev} title={t.viewer.prev}><Icon name="arrow-start" className="w-5 h-5" /></button>
             <button type="button" className={`${roundBtn} absolute end-3 top-1/2 -translate-y-1/2 hidden sm:flex`} disabled={nextDisabled}
-              onClick={() => go(1)} aria-label={t.viewer.next} title={t.viewer.next}><Icon name="arrow-end" className="w-5 h-5 rtl:-scale-x-100" /></button>
+              onClick={() => go(1)} aria-label={t.viewer.next} title={t.viewer.next}><Icon name="arrow-end" className="w-5 h-5" /></button>
           </>
         )}
         {nearby.map(n => <Prefetch key={n.key} item={n} />)}
@@ -206,8 +226,8 @@ export function PhotoViewer({ items, start, onClose, actions }: {
       <div className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {item.kind === 'image' && (
           <div className="flex items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={t.viewer.zoomIn}>
-            <button type="button" className={`${roundBtn} !w-9 !h-9 !bg-transparent hover:!bg-white/15`} disabled={!zoomed} onClick={() => zoomBy(1 / 1.5)} aria-label={t.viewer.zoomOut} title={t.viewer.zoomOut}><span aria-hidden className="text-xl leading-none">−</span></button>
-            <button type="button" className="min-w-14 h-9 px-2 rounded-full text-sm tabular-nums hover:bg-white/15" onClick={() => setView(FIT)} aria-label={t.viewer.fit} title={t.viewer.fit} data-viewer-zoom>{Math.round(view.scale * 100)}%</button>
+            <button type="button" className={`${roundBtn} !w-9 !h-9 !bg-transparent hover:!bg-white/15`} disabled={!zoomed} onClick={() => zoomBy(1 / 1.5)} aria-label={t.viewer.zoomOut} title={t.viewer.zoomOut}><span aria-hidden className="text-title leading-none">−</span></button>
+            <button type="button" className="min-w-14 h-9 px-2 rounded-full text-body tabular-nums hover:bg-white/15" onClick={() => setView(FIT)} aria-label={t.viewer.fit} title={t.viewer.fit} data-viewer-zoom>{Math.round(view.scale * 100)}%</button>
             <button type="button" className={`${roundBtn} !w-9 !h-9 !bg-transparent hover:!bg-white/15`} disabled={view.scale >= MAX_SCALE - 0.01} onClick={() => zoomBy(1.5)} aria-label={t.viewer.zoomIn} title={t.viewer.zoomIn}><Icon name="plus" className="w-5 h-5" /></button>
           </div>
         )}

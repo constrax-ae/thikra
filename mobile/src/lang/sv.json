@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Radera",
+ "linkedDevices": "Länkade enheter",
+ "blockedPeople": "Blockerade",
+ "contactInfo": "Kontaktinfo",
+ "groupsInCommon": "Gemensamma grupper",
+ "groupPermissions": "Gruppbehörigheter",
+ "messageBtn": "Meddelande",
+ "searchInChat": "Sök",
+ "tabFamily": "Familj",
+ "muteChat": "Stäng av ljud",
+ "moreActions": "Mer",
  "name": "Ditt namn",
  "chats": "Chattar",
  "noChats": "Inga chattar ännu",
@@ -134,5 +145,9 @@
  "languageTitle": "Språk",
  "searchLanguage": "Sök efter ett språk",
  "restartForDirection": "Stäng och öppna appen igen för att byta layoutriktning för det här språket.",
- "opensLabel": "Öppnas"
+ "opensLabel": "Öppnas",
+ "starredSkipped": "Stjärnmärkta meddelanden i {n} av dina krypterade chattar visas inte här, eftersom servern inte kan läsa dem: öppna chatten, tryck på namnet högst upp och välj stjärnmärkta meddelanden där.",
+ "storeLarge": "Större än 5 MB",
+ "pushToggle": "Aviseringar på den här telefonen",
+ "sendToTitle": "Skicka till"
 }

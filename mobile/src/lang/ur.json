@@ -1,4 +1,15 @@
 {
+ "deleteWord": "حذف کریں",
+ "linkedDevices": "منسلک آلات",
+ "blockedPeople": "بلاک شدہ",
+ "contactInfo": "رابطے کی معلومات",
+ "groupsInCommon": "مشترکہ گروپس",
+ "groupPermissions": "گروپ کی اجازتیں",
+ "messageBtn": "پیغام",
+ "searchInChat": "تلاش کریں",
+ "tabFamily": "خاندان",
+ "muteChat": "خاموش کریں",
+ "moreActions": "مزید",
  "name": "آپ کا نام",
  "chats": "چیٹس",
  "noChats": "ابھی کوئی چیٹ نہیں",
@@ -134,5 +145,9 @@
  "languageTitle": "زبان",
  "searchLanguage": "زبان تلاش کریں",
  "restartForDirection": "اس زبان کے لیے لے آؤٹ کی سمت بدلنے کے لیے ایپ بند کر کے دوبارہ کھولیں۔",
- "opensLabel": "کھلے گا"
+ "opensLabel": "کھلے گا",
+ "starredSkipped": "آپ کی {n} خفیہ کردہ چیٹس کے ستارے والے پیغامات یہاں نہیں دکھتے، کیونکہ سرور انہیں پڑھ نہیں سکتا: چیٹ کھولیں، اوپر نام دبائیں اور وہاں ستارے والے پیغامات دیکھیں۔",
+ "storeLarge": "5 MB سے بڑی",
+ "pushToggle": "اس فون پر اطلاعات",
+ "sendToTitle": "بھیجیں"
 }

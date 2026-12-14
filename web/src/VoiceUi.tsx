@@ -234,9 +234,9 @@ export function VoiceMessage({ m, mine, meId, others, meta, after, open, onOpen,
         </button>
         <Wave bars={shape} progress={progress} onSeek={seek} label={t.playVoice} audio={el} playing={playing} lenMs={len} />
         <button type="button" onClick={cycle} aria-label={t.vn.speed.replace('{speed}', `${speed}x`)} title={t.playbackSpeed}
-          className="voice-chip shrink-0 h-7 min-w-[2.75rem] px-2 rounded-full text-xs tabular-nums transition-[background-color,transform] duration-[var(--dur-fast)] active:scale-95" dir="ltr">{speed}×</button>
+          className="voice-chip shrink-0 h-7 min-w-[2.75rem] px-2 rounded-full text-preview tabular-nums transition-[background-color,transform] duration-[var(--dur-fast)] active:scale-95" dir="ltr">{speed}×</button>
       </div>
-      <div className="mt-1 ps-14 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-5 text-[11px] leading-none">
+      <div className="mt-1 ps-14 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-5 text-caption leading-none">
         <span className="inline-flex items-center gap-1 tabular-nums" dir="ltr">
           <span role="img" aria-label={played ? t.voicePlayed : t.voiceNotPlayed} title={played ? t.voicePlayed : t.voiceNotPlayed} data-played={played ? '1' : '0'}
             className={`inline-flex items-center ${played ? 'voice-played' : 'opacity-70'}`}>
@@ -253,13 +253,13 @@ export function VoiceMessage({ m, mine, meId, others, meta, after, open, onOpen,
         )}
         <span className="ms-auto">{meta}</span>
       </div>
-      {server.msg && <p role="status" className="ps-14 mt-1 text-xs text-danger">{server.msg}</p>}
+      {server.msg && <p role="status" className="ps-14 mt-1 text-preview text-danger">{server.msg}</p>}
       {/* The text opens in place: the row grows from 0fr to 1fr (no measured height to animate), and fades in. */}
       <div className="grid transition-[grid-template-rows,opacity] duration-[var(--dur-base)] ease-[var(--ease-standard)]"
         style={{ gridTemplateRows: shown ? '1fr' : '0fr', opacity: shown ? 1 : 0 }} aria-hidden={!shown}>
         <div className="min-h-0 overflow-hidden">
-          <p dir="auto" className="voice-text mt-2 rounded-xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words" data-voice-text>
-            {!own && <span className="block text-[11px] opacity-75 mb-0.5">{t.priv.transcribeLabel}</span>}{text}
+          <p dir="auto" className="voice-text mt-2 rounded-xl px-3 py-2 text-body leading-relaxed whitespace-pre-wrap break-words" data-voice-text>
+            {!own && <span className="block text-caption opacity-75 mb-0.5">{t.priv.transcribeLabel}</span>}{text}
           </p>
         </div>
       </div>
@@ -283,8 +283,9 @@ interface Session { mr: MediaRecorder; stream: MediaStream; chunks: Blob[]; peak
  *    recording is offered again the next time this chat is opened, to listen to and send or delete.
  * It must be placed inside a `relative` container: while recording it covers that container.
  */
-export function VoiceRecorder({ circleId, drafts, rtl, lang, onSend, onActive, onError }: {
+export function VoiceRecorder({ circleId, drafts, rtl, lang, onSend, onActive, onError, inPill }: {
   circleId: number; drafts: DraftStore; rtl: boolean; lang: string;
+  /** Drawn inside WhatsApp's message pill: a plain mic at rest, the recording bar over the pill's inside. */ inPill?: boolean;
   onSend: (r: Recorded) => void; onActive: (on: boolean) => void; onError: (text: string) => void;
 }) {
   const { t } = useI18n();
@@ -456,24 +457,24 @@ export function VoiceRecorder({ circleId, drafts, rtl, lang, onSend, onActive, o
   return (
     <>
       {phase !== 'locked' && phase !== 'paused' && phase !== 'restored' && (
-        <button type="button" className={`fab-accent w-11 h-11 rounded-full shrink-0 flex items-center justify-center touch-none select-none ${held ? 'fab-recording scale-125 relative z-20' : ''}`}
+        <button type="button" className={`${inPill && !held ? 'w-10 h-10 text-ink hover:bg-[rgb(194_189_184/0.2)]' : 'fab-accent w-11 h-11'} rounded-full shrink-0 flex items-center justify-center touch-none select-none ${held ? 'fab-recording scale-125 relative z-20' : ''}`}
           aria-label={t.record} title={t.holdToRecord} style={{ WebkitTouchCallout: 'none' }}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { if (down.current && phaseRef.current === 'holding') { down.current = null; setPhase('locked'); } }}
           onContextMenu={e => e.preventDefault()}
-          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && phaseRef.current === 'idle') { e.preventDefault(); begin(true); } }}><Icon name="mic" className="w-5 h-5" /></button>
+          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && phaseRef.current === 'idle') { e.preventDefault(); begin(true); } }}><Icon name="mic" className={inPill && !held ? 'w-6 h-6' : 'w-5 h-5'} /></button>
       )}
       {held && (phase === 'holding' || phase === 'starting') && (
-        <div className="rec-bar absolute inset-x-0 bottom-0 h-11 z-10 flex items-center gap-3 ps-4 pe-16 animate-rec-in" role="status" aria-label={t.recordingNow}>
+        <div className={`rec-bar absolute ${inPill ? 'inset-[4px] h-auto rounded-full bg-[var(--color-composer)]' : 'inset-x-0 bottom-0 h-11'} z-10 flex items-center gap-3 ps-4 pe-16 animate-rec-in`} role="status" aria-label={t.recordingNow}>
           <span className="rec-time shrink-0" dir="ltr"><span className="rec-dot" aria-hidden />{clock(ms)}</span>
           <span className="flex-1 min-w-0 flex text-muted"><LiveWave peaks={live} /></span>
-          <span className={`text-xs shrink-0 flex items-center gap-1 transition-colors duration-[var(--dur-instant)] ${hint === 'cancel' ? 'text-danger' : 'text-muted'}`}><Icon name="chevron" className={`w-3.5 h-3.5 ${rtl ? '' : 'rotate-180'}`} />{t.slideToCancel}</span>
-          <span className={`text-xs shrink-0 hidden sm:flex items-center gap-1 transition-colors duration-[var(--dur-instant)] ${hint === 'lock' ? 'text-green' : 'text-muted'}`}><Icon name="lock" className="w-3.5 h-3.5" />{t.slideUpToLock}</span>
+          <span className={`text-preview shrink-0 flex items-center gap-1 transition-colors duration-[var(--dur-instant)] ${hint === 'cancel' ? 'text-danger' : 'text-muted'}`}><Icon name="chevron" className={`w-3.5 h-3.5 ${rtl ? '' : 'rotate-180'}`} />{t.slideToCancel}</span>
+          <span className={`text-preview shrink-0 hidden sm:flex items-center gap-1 transition-colors duration-[var(--dur-instant)] ${hint === 'lock' ? 'text-green' : 'text-muted'}`}><Icon name="lock" className="w-3.5 h-3.5" />{t.slideUpToLock}</span>
         </div>
       )}
       {(phase === 'locked' || phase === 'paused' || phase === 'restored') && (
         // WhatsApp's layout: delete at the start, OUTSIDE the pill; inside it only the recording (dot, time, waveform) or the
         // draft (play, time, waveform with its dot); then pause (while recording) or the mic (to carry on), and send.
-        <div className="absolute inset-x-0 bottom-0 h-11 z-10 flex items-center gap-1.5 sm:gap-2 animate-fade-in" role="group" aria-label={phase === 'restored' ? t.unsentVoice : t.recordingNow}>
+        <div className={`absolute ${inPill ? 'inset-[4px] h-auto rounded-full bg-[var(--color-composer)]' : 'inset-x-0 bottom-0 h-11'} z-10 flex items-center gap-1.5 sm:gap-2 animate-fade-in`} role="group" aria-label={phase === 'restored' ? t.unsentVoice : t.recordingNow}>
           <button type="button" className="w-10 h-10 rounded-full shrink-0 flex items-center justify-center text-muted hover:text-danger hover:bg-danger/10 transition-colors duration-[var(--dur-instant)]" aria-label={t.deleteRec} title={t.deleteRec} onClick={cancel}><Icon name="trash" className="w-5 h-5" /></button>
           <div className="rec-bar flex-1 min-w-0 h-11 flex items-center gap-2 ps-3 pe-4">
             {phase === 'locked'

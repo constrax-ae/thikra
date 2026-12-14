@@ -66,7 +66,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
+      <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, minHeight: 52 }}>
           <IconButton name="arrow-back" label={t.back} onPress={onClose} />
         </View>
@@ -84,9 +84,9 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
 
               {/* Where the family is now, said once (not repeated as a card below). */}
               <FadeIn delay={60}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.brand }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.deep }}>
                   <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: '#ffffff1f', alignItems: 'center', justifyContent: 'center' }}>
-                    <Icon name="storage" size={20} color="#f0d9a0" />
+                    <Icon name="storage" size={20} color="#d9fdd3" />
                   </View>
                   <View style={{ flex: 1, gap: 6 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -94,7 +94,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                       <Text style={{ fontSize: 12, ...font.medium, color: '#ffffffb3' }}>{t.storCurrent}</Text>
                     </View>
                     <View style={{ height: 6, borderRadius: 3, backgroundColor: '#ffffff26', overflow: 'hidden' }} accessibilityRole="progressbar">
-                      <View style={{ width: `${Math.max(used, 1.5)}%`, height: '100%', borderRadius: 3, backgroundColor: '#f0d9a0' }} />
+                      <View style={{ width: `${Math.max(used, 1.5)}%`, height: '100%', borderRadius: 3, backgroundColor: '#d9fdd3' }} />
                     </View>
                     <Text style={{ fontSize: 12, ...font.regular, color: '#ffffffb3' }}>{t.storUsedOf.replace('{used}', ltr(fmtBytes(bill!.archivedBytes))).replace('{total}', ltr(fmtBytes(bill!.quotaBytes)))}</Text>
                   </View>
@@ -111,8 +111,8 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                         style={[{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 44, borderRadius: 10, backgroundColor: on ? p.brand : 'transparent' }]}>
                         <Text style={{ fontSize: 14, ...font.bold, color: on ? p.onBrand : p.muted }}>{k === 'month' ? t.payMonthly : t.payYearly}</Text>
                         {k === 'year' && bestSaving > 0 && (
-                          <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: on ? '#f0d9a0' : '#c79a3b2e' }}>
-                            <Text style={{ fontSize: 10, ...font.bold, color: on ? p.brand : p.goldDark }}>{ltr(`-${bestSaving}%`)}</Text>
+                          <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: on ? '#d9fdd3' : '#c79a3b2e' }}>
+                            <Text style={{ fontSize: 10, ...font.bold, color: on ? '#15603e' : p.goldDark }}>{ltr(`-${bestSaving}%`)}</Text>
                           </View>
                         )}
                       </Pressable>
@@ -139,7 +139,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                           opacity: !can && !isCurrent ? 0.55 : 1 }, on && elevation(p, 2)]}>
                         {/* the plan's mark: grey for free, green for the family plan, gold for the largest */}
                         <View style={{ width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
-                          backgroundColor: premium ? '#c79a3b26' : x.id === 'free' ? p.paper : p.greenSoft }}>
+                          backgroundColor: premium ? '#c79a3b26' : x.id === 'free' ? p.fill : p.greenSoft }}>
                           <Icon name={premium ? 'star' : x.id === 'free' ? 'heart' : 'storage'} size={22} color={premium ? p.goldDark : x.id === 'free' ? p.muted : p.green} />
                         </View>
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -157,7 +157,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                         {/* the price, or what this plan is to you */}
                         <View style={{ alignItems: 'flex-end' }}>
                           {isCurrent ? (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: p.paper }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: p.fill }}>
                               <Icon name="check" size={13} color={p.green} />
                               <Text style={{ fontSize: 12, ...font.bold, color: p.green }}>{t.storCurrent}</Text>
                             </View>

@@ -1,5 +1,5 @@
 // The brand's living background, shared by the animated splash and the sign-in screen so one hands over to the other
-// without a seam: deep green, a slow drift of gold and leaf-green light, and the logo's gold dots twinkling softly.
+// without a seam: deep green, a slow drift of green light, and the logo's gold dots twinkling softly.
 // With animations off (Appearance, or the phone's Reduce Motion) everything is drawn still.
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -8,7 +8,7 @@ import { motionOn } from './prefs';
 import { NATIVE_DRIVER } from './theme';
 
 /** The splash and hero colour: the brand green, a shade deeper so the cream logo glows on it. Also the native splash's. */
-export const BRAND_DEEP = '#143d32';
+export const BRAND_DEEP = '#103529';
 
 const loop = (v: Animated.Value, ms: number, easing = Easing.inOut(Easing.sin), delay = 0) => Animated.loop(Animated.sequence([
   Animated.delay(delay),
@@ -46,16 +46,16 @@ export function Aurora({ intro }: { intro?: Animated.Value }) {
       <Svg style={StyleSheet.absoluteFill}>
         <Defs>
           <LinearGradient id="base" x1="0" y1="0" x2="0.4" y2="1">
-            <Stop offset="0" stopColor="#0f3127" />
-            <Stop offset="0.6" stopColor="#1f4d3f" />
-            <Stop offset="1" stopColor="#17402f" />
+            <Stop offset="0" stopColor="#0b2a20" />
+            <Stop offset="0.6" stopColor="#144d37" />
+            <Stop offset="1" stopColor="#103529" />
           </LinearGradient>
         </Defs>
         <Rect width="100%" height="100%" fill="url(#base)" />
       </Svg>
-      {blob('gold', '#e8a33d', width * 1.1, [-width * 0.55, -width * 0.35], [-width * 0.45, -width * 0.3], 0.38)}
-      {blob('leaf', '#5fa882', width * 1.2, [width * 0.15, width * 0.3], [-width * 0.1, width * 0.05], 0.42)}
-      {blob('sun', '#f0d28a', width * 0.7, [width * 0.5, width * 0.35], [width * 0.45, width * 0.3], 0.22)}
+      {blob('gold', '#1daa61', width * 1.1, [-width * 0.55, -width * 0.35], [-width * 0.45, -width * 0.3], 0.3)}
+      {blob('leaf', '#21c063', width * 1.2, [width * 0.15, width * 0.3], [-width * 0.1, width * 0.05], 0.26)}
+      {blob('sun', '#71eb85', width * 0.7, [width * 0.5, width * 0.35], [width * 0.45, width * 0.3], 0.22)}
       <Animated.View style={[StyleSheet.absoluteFill, { opacity: lights }]}><Twinkles /></Animated.View>
     </View>
   );

@@ -2,35 +2,60 @@ import { Animated, useColorScheme, type TextStyle } from 'react-native';
 import { motionOn, textScale, usePrefs } from './prefs';
 
 /**
- * The same palette the web app uses, token for token (web/src/styles.css).
+ * WhatsApp's own colours, light and dark (the client's decision, 11 Dec 2026). The values are the ones WhatsApp Web
+ * ships in its stylesheet; its name for each is in the comment. See-through ones are written as the solid colour they
+ * make on the surface they sit on, because parts of the app add an alpha of their own to a hex. The web app uses the same.
  *
- * The rule the design rests on: a received bubble is always the card colour and mine is
- * soft green, so a conversation reads as two voices without colouring the words. Colour
- * carries meaning — a name, a warning, the agent — never decoration.
- *
- * `green` is a TEXT colour and turns light in the dark theme; `brand` is for fills that
- * carry white text. Using one for the other is how you get white on pale gold.
+ * `green` is for TEXT and icons; `brand` is for fills, with `onBrand` on top (white in light, near-black in dark).
+ * Text on a `greenSoft` fill is `onSoft`. Gold is Tamtim's own and belongs to the family archive only.
  */
 const light = {
-  paper: '#f5f1e8', card: '#fffdf8', line: '#eadfc6', ink: '#2b3832', muted: '#55615b',
-  green: '#1f4d3f', greenSoft: '#e3eee9', brand: '#1f4d3f', mutedFill: '#55615b',
-  gold: '#c79a3b', goldDark: '#7a5a13', danger: '#b91c1c', dangerSoft: '#fef2f2',
-  dangerFill: '#b91c1c', onBrand: '#ffffff', mine: '#d9f2d6', focus: '#1f4d3f',
-  /** My bubble's edge, and the quiet recess the conversation sits on (web: .bubble-mine, .chat-wall). */
-  mineEdge: '#bfe3bb', other: '#ffffff', otherEdge: '#e6e1d6', wall: '#ece9df', shadow: '#1f3028',
-  /** Text on my bubble, and the voice-note accent (play button, played part of the waveform) on it (web: .bubble-mine, --voice-accent). */
-  mineInk: '#2b3832', mineMuted: '#3f4f47', voiceAccent: '#1f4d3f', voiceAccentInk: '#ffffff', tick: '#12924a',
+  paper: '#ffffff',        // background-wash-plain: lists and chats
+  inset: '#f7f5f3',        // background-wash-inset: pages made of cards (settings, Memory)
+  card: '#ffffff',         // surface-default
+  menu: '#ffffff',         // surface-elevated-default: a menu floating over the chat
+  bar: '#f7f5f3',          // surface-nav-bar: the iPhone's tab bar
+  fill: '#f7f5f3',         // surface-emphasized: search box, fields, quiet buttons inside a card
+  pressed: '#f0eeec',      // surface-highlight: a row under the finger
+  line: '#e5e5e5',         // lines-divider
+  ink: '#0a0a0a',          // content-default
+  muted: '#666666',        // content-deemphasized
+  green: '#1b8755',        // content-action-emphasized
+  greenSoft: '#d9fdd3',    // accent-deemphasized: the chosen filter
+  onSoft: '#15603e',       // accent-emphasized
+  brand: '#1daa61', onBrand: '#ffffff',   // accent, content-on-accent
+  deep: '#15603e',         // a large dark green card that carries white text
+  mutedFill: '#757778',
+  gold: '#c79a3b', goldDark: '#7a5a13',
+  danger: '#ea0038', dangerSoft: '#fde8eb', dangerFill: '#ea0038',   // secondary-negative
+  focus: '#1daa61',
+  mine: '#d9fdd3', mineEdge: '#d9fdd3', other: '#ffffff', otherEdge: '#ffffff',   // bubble-surface-outgoing / incoming
+  mineInk: '#0a0a0a', mineMuted: '#576554',
+  wall: '#f5f1eb', wallInk: '#eae0d3',    // chat-background-wallpaper, chat-foreground-wallpaper
+  composer: '#ffffff',     // chat-surface-composer
+  tray: '#f7f5f3',         // chat-surface-tray: the strip the message box sits on, and the attach panel
+  note: '#fff0d4', noteInk: '#665f52',   // bubble-surface-e2e: the encryption note at the top of a chat
+  voiceAccent: '#1b8755', voiceAccentInk: '#ffffff',
+  tick: '#1daa61',         // the unread number and its time
+  blue: '#007bfc',         // a swipe action
+  read: '#007bfc',         // content-read: two blue ticks
+  shadow: '#000000',
 };
 
 const dark: typeof light = {
-  paper: '#0d1411', card: '#151d19', line: '#2c3a32', ink: '#eef3ef', muted: '#a9bab1',
-  green: '#f0b957', greenSoft: '#2b2415', brand: '#3d3624', mutedFill: '#5a5148',
-  gold: '#e8a33d', goldDark: '#f0b957', danger: '#ff8f8f', dangerSoft: '#3b1d1d',
-  // White on #ff8f8f is about 2:1. A destructive button keeps the solid red in both themes.
-  // My bubble in the dark theme is the web's warm bronze (its gradient #4b3514 → #31230d, here the middle tone).
-  dangerFill: '#b91c1c', onBrand: '#ffffff', mine: '#3b2a10', focus: '#f0b957',
-  mineEdge: '#5c4419', other: '#1b2520', otherEdge: '#2c3a32', wall: '#0a100d', shadow: '#000000',
-  mineInk: '#f7ecd6', mineMuted: '#dcc7a0', voiceAccent: '#e8a33d', voiceAccentInk: '#2a1c05', tick: '#f0b957',
+  paper: '#0a0a0a', inset: '#0a0a0a', card: '#161717', menu: '#242626', bar: '#1d1f1f', fill: '#242626', pressed: '#242626', line: '#2d2e2e',
+  ink: '#fafafa', muted: '#959393',
+  green: '#21c063', greenSoft: '#103529', onSoft: '#d9fdd3', brand: '#21c063', onBrand: '#0a0a0a', deep: '#103529',
+  mutedFill: '#424445',
+  gold: '#e8a33d', goldDark: '#ffd279',
+  danger: '#fb5061', dangerSoft: '#321622', dangerFill: '#fb5061',
+  focus: '#21c063',
+  mine: '#144d37', mineEdge: '#144d37', other: '#242626', otherEdge: '#242626',
+  mineInk: '#fafafa', mineMuted: '#a1b8af',
+  wall: '#161717', wallInk: '#222323',
+  composer: '#242626', tray: '#161717', note: '#1d1f1f', noteInk: '#ffd279',
+  voiceAccent: '#21c063', voiceAccentInk: '#0a0a0a',
+  tick: '#21c063', blue: '#007bfc', read: '#53bdeb', shadow: '#000000',
 };
 
 export type Palette = typeof light;
@@ -82,7 +107,7 @@ export const font = {
   regular: { fontWeight: '400' }, medium: { fontWeight: '500' }, bold: { fontWeight: '600' }, heavy: { fontWeight: '700' },
 } as const satisfies Record<string, TextStyle>;
 
-/** Three elevation levels, green-tinted in light mode like the web's --shadow-e1..e3. */
+/** Three elevation levels, as on the web's --shadow-e1..e3. */
 export const elevation = (p: Palette, level: 1 | 2 | 3) => ({
   shadowColor: p.shadow,
   shadowOpacity: level === 1 ? 0.06 : level === 2 ? 0.09 : 0.14,
@@ -112,7 +137,8 @@ export const move = (v: Animated.Value, toValue: number, spring: Omit<Animated.S
   motionOn() ? Animated.spring(v, { toValue, useNativeDriver: NATIVE_DRIVER, ...spring }) : Animated.timing(v, { toValue, duration: 0, useNativeDriver: NATIVE_DRIVER });
 
 /** A member's name colour. Stable per person, so the same cousin is the same colour every time. */
-const nameColors = ['#8A3B2E', '#1F5A8C', '#6B4A8E', '#2E6B4F', '#9A5B13', '#2F6B7A', '#8E3A5E', '#4D5A1F', '#5A3E8C', '#7A4A2A'];
-const nameColorsDark = ['#e79b86', '#8fc0e8', '#c0a5e0', '#8fd0ab', '#e8bf7a', '#8fc8d6', '#e49bbb', '#c3d184', '#b8a3e8', '#dcae8c'];
+// WhatsApp's profile colours (components-profile-photo-content-*), readable as text in each theme.
+const nameColors = ['#855538', '#0063cb', '#1b8755', '#c4532d', '#d42a66', '#5e47de', '#b80531', '#027eb5', '#028377', '#9d6c2c'];
+const nameColorsDark = ['#dba685', '#53a6fd', '#25d366', '#fc9775', '#ff72a1', '#a791ff', '#fb5061', '#53bdeb', '#42c7b8', '#ffd279'];
 export const colorOf = (id: number | null, isDark = false) =>
   (isDark ? nameColorsDark : nameColors)[Math.abs(id ?? 0) % nameColors.length];

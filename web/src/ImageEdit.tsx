@@ -155,7 +155,7 @@ export function BoxFrame({ src, help, action, label, onDone, onCancel, whole }: 
           </div>
         </Stage>
       </div>
-      <p className="mt-2 text-xs text-muted">{help}</p>
+      <p className="mt-2 text-preview text-muted">{help}</p>
       <div className="mt-2 flex gap-2">
         <button type="button" className="btn btn-primary flex-1 inline-flex items-center justify-center gap-2" onClick={() => onDone(box)}><Icon name="check" className="w-4 h-4" />{action}</button>
         {whole && <button type="button" className="btn btn-ghost" onClick={() => setBox({ x: 0, y: 0, w: 1, h: 1 })}>{whole}</button>}
@@ -232,10 +232,10 @@ export function MarkupPad({ src, onDone, onCancel }: { src: File; onDone: (strok
             className={`w-7 h-7 rounded-full border-2 transition-transform duration-[var(--dur-instant)] ${colour === c ? 'border-green scale-110' : 'border-line'}`} style={{ background: c }} />
         ))}
         <span className="flex-1" />
-        <button type="button" disabled={!strokes.length} onClick={() => setStrokes(s => s.slice(0, -1))} className="h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-sm text-ink hover:bg-green-soft hover:text-green disabled:opacity-40"><Icon name="undo" className="w-4 h-4" />{t.photoEdit.undo}</button>
-        <button type="button" disabled={!strokes.length} onClick={() => setStrokes([])} className="h-9 px-3 rounded-xl text-sm text-ink hover:bg-green-soft hover:text-green disabled:opacity-40">{t.photoEdit.clearDrawing}</button>
+        <button type="button" disabled={!strokes.length} onClick={() => setStrokes(s => s.slice(0, -1))} className="h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-body text-ink hover:bg-green-soft hover:text-green disabled:opacity-40"><Icon name="undo" className="w-4 h-4" />{t.photoEdit.undo}</button>
+        <button type="button" disabled={!strokes.length} onClick={() => setStrokes([])} className="h-9 px-3 rounded-xl text-body text-ink hover:bg-green-soft hover:text-green disabled:opacity-40">{t.photoEdit.clearDrawing}</button>
       </div>
-      <p className="mt-2 text-xs text-muted">{t.photoEdit.drawHelp}</p>
+      <p className="mt-2 text-preview text-muted">{t.photoEdit.drawHelp}</p>
       <div className="mt-2 flex gap-2">
         <button type="button" disabled={!strokes.length} className="btn btn-primary flex-1 inline-flex items-center justify-center gap-2" onClick={() => onDone(strokes)}><Icon name="check" className="w-4 h-4" />{t.photoEdit.applyDraw}</button>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>{t.cancel}</button>

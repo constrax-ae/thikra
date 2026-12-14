@@ -224,7 +224,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     <CallCtx.Provider value={ctx}>
       {children}
       <audio ref={audio} autoPlay playsInline />
-      {note && ui.phase === 'idle' && <div role="alert" className="fixed z-50 inset-x-4 bottom-24 mx-auto max-w-md rounded-xl bg-ink text-paper text-sm p-3 shadow-lg flex gap-3 items-start"><span className="flex-1">{note}</span><button className="underline" onClick={() => setNote(null)}>{c.close}</button></div>}
+      {note && ui.phase === 'idle' && <div role="alert" className="fixed z-50 inset-x-4 bottom-24 mx-auto max-w-md rounded-xl bg-ink text-paper text-body p-3 shadow-lg flex gap-3 items-start"><span className="flex-1">{note}</span><button className="underline" onClick={() => setNote(null)}>{c.close}</button></div>}
       {ui.phase !== 'idle' && (() => {
         const ringing = ui.phase === 'incoming' || ui.phase === 'calling';
         const status = ui.phase === 'incoming' ? c.incoming : ui.phase === 'calling' ? c.calling : ui.phase === 'connecting' ? c.connecting : clock(secs);
@@ -235,7 +235,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
               className={`w-16 h-16 rounded-full flex items-center justify-center shadow-lg transition-[transform,background-color] duration-[var(--dur-fast)] hover:scale-105 active:scale-95 ${tone}`}>
               <Icon name={icon} className={`w-7 h-7 ${icon === 'call' && tone.includes('danger') ? 'rotate-[135deg]' : ''}`} />
             </button>
-            <span className="text-xs text-white/80 select-none">{label}</span>
+            <span className="text-preview text-white/80 select-none">{label}</span>
           </div>
         );
         return (
@@ -244,7 +244,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           <div role="dialog" aria-modal="true" aria-label={c.title}
             className="fixed inset-0 z-[70] flex flex-col items-center text-white animate-fade-in select-none"
             style={{ background: 'radial-gradient(120% 90% at 50% 25%, #2f6b57 0%, #1f4d3f 45%, #12302a 100%)' }}>
-            <div className="w-full flex items-center justify-center gap-2 pt-[max(1.5rem,env(safe-area-inset-top))] text-sm text-white/75">
+            <div className="w-full flex items-center justify-center gap-2 pt-[max(1.5rem,env(safe-area-inset-top))] text-body text-white/75">
               <Icon name="lock" className="w-3.5 h-3.5" />{c.title}
             </div>
             <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
@@ -257,15 +257,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
                   <PersonAvatar id={ui.peer?.id ?? 0} name={ui.name || '?'} avatarAt={ui.peer?.avatarAt} className="w-32 h-32 text-5xl" />
                 </span>
               </div>
-              <p className="mt-8 text-3xl font-bold tracking-tight truncate max-w-full">{ui.name}</p>
-              <p role="status" className="mt-2 text-base text-white/80 tabular-nums" data-testid="call-status">{status}</p>
-              {ui.phase === 'active' && q && <p className="mt-2 inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-white/10" data-testid="call-quality"><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${quality === 'good' ? 'bg-green-300' : quality === 'weak' ? 'bg-amber-300' : 'bg-red-300'}`} />{q[0]}</p>}
-              {ui.phase === 'incoming' && <p className="mt-3 text-xs text-white/60 max-w-xs">{c.ringNote}</p>}
+              <p className="mt-8 text-panel font-bold tracking-tight truncate max-w-full">{ui.name}</p>
+              <p role="status" className="mt-2 text-header text-white/80 tabular-nums" data-testid="call-status">{status}</p>
+              {ui.phase === 'active' && q && <p className="mt-2 inline-flex items-center gap-1.5 text-preview px-2.5 py-1 rounded-full bg-white/10" data-testid="call-quality"><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${quality === 'good' ? 'bg-green-300' : quality === 'weak' ? 'bg-amber-300' : 'bg-red-300'}`} />{q[0]}</p>}
+              {ui.phase === 'incoming' && <p className="mt-3 text-preview text-white/60 max-w-xs">{c.ringNote}</p>}
               {code && (
                 <div className="mt-6 rounded-2xl bg-white/10 px-4 py-3 max-w-xs">
-                  <p className="text-[11px] text-white/70">{c.safety}</p>
-                  <p className="font-mono tracking-widest text-base mt-0.5" dir="ltr" data-testid="call-code">{code}</p>
-                  <p className="text-[11px] text-white/60 mt-1">{c.safetyNote}</p>
+                  <p className="text-caption text-white/70">{c.safety}</p>
+                  <p className="font-mono tracking-widest text-header mt-0.5" dir="ltr" data-testid="call-code">{code}</p>
+                  <p className="text-caption text-white/60 mt-1">{c.safetyNote}</p>
                 </div>
               )}
             </div>

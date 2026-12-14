@@ -9,16 +9,25 @@ import type { ReactElement } from 'react';
 
 export type IconName =
   | 'chats' | 'memory' | 'you' | 'star' | 'key' | 'lock' | 'palette' | 'bell'
-  | 'storage' | 'phone' | 'help' | 'heart' | 'tools' | 'search' | 'image' | 'pin' | 'archive'
+  | 'storage' | 'phone' | 'laptop' | 'help' | 'heart' | 'tools' | 'search' | 'image' | 'pin' | 'archive'
   | 'alert' | 'refresh' | 'globe' | 'check'
   | 'video' | 'mic' | 'file' | 'group' | 'mute' | 'ban' | 'forward' | 'down' | 'attach' | 'stop' | 'send' | 'chevron' | 'check-double' | 'clock' | 'play' | 'pause' | 'smile'
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'call'
   | 'chart' | 'location' | 'once' | 'eye' | 'qr' | 'megaphone' | 'mic-off' | 'sticker'
+  | 'info' | 'reply' | 'camera' | 'headphones' | 'chat-plus' | 'chevron-end' | 'filter' | 'doc'
   | 'rotate' | 'crop' | 'arrow-start' | 'arrow-end' | 'undo' | 'mosaic' | 'scissors' | 'list' | 'wave';
 
 const paths: Record<IconName, ReactElement> = {
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.2" /></>,
+  reply: <><path d="M9.5 6 4 11.5 9.5 17" /><path d="M4.5 11.5H14a6 6 0 0 1 6 6V19" /></>,
+  camera: <><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" /><circle cx="12" cy="12.8" r="3.4" /></>,
+  headphones: <><path d="M4 15v-2a8 8 0 0 1 16 0v2" /><rect x="3.5" y="14" width="4" height="6" rx="1.5" /><rect x="16.5" y="14" width="4" height="6" rx="1.5" /></>,
+  'chat-plus': <><path d="M20 11.5a8 8 0 0 1-11.8 7L4 19.6l1.1-4A8 8 0 1 1 20 11.5z" /><path d="M12 8.2v6.6M8.7 11.5h6.6" /></>,
+  'chevron-end': <path d="m9.5 6 6 6-6 6" />,
+  filter: <><path d="M4 7h16M7 12h10M10 17h4" /></>,
+  doc: <><path d="M6.5 3.5h7L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z" /><path d="M13.5 3.5V8H18M8.5 12.5h7M8.5 16h5" /></>,
   rotate: <><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" /><path d="M4.5 3.5v3.7h3.7" /></>,
   crop: <><path d="M7 3v14h14" /><path d="M3 7h14v14" /></>,
   undo: <><path d="M4 9h11a5 5 0 0 1 0 10h-6" /><path d="M8 5 4 9l4 4" /></>,
@@ -38,6 +47,7 @@ const paths: Record<IconName, ReactElement> = {
   bell: <><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z" /><path d="M10 21h4" /></>,
   storage: <><ellipse cx="12" cy="6" rx="7" ry="2.5" /><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6" /><path d="M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></>,
   phone: <><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></>,
+  laptop: <><rect x="4" y="5" width="16" height="11" rx="1.5" /><path d="M2.5 19h19" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6" /><path d="M12 17h.01" /></>,
   heart: <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" />,
   tools: <path d="M14.5 6.5a4 4 0 0 0 5 5l-8 8a2.1 2.1 0 0 1-3-3l8-8a4 4 0 0 0-2-2z" />,
@@ -63,7 +73,7 @@ const paths: Record<IconName, ReactElement> = {
   ban: <><circle cx="12" cy="12" r="9" /><path d="m6 6 12 12" /></>,
   forward: <><path d="m14 5 6 5-6 5" /><path d="M20 10H9a5 5 0 0 0-5 5v4" /></>,
   down: <><path d="M12 4.5v14" /><path d="m6 13 6 6 6-6" /></>,
-  chevron: <path d="m7 10 5 5 5-5" />,
+  chevron: <path d="m7.5 9.75 4.5 5 4.5-5" />,
   attach: <path d="M19 11.5 12.2 18.3a4.5 4.5 0 0 1-6.4-6.4l7.3-7.3a3 3 0 0 1 4.3 4.3l-7.3 7.3a1.5 1.5 0 0 1-2.1-2.1l6.5-6.5" />,
   stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -97,9 +107,11 @@ const paths: Record<IconName, ReactElement> = {
   sticker: <><path d="M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5" /><path d="M20.5 12.5h-5a4 4 0 0 1-4-4v-5z" /><path d="M8.5 14.5a4.5 4.5 0 0 0 5.5 1.3" /></>,
 };
 
+// The arrows named by side ("start", "end") point that way in Arabic too: drawn for left-to-right, mirrored in right-to-left.
+const SIDED = new Set<IconName>(['arrow-start', 'arrow-end', 'chevron-end']);
 export function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={SIDED.has(name) ? `${className} rtl:-scale-x-100` : className} aria-hidden="true" focusable="false">
       {paths[name]}
     </svg>
   );
@@ -111,9 +123,14 @@ export function Icon({ name, className = 'w-5 h-5' }: { name: IconName; classNam
  * green on paper, and the green turned to paper for the night theme - and only the one for the
  * theme in use is shown (.logo-light / .logo-dark in styles.css). The amber stays on both.
  */
-export function Wordmark({ name, className = 'h-12 w-auto' }: { name: string; className?: string }) {
+export function Wordmark(
+  { name, className = 'h-12 w-auto', onDark }:
+  /** onDark: always the light-on-dark mark, for a dark surface in either theme. */
+  { name: string; className?: string; onDark?: boolean },
+) {
   const { lang } = useI18n();
   const ar = lang === 'ar';
+  if (onDark) return <img src={ar ? logoArDark : logoEnDark} alt={name} className={className} />;
   return (
     <span className="flex items-center">
       <img src={ar ? logoAr : logoEn} alt={name} className={`logo-light ${className}`} />

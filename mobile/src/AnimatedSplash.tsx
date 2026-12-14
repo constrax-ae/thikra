@@ -1,48 +1,50 @@
-// The moment the app opens. The native splash (deep green, the cream logo) is a still picture; as soon as the app is
-// ready this view takes its place pixel for pixel (same colour, same logo, same size), so nobody sees the hand-over.
-// Then the brand comes to life: the lights fade in, the gold dots twinkle, the logo settles, and the whole thing fades
-// into the first screen. About 1.5 seconds; with animations off it simply fades away.
+// The moment the app opens, as WhatsApp does it: the logo alone on a plain page (white, or near-black in dark mode), then
+// straight into the app. The native splash is the same picture; this view takes its place, adds the one line under it, lets
+// the logo breathe once, and opens into the first screen. About a second; with animations off it simply goes.
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { Aurora, BRAND_DEEP } from './Aurora';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { motionOn } from './prefs';
-import { NATIVE_DRIVER } from './theme';
+import { font, NATIVE_DRIVER, useIsDark, usePalette } from './theme';
 import { t } from './i18n';
 
-/** The splash picture and its size: the same as app.json's expo-splash-screen (image, imageWidth 320). */
-export const SPLASH_IMAGE = require('../assets/splash-dark.png');
-export const SPLASH_W = 320, SPLASH_H = 320 * 860 / 1000;
+/** The logo and its size: the same as app.json's expo-splash-screen (image, imageWidth 200). */
+const LOGO = { light: require('../assets/lockup-light.png'), dark: require('../assets/lockup-dark.png') };
+const W = 200, H = 200 * 655 / 900;
+
+/** The plain page with the logo in the middle; also what shows while the session is being read. */
+export function SplashPage({ line, scale }: { line?: Animated.Value; scale?: Animated.Value }) {
+  const p = usePalette();
+  const dark = useIsDark();
+  const inset = useSafeAreaInsets();
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center' }]}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      <Animated.View style={scale && { transform: [{ scale }] }}>
+        <Image source={dark ? LOGO.dark : LOGO.light} style={{ width: W, height: H }} resizeMode="contain" accessibilityLabel={t.appName} />
+      </Animated.View>
+      {line && (
+        <Animated.Text style={{ position: 'absolute', bottom: inset.bottom + 28, left: 24, right: 24, textAlign: 'center', fontSize: 14, ...font.regular, color: p.muted, opacity: line }}>{t.tagline}</Animated.Text>
+      )}
+    </View>
+  );
+}
 
 export function AnimatedSplash({ onDone }: { onDone: () => void }) {
-  const lights = useRef(new Animated.Value(0)).current;
-  const logo = useRef(new Animated.Value(0)).current;
+  const line = useRef(new Animated.Value(0)).current;
   const out = useRef(new Animated.Value(1)).current;
+  const scale = useRef(new Animated.Value(1)).current;   // starts at the still picture's own size, so nothing jumps
   useEffect(() => {
-    const T = (v: Animated.Value, toValue: number, duration: number, easing = Easing.out(Easing.cubic)) =>
+    const T = (v: Animated.Value, toValue: number, duration: number, easing = Easing.out(Easing.quad)) =>
       Animated.timing(v, { toValue, duration, easing, useNativeDriver: NATIVE_DRIVER });
-    const run = motionOn()
-      ? Animated.sequence([
-          Animated.parallel([T(lights, 1, 700), T(logo, 1, 900, Easing.out(Easing.back(1.4)))]),
-          Animated.delay(250),
-          T(out, 0, 420, Easing.in(Easing.quad)),
-        ])
-      : T(out, 0, 200);
+    const run = motionOn() ? Animated.sequence([
+      Animated.parallel([T(line, 1, 300), T(scale, 0.94, 300, Easing.inOut(Easing.quad))]),
+      Animated.spring(scale, { toValue: 1.04, friction: 5, tension: 90, useNativeDriver: NATIVE_DRIVER, restSpeedThreshold: 0.5, restDisplacementThreshold: 0.01 }),
+      Animated.parallel([T(out, 0, 260, Easing.in(Easing.quad)), T(scale, 1.18, 260, Easing.in(Easing.quad))]),
+    ]) : T(out, 0, 150);
     run.start(({ finished }) => { if (finished) onDone(); });
     return () => run.stop();
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: BRAND_DEEP, opacity: out, zIndex: 100 }]}>
-      <StatusBar style="light" />
-      <Aurora intro={lights} />
-      <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-        <Animated.View style={{ transform: [
-          { scale: logo.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 1.05, 1] }) },
-          { translateY: out.interpolate({ inputRange: [0, 1], outputRange: [-18, 0] }) },
-        ] }}>
-          <Image source={SPLASH_IMAGE} style={{ width: SPLASH_W, height: SPLASH_H }} resizeMode="contain" accessibilityLabel={t.appName} />
-        </Animated.View>
-      </View>
-    </Animated.View>
-  );
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: out, zIndex: 100 }]}><SplashPage line={line} scale={scale} /></Animated.View>;
 }

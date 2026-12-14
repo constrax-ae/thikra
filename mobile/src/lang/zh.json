@@ -1,4 +1,15 @@
 {
+ "deleteWord": "删除",
+ "linkedDevices": "已关联的设备",
+ "blockedPeople": "已屏蔽",
+ "contactInfo": "联系人信息",
+ "groupsInCommon": "共同群组",
+ "groupPermissions": "群组权限",
+ "messageBtn": "消息",
+ "searchInChat": "搜索",
+ "tabFamily": "家庭",
+ "muteChat": "静音",
+ "moreActions": "更多",
  "name": "你的名字",
  "chats": "聊天",
  "noChats": "还没有聊天",
@@ -134,5 +145,9 @@
  "languageTitle": "语言",
  "searchLanguage": "搜索语言",
  "restartForDirection": "请关闭并重新打开应用，以切换这种语言的布局方向。",
- "opensLabel": "打开于"
+ "opensLabel": "打开于",
+ "starredSkipped": "您有 {n} 个加密聊天的星标消息未在此列出，因为服务器无法读取：请打开聊天，点按顶部的名称，在那里查看星标消息。",
+ "storeLarge": "大于 5 MB",
+ "pushToggle": "此手机上的通知",
+ "sendToTitle": "发送给"
 }

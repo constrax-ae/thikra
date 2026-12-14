@@ -1,4 +1,15 @@
 {
+ "deleteWord": "حذف",
+ "linkedDevices": "دستگاه‌های متصل",
+ "blockedPeople": "مسدودشده‌ها",
+ "contactInfo": "اطلاعات مخاطب",
+ "groupsInCommon": "گروه‌های مشترک",
+ "groupPermissions": "مجوزهای گروه",
+ "messageBtn": "پیام",
+ "searchInChat": "جستجو",
+ "tabFamily": "خانواده",
+ "muteChat": "بی‌صدا",
+ "moreActions": "بیشتر",
  "name": "نام شما",
  "chats": "گفتگوها",
  "noChats": "هنوز گفتگویی نیست",
@@ -134,5 +145,9 @@
  "languageTitle": "زبان",
  "searchLanguage": "جستجوی زبان",
  "restartForDirection": "برنامه را ببندید و دوباره باز کنید تا جهت چیدمان برای این زبان تغییر کند.",
- "opensLabel": "باز می‌شود"
+ "opensLabel": "باز می‌شود",
+ "starredSkipped": "پیام‌های ستاره‌دار {n} گفتگوی رمزگذاری‌شدهٔ شما اینجا نمی‌آیند، چون سرور نمی‌تواند آن‌ها را بخواند: گفتگو را باز کنید، روی نام در بالا بزنید و آنجا پیام‌های ستاره‌دار را ببینید.",
+ "storeLarge": "بزرگ‌تر از ۵ مگابایت",
+ "pushToggle": "اعلان‌ها در این گوشی",
+ "sendToTitle": "ارسال به"
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EMOJI_GROUPS, TONES, addRecent, applyTone, readTone, withTone, type EmojiItem } from '../../core/emoji';
+import { EMOJI_NAMES } from '../../core/emoji-names';
+import { Icon } from './icons';
 import { useI18n } from './i18n';
 
 // The emoji tab of the panel. A short tap puts the emoji in the message box as it is (with your saved skin tone, if it has tones).
@@ -23,6 +25,7 @@ export function EmojiTab({ onPick }: { onPick: (emoji: string) => void }) {
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [open, setOpen] = useState<Open | null>(null);
   const [hot, setHot] = useState(-1);
+  const [q, setQ] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const openRef = useRef<Open | null>(null);
   openRef.current = open;
@@ -92,26 +95,39 @@ export function EmojiTab({ onPick }: { onPick: (emoji: string) => void }) {
       <button type="button" data-emoji={item.e} aria-label={shown} onPointerDown={e => down(e, item)}
         onClick={() => { if (clickOff.current) { clickOff.current = false; return; } send(applyTone(item, tone)); }}   /* a tap, a click or the keyboard; not the click that follows a long press */
         onKeyDown={e => { if (item.tone && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'ArrowUp')) { e.preventDefault(); focusRow.current = true; openRow(e.currentTarget, item); } }}
-        onContextMenu={e => e.preventDefault()}
-        className="w-10 h-10 text-[1.6rem] leading-none rounded-xl flex items-center justify-center select-none [-webkit-touch-callout:none] [touch-action:pan-y] hover:bg-green-soft active:scale-95 transition-[background-color,transform] duration-[var(--dur-fast)]">{shown}</button>
+        onContextMenu={e => e.preventDefault()} style={{ fontSize: 28 }}
+        className="w-10 h-10 leading-none rounded-lg flex items-center justify-center select-none [-webkit-touch-callout:none] [touch-action:pan-y] hover:bg-[rgb(194_189_184/0.2)] active:scale-95 transition-[background-color,transform] duration-[var(--dur-fast)]">{shown}</button>
     </li>
   );
-  const recentItems = recent.slice(0, 16);
+  const recentItems = recent.slice(0, 22);
+  // WhatsApp's search: by the emoji's name (Unicode's English names) or its category, across every group.
+  const needle = q.trim().toLowerCase();
+  const found = needle ? EMOJI_GROUPS.flatMap(x => x.items.filter(i => (EMOJI_NAMES[i.e] ?? '').includes(needle) || (t.emojiCats[x.id] ?? x.id).toLowerCase().includes(needle))) : [];
+  const head = (label: string) => <h3 className="sticky top-0 z-10 bg-[var(--color-menu,#fff)] px-1.5 pt-3 pb-2 text-body text-muted">{label}</h3>;
+  const gridCls = 'grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-y-1';
   return (
     <div ref={root} className="relative flex flex-col h-full min-h-0">
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-        {recentItems.length > 0 && <>
-          <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">{t.recentlyUsed}</h3>
-          <ul className="grid grid-cols-8 gap-0.5">{recentItems.map(e => cell({ e }, e, `r-${e}`))}</ul>
-        </>}
-        <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">{t.emojiCats[g.id] ?? g.id}</h3>
-        <ul className="grid grid-cols-8 gap-0.5">{g.items.map(i => cell(i, applyTone(i, tone), i.e))}</ul>
-      </div>
-      <div role="tablist" aria-label={t.emojiTab} className="flex border-t border-line">
+      {/* As in WhatsApp Web: the categories across the top, the search under them, then the grid. */}
+      <div role="tablist" aria-label={t.emojiTab} className="flex px-2">
         {EMOJI_GROUPS.map(x => (
-          <button key={x.id} type="button" role="tab" aria-selected={x.id === g.id} aria-label={t.emojiCats[x.id] ?? x.id} title={t.emojiCats[x.id] ?? x.id} onClick={() => setGroup(x.id)}
-            className={`flex-1 h-10 text-lg border-b-2 transition-colors duration-[var(--dur-instant)] ${x.id === g.id ? 'border-green' : 'border-transparent opacity-60 hover:opacity-100'}`}>{x.icon}</button>
+          <button key={x.id} type="button" role="tab" aria-selected={!needle && x.id === g.id} aria-label={t.emojiCats[x.id] ?? x.id} title={t.emojiCats[x.id] ?? x.id}
+            onClick={() => { setQ(''); setGroup(x.id); }}
+            style={{ fontSize: 19 }} className={`flex-1 h-11 border-b-[3px] transition-[border-color,opacity] duration-[var(--dur-instant)] ${!needle && x.id === g.id ? 'border-green' : 'border-transparent opacity-50 grayscale hover:opacity-90 hover:grayscale-0'}`}>{x.icon}</button>
         ))}
+      </div>
+      <label className="mx-3 mt-2.5 mb-1 flex items-center gap-2 h-9 px-3 rounded-full bg-[rgb(194_189_184/0.15)] border border-transparent focus-within:border-green focus-within:bg-transparent">
+        <Icon name="search" className="w-4 h-4 text-muted shrink-0" />
+        <input className="bare-input flex-1 min-w-0 bg-transparent text-body" value={q} placeholder={t.searchEmoji} aria-label={t.searchEmoji} onChange={e => setQ(e.target.value)} />
+      </label>
+      <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
+        {needle ? (
+          found.length ? <ul className={`${gridCls} pt-2`}>{found.map(i => cell(i, applyTone(i, tone), `f-${i.e}`))}</ul>
+            : <p className="text-body text-muted text-center py-8">{t.noResults}</p>
+        ) : <>
+          {recentItems.length > 0 && <>{head(t.recentlyUsed)}<ul className={gridCls}>{recentItems.map(e => cell({ e }, e, `r-${e}`))}</ul></>}
+          {head(t.emojiCats[g.id] ?? g.id)}
+          <ul className={gridCls}>{g.items.map(i => cell(i, applyTone(i, tone), i.e))}</ul>
+        </>}
       </div>
       {open && (
         <div data-tonerow role="group" aria-label={t.skinTone}

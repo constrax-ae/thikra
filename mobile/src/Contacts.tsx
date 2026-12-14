@@ -1,24 +1,30 @@
-// The phone's address book inside Tamtim, the two ways the client asked for:
-//  - Contacts: the people you already know who are on Tamtim, with their own name and picture. One tap opens
-//    the chat with them (or starts it), so starting a chat no longer means typing a phone number.
+// The phone's address book inside Tamtim, the ways the client asked for:
+//  - New chat, one page as in WhatsApp: the ways to start something on top, then everyone you know who is on Tamtim, A to
+//    Z, with their own name and picture (one tap opens the chat), then those still to invite.
+//  - New group and new family circle: the people first, then the name and picture.
 //  - "Add members": WhatsApp's multi-select for a group. Whoever is on Tamtim is added (or invited, when they do
 //    not share a chat with you yet); the rest get an invite link by SMS or WhatsApp.
 //
 // The address book never leaves the phone: see src/addressBook.ts for what is sent and what is not.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, ApiError, avatarSource, type Chat, type CircleDetail } from './api';
+import { callingCode, flagEmoji } from '../../core/phone.ts';
+import { api, ApiError, avatarSource, setGroupPhoto, type Chat, type CircleDetail } from './api';
 import { API_URL } from './config';
+import { deviceCountry, withCountry } from './country';
 import { contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
-import { openDirect } from './e2ee';
+import { BroadcastLists } from './Broadcast';
+import { e2eeEnabled, getE2ee, openDirect } from './e2ee';
 import { toast } from './feedback';
-import { iso, t } from './i18n';
-import { Icon } from './icons';
+import { iso, isRtl, locale, t } from './i18n';
+import { Icon, type IconName } from './icons';
+import { preparePhoto } from './media';
 import { openChat } from './nav';
-import { Avatar, Button, Card, EmptyState, Field, IconButton, ListSkeleton, Muted, Press, SectionLabel, Sheet, SheetRow, Txt } from './ui';
-import { NATIVE_DRIVER, font, radius, space, usePalette } from './theme';
-import { motionOn } from './prefs';
+import { Avatar, Button, Field, Group, Muted, PageBar, Row, Sheet, SheetRow, Txt } from './ui';
+import { font, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
 /** How many people the server takes in one "add members" call (server/routes/contacts.ts). */
@@ -59,42 +65,27 @@ function useContacts(active: boolean) {
 const matches = (q: string, ...fields: Array<string | undefined>) =>
   !q || fields.some(f => (f ?? '').toLowerCase().includes(q));
 
-/** The card that stands in for the list while there is nothing to show: the permission question, or the waiting. */
+/** What stands in for the address book while it is being read, or when the phone has not allowed it. */
 function Gate({ phase, onRetry }: { phase: Phase; onRetry: () => void }) {
   const p = usePalette();
-  const waiting = phase === 'reading' || phase === 'asking';
-  // A soft ring that keeps widening around the icon while the address book is read: alive, without a spinner.
-  const ring = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!waiting || !motionOn()) return;
-    const l = Animated.loop(Animated.timing(ring, { toValue: 1, duration: 1600, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }));
-    l.start();
-    return () => { l.stop(); ring.setValue(0); };
-  }, [waiting, ring]);
+  if (phase === 'reading' || phase === 'asking') {
+    return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.lg }}><ActivityIndicator size="small" color={p.muted} /><Muted>{t.contacts.reading}</Muted></View>;
+  }
   return (
-    <View style={{ gap: space.xl }}>
-      <Card style={{ alignItems: 'center', paddingVertical: space.xl + 4, paddingHorizontal: space.xl, gap: space.md }}>
-        <View style={{ width: 96, height: 96, alignItems: 'center', justifyContent: 'center' }}>
-          {waiting && (
-            <Animated.View style={{ position: 'absolute', width: 96, height: 96, borderRadius: 48, borderWidth: 2, borderColor: p.gold,
-              opacity: ring.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }), transform: [{ scale: ring.interpolate({ inputRange: [0, 1], outputRange: [0.75, 1.15] }) }] }} />
-          )}
-          <View style={{ width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
-            <Icon name={waiting ? 'group' : 'lock'} size={32} color={p.onBrand} />
-          </View>
-        </View>
-        <Txt weight="heavy" style={{ fontSize: 20, lineHeight: 27, textAlign: 'center' }}>{waiting ? t.contacts.reading : t.contacts.allow}</Txt>
-        <Muted style={{ textAlign: 'center', lineHeight: 21, fontSize: 14.5 }}>{t.contacts.why}</Muted>
-        {phase === 'denied' && <Muted style={{ textAlign: 'center', lineHeight: 21, fontSize: 14.5 }}>{t.contacts.denied}</Muted>}
-        {!waiting && (
-          <View style={{ alignSelf: 'stretch', gap: space.sm, marginTop: space.sm }}>
-            <Button label={t.contacts.allow} onPress={onRetry} />
-            {phase === 'denied' && <Button label={t.contacts.openSettings} kind="ghost" onPress={() => { void Linking.openSettings(); }} />}
-          </View>
-        )}
-      </Card>
-      {/* Where the people will appear, faintly. */}
-      {waiting && <View style={{ opacity: 0.5 }}><ListSkeleton rows={4} /></View>}
+    <View style={{ alignItems: 'center', gap: space.md, padding: space.xl }}>
+      <Txt weight="medium" style={{ fontSize: 17, textAlign: 'center' }}>{t.contacts.allow}</Txt>
+      <Muted style={{ textAlign: 'center', lineHeight: 20 }}>{phase === 'denied' ? t.contacts.denied : t.contacts.why}</Muted>
+      <Button label={phase === 'denied' ? t.contacts.openSettings : t.contacts.allow} onPress={phase === 'denied' ? () => { void Linking.openSettings(); } : onRetry} style={{ alignSelf: 'stretch', minHeight: 48, borderRadius: 24 }} />
+    </View>
+  );
+}
+
+/** The round tick of a list where several may be chosen. */
+export function Tick({ on }: { on: boolean }) {
+  const p = usePalette();
+  return (
+    <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? p.brand : p.muted + '80', backgroundColor: on ? p.brand : 'transparent' }}>
+      {on && <Icon name="check" size={15} color={p.onBrand} strokeWidth={2.4} />}
     </View>
   );
 }
@@ -103,132 +94,319 @@ function Gate({ phase, onRetry }: { phase: Phase; onRetry: () => void }) {
 function KnownRow({ person, second, right, onPress }: { person: { id: number; name: string; avatarAt: string | null }; second: string; right?: React.ReactNode; onPress?: () => void }) {
   const p = usePalette();
   return (
-    <Press onPress={onPress} label={person.name}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm + 2 }}>
-      <Avatar name={person.name} size={48} photo={avatarSource(person.id, person.avatarAt)} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt numberOfLines={1} style={{ fontSize: 16.5, ...font.bold }}>{person.name}</Txt>
-        <Muted numberOfLines={1} style={{ fontSize: 13.5 }}>{iso(second)}</Muted>
-      </View>
-      {right ?? (
-        <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
-          <Icon name="chats" size={18} color={p.onBrand} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={person.name}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
+      <Avatar name={person.name} size={44} photo={avatarSource(person.id, person.avatarAt)} />
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
+          {!!second && <Muted numberOfLines={1} style={{ fontSize: 14 }}>{iso(second)}</Muted>}
         </View>
-      )}
-    </Press>
+        {right}
+      </View>
+    </Pressable>
   );
 }
 
-/** A number with no account: one Invite button, then SMS or WhatsApp (the only thing we can offer them is the link). */
+/** A number with no account: Invite, then SMS or WhatsApp (the only thing we can offer them is the link). */
 function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
   const [open, setOpen] = useState(false);
   const digits = person.e164.replace(/[^\d+]/g, '');
   const wa = digits.replace(/^\+/, '');
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm + 2 }}>
-      <Avatar name={person.name} size={44} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt numberOfLines={1} style={{ fontSize: 16, ...font.medium }}>{person.name}</Txt>
-        <Muted numberOfLines={1} style={{ fontSize: 13.5, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
-      </View>
-      <Press label={`${t.contacts.invite} ${person.name}`} onPress={() => setOpen(true)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1.2, borderColor: p.gold }}>
-        <Icon name="plus" size={14} color={p.goldDark} />
-        <Txt size="small" weight="heavy" style={{ color: p.goldDark }}>{t.contacts.invite}</Txt>
-      </Press>
+    <>
+      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${t.contacts.invite} ${person.name}`}
+        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
+        <Avatar name={person.name} size={44} />
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
+            <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
+          </View>
+          <Txt weight="medium" color="green" style={{ fontSize: 16 }}>{t.contacts.invite}</Txt>
+        </View>
+      </Pressable>
       <Sheet open={open} onClose={() => setOpen(false)} title={`${t.contacts.invite} ${person.name}`}>
         <SheetRow icon="envelope" label="SMS" chevron onPress={() => { setOpen(false); void Linking.openURL(`sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`); }} />
         <SheetRow icon="chats" label="WhatsApp" chevron onPress={() => { setOpen(false); void Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`); }} />
       </Sheet>
+    </>
+  );
+}
+
+/** The search box of these lists. */
+function Find({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: ios ? 40 : 48, marginHorizontal: space.lg, marginVertical: space.sm, paddingHorizontal: space.md, borderRadius: ios ? 12 : 24, backgroundColor: p.fill }}>
+      <Icon name="search" size={18} color={p.muted} />
+      <TextInput value={value} onChangeText={onChange} placeholder={t.contacts.searchPh} placeholderTextColor={p.muted} accessibilityLabel={t.contacts.searchPh} autoCapitalize="none" autoCorrect={false} returnKeyType="search"
+        style={{ flex: 1, height: '100%', paddingVertical: 0, fontSize: 16.5, color: p.ink, ...font.regular, textAlign: isRtl ? 'right' : 'left' }} />
+      {!!value && <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={10}><Icon name="x" size={17} color={p.muted} /></Pressable>}
     </View>
   );
 }
 
-const divider = (p: { line: string }) => ({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line });
+const ios = Platform.OS !== 'android';
+type Someone = { id: number; name: string; avatarAt: string | null; e164?: string; chatId: number | null; second: string };
+/** Where the page may be opened: on the list, or straight on one of the ways to start something. */
+/** The A–Z strip at the side of an iPhone contact list. Touching it, or sliding along it, picks a letter. */
+function LetterIndex({ letters, onPick }: { letters: string[]; onPick: (i: number) => void }) {
+  const p = usePalette();
+  const box = useRef({ y: 0, h: 1 });
+  const strip = useRef<ComponentRef<typeof View>>(null);
+  const last = useRef(-1);
+  const at = (pageY: number) => {
+    const i = Math.max(0, Math.min(letters.length - 1, Math.floor(((pageY - box.current.y) / box.current.h) * letters.length)));
+    if (i !== last.current) { last.current = i; onPick(i); }
+  };
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, bottom: 0, end: 0, justifyContent: 'center' }}>
+      <View ref={strip} onLayout={() => strip.current?.measureInWindow((_x: number, y: number, _w: number, h: number) => { box.current = { y, h: Math.max(1, h) }; })}
+        onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
+        onResponderGrant={e => { last.current = -1; at(e.nativeEvent.pageY); }} onResponderMove={e => at(e.nativeEvent.pageY)}
+        accessibilityRole="adjustable" accessibilityLabel={t.contacts.onTamtim}
+        style={{ paddingHorizontal: 3, paddingVertical: 4 }}>
+        {letters.map(l => <Txt key={l} weight="medium" style={{ fontSize: 11.5, lineHeight: 15, color: p.green, textAlign: 'center' }}>{l}</Txt>)}
+      </View>
+    </View>
+  );
+}
 
-/** Contacts: the people you know who are on Tamtim, and below them the ones still to invite. */
-export function Contacts({ onBack }: { onBack: () => void }) {
+export type StartAt = 'list' | 'group' | 'circle' | 'number' | 'join' | 'broadcast';
+type View_ = 'list' | 'people' | 'name' | 'number' | 'join';
+const letterOf = (name: string) => { const c = (name.trim()[0] ?? '#').toLocaleUpperCase(locale()); return /\p{L}/u.test(c) ? c : '#'; };
+
+export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const { phase, here, away, retry } = useContacts(true);
+  const [view, setView] = useState<View_>(start === 'group' || start === 'circle' ? 'people' : start === 'number' || start === 'join' ? start : 'list');
+  const [kind, setKind] = useState<'group' | 'circle'>(start === 'circle' ? 'circle' : 'group');
   const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<Someone[]>([]);
+  const [name, setName] = useState('');
+  const [photo, setPhoto] = useState<{ uri: string; type: string; w: number; h: number } | null>(null);
+  const [field, setField] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [broadcast, setBroadcast] = useState(start === 'broadcast');
   // The people Tamtim already knows you know: everyone in your circles and groups, and everyone you have a private
   // chat with. That last part is what keeps someone you started a chat with by number in this list even when their
   // number was never in your address book.
   const [known, setKnown] = useState<Person[]>([]);
   useEffect(() => { api<Person[]>('/people').then(setKnown).catch(() => {}); }, []);
   const q = query.trim().toLowerCase();
-  const rows = useMemo(() => {
+  const rows = useMemo<Someone[]>(() => {
     const fromBook = here.map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt, e164: x.e164, chatId: null as number | null,
       second: x.contactName && x.contactName !== x.name ? x.contactName : x.e164 }));
     const seen = new Set(fromBook.map(x => x.id));
     const fromTamtim = known.filter(x => !seen.has(x.id))
       .map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt ?? null, e164: undefined, chatId: x.chatId, second: x.via || t.contacts.viaChat }));
-    return [...fromBook, ...fromTamtim].sort((a, b) => a.name.localeCompare(b.name));
+    return [...fromBook, ...fromTamtim].sort((a, b) => a.name.localeCompare(b.name, locale()));
   }, [here, known]);
   const mine = useMemo(() => rows.filter(x => matches(q, x.name, x.second)), [rows, q]);
   const rest = useMemo(() => away.filter(x => matches(q, x.name, x.raw, x.e164)), [away, q]);
   const inviteText = t.contacts.inviteText.replace('{link}', API_URL);
+  // A whole number typed into the search, belonging to nobody in the list: it can be written to as it is.
+  const typed = /^[+\d][\d\s()-]{6,}$/.test(query.trim()) && mine.length === 0 ? query.trim() : '';
 
-  async function open(person: { id: number; name: string; e164?: string; chatId?: number | null }) {
-    setBusy(person.id);
-    try {
-      // Three ways in, in the order of what is known about this row: the chat we already have; the number from the
-      // address book, as "New chat" does; or their id, which the server accepts only for someone you share a group
-      // with. The chat may be brand new, so its row is fetched from the chat list the way the home screen does.
-      const id = person.chatId ?? (await openDirect(person.e164 ? { phone: person.e164 } : { userId: person.id })).id;
-      const row = (await api<Chat[]>('/circles').catch(() => [])).find(c => c.id === id);
-      if (row) openChat(row); else toast(t.failed);
-    } catch (e) { fail(e); } finally { setBusy(null); }
+  const step = (to: View_) => { setError(''); setQuery(''); setView(to); };
+  const back = () => {
+    if (view === 'name') { step('people'); return; }
+    if (view === 'list' || start !== 'list') { onBack(); return; }
+    setChosen([]); setField(''); step('list');
+  };
+  useEffect(() => {
+    if (view === 'list') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
+    return () => sub.remove();
+  }, [view]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Open a chat that may be brand new: its row is fetched from the chat list, the way the home screen does. */
+  async function go(id: number) {
+    const row = (await api<Chat[]>('/circles').catch(() => [])).find(c => c.id === id);
+    if (!row) { toast(t.failed); return; }
+    onBack(); setTimeout(() => openChat(row), ios ? 350 : 50);   // this page goes first, so back from the chat is the list
   }
+  async function open(x: Someone) {
+    if (busy) return;
+    setBusy(true);
+    // Three ways in, in the order of what is known about this row: the chat we already have; the number from the address
+    // book; or their id, which the server accepts only for someone you share a group with.
+    try { await go(x.chatId ?? (await openDirect(x.e164 ? { phone: x.e164 } : { userId: x.id })).id); } catch (e) { fail(e); } finally { setBusy(false); }
+  }
+  async function submit(what: 'number' | 'join', value: string) {
+    if (!value.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      // A number typed without "+" or "00" is read in this phone's country, as at sign-in (#19).
+      const r = what === 'number' ? await openDirect({ phone: withCountry(value.trim()) }) : await api<{ id: number }>('/circles/join', { body: { code: value.trim() } });
+      await go(r.id);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : '';
+      const words = code === 'user_not_found' ? `${t.errUserNotFound}. ${t.notRegisteredHint}` : code === 'invalid_invite' ? t.errInvalidInvite : code === 'offline' ? t.offline : t.failed;
+      if (view === 'list') toast(words); else setError(words);
+    } finally { setBusy(false); }
+  }
+  async function create() {
+    if (!name.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      // As on the web: with encryption on, a group is encrypted; a family circle stays readable by the server (the memory
+      // features need it). Chosen here, once, never changed.
+      const enc = e2eeEnabled() && kind === 'group';
+      const { id } = await api<{ id: number }>('/circles', { body: { name: name.trim(), kind, ...(enc ? { encrypted: true } : {}) } });
+      // It exists from here on: a member or a picture that fails is said, and never loses the group.
+      if (chosen.length) {
+        await api(`/circles/${id}/members`, { body: { phones: chosen.filter(x => x.e164).map(x => x.e164), userIds: chosen.filter(x => !x.e164).map(x => x.id) } }).catch(fail);
+      }
+      if (enc) getE2ee()?.startChat(id).catch(() => undefined);
+      if (photo) {
+        await preparePhoto({ uri: photo.uri, name: 'group.jpg', type: photo.type, isVideo: false, w: photo.w, h: photo.h }, 'standard').then(x => setGroupPhoto(id, x)).catch(fail);
+      }
+      await go(id);
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  }
+  async function pickPhoto() {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9, allowsEditing: true, aspect: [1, 1],
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).catch(() => null);
+    const a = r && !r.canceled ? r.assets[0] : null;
+    if (a) setPhoto({ uri: a.uri, type: a.mimeType ?? 'image/jpeg', w: a.width, h: a.height });
+  }
+  const toggle = (x: Someone) => setChosen(c => (c.some(y => y.id === x.id) ? c.filter(y => y.id !== x.id) : c.length < MAX_ADD ? [...c, x] : c));
+
+  const ways: Array<[IconName, string, () => void]> = [
+    ['group', t.newGroup, () => { setKind('group'); step('people'); }],
+    ['home', t.newFamilyCircle, () => { setKind('circle'); step('people'); }],
+    ['phone', t.contactPhone, () => step('number')],
+    ['link', t.joinWithInvite, () => step('join')],
+    ['megaphone', t.priv.broadcast, () => setBroadcast(true)],
+  ];
+  const letters = useMemo(() => {
+    const out: Array<{ title: string; data: Someone[] }> = [];
+    for (const x of mine) { const l = letterOf(x.name); if (out.length && out[out.length - 1].title === l) out[out.length - 1].data.push(x); else out.push({ title: l, data: [x] }); }
+    return out;
+  }, [mine]);
+  const listRef = useRef<SectionList<Someone, { title: string; data: Someone[] }>>(null);
+  const picking = view === 'people';
+  const title = view === 'list' ? t.newChatTitle : view === 'number' ? t.newChat : view === 'join' ? t.joinWithInvite : kind === 'group' ? t.newGroup : t.newFamilyCircle;
+  const pill = { minHeight: 50, borderRadius: 25 };
 
   return (
-    <View style={{ flex: 1, backgroundColor: p.paper }}>
-      <View style={{ paddingTop: inset.top + 4, paddingHorizontal: space.sm }}>
-        <IconButton name="arrow-back" label={t.back} onPress={onBack} />
+    <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flex: 1 }}><PageBar title={title} onBack={back} /></View>
+        {picking && (
+          <Pressable onPress={() => step('name')} accessibilityRole="button" hitSlop={8} style={{ position: 'absolute', end: space.lg, height: 44, justifyContent: 'center' }}>
+            <Txt weight="medium" color="green" style={{ fontSize: 17 }}>{t.next}</Txt>
+          </Pressable>
+        )}
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, paddingTop: 0, gap: space.lg, paddingBottom: space.xxl * 2 }}>
-        <View style={{ gap: 4 }}>
-          <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 32, lineHeight: 40, letterSpacing: -0.4 }}>{t.contacts.title}</Txt>
-          <Muted style={{ fontSize: 15 }}>{t.contacts.sub}</Muted>
-        </View>
-        {phase !== 'ready' ? <Gate phase={phase} onRetry={retry} /> : (
-          <>
-            {rows.length + away.length > 8 && <Field value={query} onChange={setQuery} icon="search" placeholder={t.contacts.searchPh} autoCapitalize="none" />}
-            {rows.length === 0 && away.length === 0 ? <Muted>{t.contacts.emptyBook}</Muted> : null}
-            {rows.length === 0 && away.length > 0 && (
-              <EmptyState icon="group" title={t.contacts.noneTitle} body={t.contacts.noneBody} />
-            )}
-            {mine.length > 0 && (
-              <View style={{ gap: space.sm }}>
-                <SectionLabel>{`${t.contacts.onTamtim} · ${mine.length}`}</SectionLabel>
-                <Card padded={false}>
-                  {mine.map((x, i) => (
-                    <View key={x.id} style={i > 0 ? divider(p) : undefined}>
-                      <KnownRow person={x} second={x.second} onPress={() => { void open(x); }}
-                        right={busy === x.id ? <ActivityIndicator size="small" color={p.green} /> : undefined} />
+
+      {(view === 'list' || picking) && (
+        <>
+          <Find value={query} onChange={setQuery} />
+          {picking && chosen.length > 0 && (
+            // Who is in so far; a tap takes them out again.
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm }}>
+              {chosen.map(x => (
+                <Pressable key={x.id} onPress={() => toggle(x)} accessibilityRole="button" accessibilityLabel={`${t.removeMember}: ${x.name}`} style={{ width: 62, alignItems: 'center', gap: 4 }}>
+                  <View>
+                    <Avatar name={x.name} size={54} photo={avatarSource(x.id, x.avatarAt)} />
+                    <View style={{ position: 'absolute', end: -2, bottom: -2, width: 20, height: 20, borderRadius: 10, backgroundColor: p.mutedFill, borderWidth: 2, borderColor: p.paper, alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={10} color="#fff" strokeWidth={3} /></View>
+                  </View>
+                  <Txt numberOfLines={1} style={{ fontSize: 12.5 }}>{x.name.trim().split(/\s+/)[0]}</Txt>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+          <View style={{ flex: 1 }}>
+          <SectionList ref={listRef}
+            onScrollToIndexFailed={e => listRef.current?.getScrollResponder()?.scrollTo({ y: e.averageItemLength * e.index, animated: false })}
+            sections={letters} keyExtractor={x => String(x.id)} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+            contentContainerStyle={{ paddingBottom: inset.bottom + space.xl }}
+            ListHeaderComponent={
+              <>
+                {view === 'list' && !q && ways.map(([icon, label, press]) => (
+                  <Pressable key={label} onPress={press} accessibilityRole="button" accessibilityLabel={label}
+                    style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
+                    <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: ios ? p.greenSoft : p.brand }}><Icon name={icon} size={22} color={ios ? p.onSoft : p.onBrand} /></View>
+                    <View style={{ flex: 1, minHeight: 58, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}><Txt style={{ fontSize: 17 }}>{label}</Txt></View>
+                  </Pressable>
+                ))}
+                {!!typed && <Row icon="phone" action label={typed} sub={t.startChat} onPress={() => { void submit('number', typed); }} />}
+                {mine.length > 0 && !q && <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.contacts.onTamtim}</Txt>}
+              </>
+            }
+            renderSectionHeader={({ section }) => <Txt weight="medium" style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 2 }}>{section.title}</Txt>}
+            renderItem={({ item }) => picking
+              ? <KnownRow person={item} second={item.second} onPress={() => toggle(item)} right={<Tick on={chosen.some(x => x.id === item.id)} />} />
+              : <KnownRow person={item} second={item.second} onPress={() => { void open(item); }} />}
+            ListFooterComponent={
+              <>
+                {phase !== 'ready' && <Gate phase={phase} onRetry={retry} />}
+                {phase === 'ready' && !q && rows.length === 0 && <Muted style={{ textAlign: 'center', padding: space.xl, lineHeight: 20 }}>{t.contacts.noneTitle}</Muted>}
+                {!!q && mine.length === 0 && (picking || rest.length === 0) && !typed && <Muted style={{ textAlign: 'center', padding: space.xl }}>{t.contacts.searchNone}</Muted>}
+                {view === 'list' && rest.length > 0 && (
+                  <>
+                    <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: 2 }}>{t.contacts.others}</Txt>
+                    {rest.slice(0, q ? 50 : 200).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+                  </>
+                )}
+                {phase === 'ready' && view === 'list' && <Muted style={{ fontSize: 12.5, lineHeight: 17, padding: space.lg }}>{t.contacts.privacy}</Muted>}
+              </>
+            } />
+          {/* The letters down the side, as on iPhone: a touch or a slide jumps to that letter. */}
+          {ios && !q && letters.length > 2 && <LetterIndex letters={letters.map(l => l.title)}
+            onPick={i => listRef.current?.scrollToLocation({ sectionIndex: i, itemIndex: 0, viewOffset: 0, animated: false })} />}
+          </View>
+        </>
+      )}
+
+      {view === 'name' && (
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: p.inset }} contentContainerStyle={{ flexGrow: 1, padding: space.lg, gap: space.xl, paddingBottom: Math.max(inset.bottom, space.lg) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <Pressable onPress={() => { void pickPhoto(); }} accessibilityRole="button" accessibilityLabel={t.changePhoto} style={{ width: 64, height: 64, borderRadius: 32, overflow: 'hidden', backgroundColor: p.card, alignItems: 'center', justifyContent: 'center' }}>
+                {photo ? <Image source={{ uri: photo.uri }} style={{ width: 64, height: 64 }} /> : <Icon name="camera" size={26} color={p.green} />}
+              </Pressable>
+              <View style={{ flex: 1, borderBottomWidth: 2, borderBottomColor: p.brand }}>
+                <TextInput value={name} onChangeText={setName} autoFocus maxLength={60} placeholder={kind === 'group' ? t.groupNameHint : t.circleName} accessibilityLabel={kind === 'group' ? t.groupNameHint : t.circleName}
+                  placeholderTextColor={p.muted} selectionColor={p.brand} returnKeyType="done" onSubmitEditing={() => { void create(); }}
+                  style={{ height: 48, fontSize: 18, ...font.regular, color: p.ink, textAlign: isRtl ? 'right' : 'left' }} />
+              </View>
+            </View>
+            {kind === 'circle' && <Muted style={{ lineHeight: 19 }}>{t.kindCircle}</Muted>}
+            {chosen.length > 0 && (
+              <Group title={`${t.infoMembers}: ${chosen.length}`} note={t.contacts.addNote}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md, padding: space.lg }}>
+                  {chosen.map(x => (
+                    <View key={x.id} style={{ width: 62, alignItems: 'center', gap: 4 }}>
+                      <Avatar name={x.name} size={54} photo={avatarSource(x.id, x.avatarAt)} />
+                      <Txt numberOfLines={1} style={{ fontSize: 12.5 }}>{x.name.trim().split(/\s+/)[0]}</Txt>
                     </View>
                   ))}
-                </Card>
-              </View>
+                </View>
+              </Group>
             )}
-            {rest.length > 0 && (
-              <View style={{ gap: space.sm }}>
-                <SectionLabel>{`${t.contacts.others} · ${rest.length}`}</SectionLabel>
-                <Card padded={false}>
-                  {rest.map((x, i) => (
-                    <View key={x.e164} style={i > 0 ? divider(p) : undefined}><InviteRow person={x} text={inviteText} /></View>
-                  ))}
-                </Card>
-              </View>
-            )}
-            {!!q && mine.length === 0 && rest.length === 0 && <Muted>{t.contacts.searchNone}</Muted>}
-            <Muted style={{ fontSize: 12, lineHeight: 17 }}>{t.contacts.privacy}</Muted>
-          </>
-        )}
-      </ScrollView>
+            <View style={{ flex: 1 }} />
+            <Button label={t.create} onPress={() => { void create(); }} busy={busy} disabled={!name.trim()} style={pill} />
+          </ScrollView>
+        </KeyboardAvoidingView>
+      )}
+
+      {(view === 'number' || view === 'join') && (
+        <View style={{ padding: space.lg, gap: space.lg }}>
+          <Field value={field} onChange={v => { setField(v); setError(''); }} autoFocus invalid={!!error} maxLength={60} returnKeyType="done" onSubmitEditing={() => { void submit(view, field); }}
+            placeholder={view === 'number' ? `${flagEmoji(deviceCountry())} +${callingCode(deviceCountry())} …` : t.inviteCode} keyboardType={view === 'number' ? 'phone-pad' : 'default'} autoCapitalize="none" />
+          {view === 'number' && <Muted>{t.phoneCountryHint.replace('{code}', `+${callingCode(deviceCountry())}`)}</Muted>}
+          {!!error && <Txt size="small" color="danger" accessibilityRole="alert">{error}</Txt>}
+          <Button label={view === 'number' ? t.startChat : t.join} onPress={() => { void submit(view, field); }} busy={busy} disabled={!field.trim()} style={pill} />
+        </View>
+      )}
+      <BroadcastLists open={broadcast} onClose={() => { setBroadcast(false); if (start === 'broadcast') onBack(); }} />
     </View>
   );
 }
@@ -238,11 +416,11 @@ export function Contacts({ onBack }: { onBack: () => void }) {
  * Ticking is only half the story — the server decides whether each person joins at once or is invited to (see
  * POST /api/circles/:id/members), and what it did is said back here in plain words.
  */
-export function AddMembers({ chat, detail, reload }: { chat: Chat; detail: CircleDetail; reload: () => void }) {
+export function AddMembers({ chat, detail, reload, startOpen }: { /** On its own page, where coming here was the asking. */ startOpen?: boolean; chat: Chat; detail: CircleDetail; reload: () => void }) {
   const p = usePalette();
   // Group info opens on Members, so nothing here may read the address book until it is asked for: otherwise the
   // phone's contacts question would appear the moment anyone looked at a group. One tap, then the permission.
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!startOpen);
   const { phase, here, away, retry, reload: again } = useContacts(open);
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<Set<number>>(new Set());
@@ -281,46 +459,28 @@ export function AddMembers({ chat, detail, reload }: { chat: Chat; detail: Circl
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
 
+  const edge = { marginHorizontal: -space.lg };   // the rows run to the edges of the page
   return (
     <View style={{ gap: space.md }}>
-      <View style={{ gap: 4 }}>
-        <Txt weight="medium">{t.contacts.addHead}</Txt>
-        <Muted style={{ lineHeight: 19, fontSize: 13 }}>{t.contacts.addNote}</Muted>
-      </View>
+      <Muted style={{ lineHeight: 19, fontSize: 13.5 }}>{t.contacts.addNote}</Muted>
       {!open ? (
         <Button label={t.contacts.open} kind="soft" icon="group" onPress={() => setOpen(true)} />
       ) : phase !== 'ready' ? <Gate phase={phase} onRetry={retry} /> : (
         <>
-          {here.length + away.length > 8 && <Field value={query} onChange={setQuery} icon="search" placeholder={t.contacts.searchPh} autoCapitalize="none" />}
+          {here.length + away.length > 8 && <View style={edge}><Find value={query} onChange={setQuery} /></View>}
           {!!said && <Txt size="small" color="green" accessibilityRole="alert">{said}</Txt>}
-          {mine.length > 0 && (
-            <Card padded={false}>
-              {mine.map((x, i) => (
-                <View key={x.id} style={i > 0 ? divider(p) : undefined}>
-                  <KnownRow person={x} second={x.contactName && x.contactName !== x.name ? x.contactName : x.e164} onPress={() => toggle(x.id)}
-                    right={
-                      <View style={{ width: 24, height: 24, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
-                        borderWidth: 1.5, borderColor: chosen.has(x.id) ? p.brand : p.line, backgroundColor: chosen.has(x.id) ? p.brand : 'transparent' }}>
-                        {chosen.has(x.id) && <Icon name="check" size={15} color={p.onBrand} />}
-                      </View>
-                    } />
-                </View>
-              ))}
-            </Card>
-          )}
+          <View style={edge}>
+            {mine.map(x => <KnownRow key={x.id} person={x} second={x.contactName && x.contactName !== x.name ? x.contactName : x.e164} onPress={() => toggle(x.id)} right={<Tick on={chosen.has(x.id)} />} />)}
+          </View>
           {mine.length === 0 && <Muted>{q ? t.contacts.searchNone : here.length > 0 ? t.contacts.allHere : t.contacts.noneTitle}</Muted>}
-          <Button label={t.contacts.addBtn.replace('{n}', String(chosen.size))} icon="plus" busy={busy} disabled={chosen.size === 0} onPress={() => { void add(); }} />
+          {here.length > 0 && <Button label={t.contacts.addBtn.replace('{n}', String(chosen.size))} busy={busy} disabled={chosen.size === 0} onPress={() => { void add(); }} style={{ minHeight: 50, borderRadius: 25 }} />}
           {rest.length > 0 && (
-            <View style={{ gap: space.sm }}>
-              <SectionLabel>{`${t.contacts.others} · ${rest.length}`}</SectionLabel>
-              <Card padded={false}>
-                {rest.slice(0, 50).map((x, i) => (
-                  <View key={x.e164} style={i > 0 ? divider(p) : undefined}><InviteRow person={x} text={inviteText} /></View>
-                ))}
-              </Card>
+            <View style={edge}>
+              <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingVertical: space.xs }}>{t.contacts.others}</Txt>
+              {rest.slice(0, 50).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
             </View>
           )}
-          <Muted style={{ fontSize: 12, lineHeight: 17 }}>{t.contacts.privacy}</Muted>
+          <Muted style={{ fontSize: 12.5, lineHeight: 17 }}>{t.contacts.privacy}</Muted>
         </>
       )}
     </View>

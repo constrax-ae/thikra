@@ -55,9 +55,9 @@ export function QrScanner({ onText, onClose }: { onText: (text: string) => void;
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mt-2">
-      {problem ? <p role="alert" className="flex items-start gap-2 rounded-xl bg-gold/15 text-ink text-sm px-3 py-2"><Icon name="alert" className="w-4 h-4 shrink-0 text-danger mt-0.5" /><span>{problem === 'denied' ? t.e2ee.scanDenied : problem === 'none' ? t.e2ee.scanNone : t.e2ee.scanUnsupported}</span></p>
+      {problem ? <p role="alert" className="flex items-start gap-2 rounded-xl bg-gold/15 text-ink text-body px-3 py-2"><Icon name="alert" className="w-4 h-4 shrink-0 text-danger mt-0.5" /><span>{problem === 'denied' ? t.e2ee.scanDenied : problem === 'none' ? t.e2ee.scanNone : t.e2ee.scanUnsupported}</span></p>
         : <video ref={video} muted className="block w-full max-w-xs mx-auto rounded-2xl border border-line elevated-1 bg-black aspect-square object-cover animate-fade-in" aria-label={t.e2ee.scanning} />}
-      {!problem && <p className="text-xs text-muted text-center mt-2 flex items-center justify-center gap-1.5"><Icon name="qr" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.scanning}</p>}
+      {!problem && <p className="text-preview text-muted text-center mt-2 flex items-center justify-center gap-1.5"><Icon name="qr" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.scanning}</p>}
       <button className="btn btn-ghost w-full mt-2" onClick={onClose}>{t.e2ee.scanCancel}</button>
     </div>
   );

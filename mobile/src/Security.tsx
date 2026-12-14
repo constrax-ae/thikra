@@ -73,7 +73,7 @@ export function ChatSecuritySheet({ open, onClose, circle, meId, encrypted }: { 
           </View>
         )}
         {encrypted && !!pick && (
-          <View style={{ marginTop: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper, gap: space.sm }}>
+          <View style={{ marginTop: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: p.line, backgroundColor: p.fill, gap: space.sm }}>
             <Txt weight="medium">{t.e2ee.safetyTitle}</Txt>
             {noDevice ? <Muted>{t.e2ee.noDeviceYet.replace('{name}', iso(name))}</Muted> : mismatch ? <Txt size="small" color="danger">{t.e2ee.keysMismatch}</Txt> : (
               <>

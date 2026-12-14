@@ -40,7 +40,7 @@ export function DateTimeSheet(
   const Step = ({ value: v, onChange, max, step }: { value: number; onChange: (n: number) => void; max: number; step: number }) => (
     <View style={{ alignItems: 'center', gap: 4 }}>
       <Pressable onPress={() => onChange((v + step) % max)} hitSlop={6} accessibilityRole="button" style={{ padding: 6 }}><Icon name="chevron" size={20} color={p.green} rotate={180} /></Pressable>
-      <View style={{ minWidth: 64, height: 52, borderRadius: radius.md, backgroundColor: p.paper, borderWidth: 1, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ minWidth: 64, height: 52, borderRadius: radius.md, backgroundColor: p.fill, borderWidth: 1, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }}>
         <Txt size="title" weight="heavy" style={{ fontVariant: ['tabular-nums'] }}>{String(v).padStart(2, '0')}</Txt>
       </View>
       <Pressable onPress={() => onChange((v - step + max) % max)} hitSlop={6} accessibilityRole="button" style={{ padding: 6 }}><Icon name="chevron" size={20} color={p.green} /></Pressable>

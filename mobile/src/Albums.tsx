@@ -39,7 +39,7 @@ export function AlbumsSection({ circle, refreshKey }: { circle: CircleDetail; re
       {albums.map(a => (
         <Pressable key={a.id} onPress={() => setOpen(a)} accessibilityRole="button" accessibilityLabel={a.title}
           style={({ pressed }) => [{ flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: radius.lg + 2, backgroundColor: p.card,
-            borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 1), pressed && { backgroundColor: p.greenSoft }]}>
+            borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 1), pressed && { backgroundColor: p.pressed }]}>
           <View style={{ width: 48, height: 48, borderRadius: 16, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="album" size={24} color={p.green} />
           </View>
@@ -69,7 +69,7 @@ export function AlbumsSection({ circle, refreshKey }: { circle: CircleDetail; re
 function Chip({ icon, text }: { icon: 'image' | 'mic' | 'video' | 'calendar'; text: string }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.paper, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: p.fill, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
       <Icon name={icon} size={11} color={p.muted} />
       <Text style={{ fontSize: 11, ...font.medium, color: p.muted }}>{text}</Text>
     </View>
@@ -107,7 +107,7 @@ function AlbumView({ album, manager, onClose }: { album: Album | null; manager: 
 
   return (
     <Modal visible={!!album} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
+      <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
           <IconButton name="arrow-back" label={t.back} onPress={onClose} />
           <Txt size="bodyLg" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{album?.title}</Txt>

@@ -44,7 +44,7 @@ export function ConfirmHost() {
         <span aria-hidden className={`w-10 h-10 rounded-xl shrink-0 flex items-center justify-center ${ask.danger ? 'bg-danger/10 text-danger' : 'bg-green-soft text-green'}`}>
           <Icon name={ask.danger ? 'alert' : 'help'} className="w-5 h-5" />
         </span>
-        <p className="text-[15px] leading-relaxed text-ink pt-1.5" dir="auto" data-confirm-message>{ask.message}</p>
+        <p className="text-body leading-relaxed text-ink pt-1.5" dir="auto" data-confirm-message>{ask.message}</p>
       </div>
       <div className="mt-5 flex gap-2">
         <button ref={yesRef} type="button" data-confirm-yes className={`btn flex-1 ${ask.single ? 'btn-primary' : ask.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => answer(true)}>{ask.single ? t.closePanel : ask.confirmLabel ?? t.confirmOk}</button>

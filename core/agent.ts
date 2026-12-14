@@ -41,7 +41,7 @@ export function normalize(text: string): string {
 const raw: Record<Category, Array<[string, number]>> = {
   birth: [
     ['ولادة', 34], ['ولدت', 30], ['مولود', 34], ['مولودة', 34], ['رزقت', 30], ['رزقنا', 30],
-    ['حفيد', 24], ['حفيدة', 24], ['سلامة الأم', 26], ['يتربى في عزكم', 30],
+    ['حفيد', 24], ['حفيدة', 24], ['سلامة الأم', 26], ['يتربى في عزكم', 30], ['طفلة', 16], ['طفل', 14],
     ['newborn', 30], ['baby girl', 28], ['baby boy', 28], ['had a baby', 30],
     ['had her baby', 32], ['had his baby', 30], ['انجبت', 30], ['was born', 32], ['were born', 32],
     ['gave birth', 34], ['giving birth', 30], ['birth of', 30], ['welcomed a', 26],
@@ -50,6 +50,8 @@ const raw: Record<Category, Array<[string, number]>> = {
   ],
   marriage: [
     ['زواج', 32], ['زفاف', 34], ['عرس', 32], ['خطوبة', 32], ['خطبة', 28], ['ملكة', 28], ['عقد القران', 36],
+    // The verb itself ("تزوج أحمد اليوم", "تزوجت سارة") and the contract without the article: plain family news that scored 0.
+    ['تزوج', 34], ['عقد قران', 36], ['كتب الكتاب', 32], ['كتب كتاب', 32],
     ['العروس', 22], ['العريس', 22],
     ['wedding', 32], ['engaged', 30], ['engagement', 30], ['married', 30], ['getting married', 34],
     ['got married', 34], ['tied the knot', 32], ['nikah', 34], ['walima', 30], ['proposed to', 28],

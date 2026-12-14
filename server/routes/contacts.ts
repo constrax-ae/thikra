@@ -1,3 +1,4 @@
+import { mayAddToGroup, photoSql } from '../lib/audience.ts';
 import { all, one, type Row } from '../db.ts';
 import { app } from '../app.ts';
 import { addMember, chatIsFull, inviteMember } from '../lib/groups.ts';
@@ -45,7 +46,7 @@ function asked(list: unknown, limit: number, mine: string): Map<string, string> 
 function peopleBehind(phones: string[], meId: number): Map<string, Row> {
   if (!phones.length) return new Map();
   const rows = all(
-    `SELECT id, name, phone, avatar_at AS avatarAt FROM users
+    `SELECT id, name, phone, ${photoSql(meId)} AS avatarAt FROM users
       WHERE phone IN (${phones.map(() => '?').join(',')}) AND id != ?
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = users.id AND b.blocked_id = ?) OR (b.user_id = ? AND b.blocked_id = users.id))`,
     ...phones, meId, meId, meId);
@@ -126,7 +127,8 @@ app.post('/api/circles/:id/members', async c => {
     // row at all, so someone who said no can be asked once more — and can stop that for good by blocking.)
     if (one('SELECT 1 FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, uid)) { already.push({ id: uid, name: user.name }); continue; }
     if (chatIsFull(a.circleId)) { full.push({ id: uid, name: user.name }); continue; }
-    if (knownTo(uid, a.user.id as number)) { addMember(a.circleId, user, a.user); added.push({ id: uid, name: user.name }); }
+    // Someone they know may add them straight away, unless they asked to be asked (group_add_privacy).
+    if (knownTo(uid, a.user.id as number) && mayAddToGroup(a.user.id as number, uid)) { addMember(a.circleId, user, a.user); added.push({ id: uid, name: user.name }); }
     else { inviteMember(a.circleId, user, a.user); invited.push({ id: uid, name: user.name }); }
   }
   count('members_added', added.length);

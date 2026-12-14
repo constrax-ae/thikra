@@ -20,7 +20,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#f5f1e8",
+        "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -51,22 +51,22 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash-dark.png",
-          "imageWidth": 320,
+          "image": "./assets/lockup-light.png",
+          "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#143d32",
+          "backgroundColor": "#ffffff",
           "dark": {
-            "image": "./assets/splash-dark.png",
-            "backgroundColor": "#143d32"
+            "image": "./assets/lockup-dark.png",
+            "backgroundColor": "#0a0a0a"
           },
           "android": {
-            "image": "./assets/splash-android-dark.png",
+            "image": "./assets/splash-android-light.png",
             "imageWidth": 288,
             "resizeMode": "contain",
-            "backgroundColor": "#143d32",
+            "backgroundColor": "#ffffff",
             "dark": {
               "image": "./assets/splash-android-dark.png",
-              "backgroundColor": "#143d32"
+              "backgroundColor": "#0a0a0a"
             }
           }
         }
@@ -109,7 +109,7 @@
       "expo-notifications"
     ],
     "scheme": "tamtim",
-    "backgroundColor": "#f5f1e8",
+    "backgroundColor": "#ffffff",
     "locales": {
       "ar": "./locales/ar.json",
       "en": "./locales/en.json"

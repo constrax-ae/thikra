@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Löschen",
+ "linkedDevices": "Verknüpfte Geräte",
+ "blockedPeople": "Blockiert",
+ "contactInfo": "Kontaktinfo",
+ "groupsInCommon": "Gemeinsame Gruppen",
+ "groupPermissions": "Gruppenberechtigungen",
+ "messageBtn": "Nachricht",
+ "searchInChat": "Suchen",
+ "tabFamily": "Familie",
+ "muteChat": "Stummschalten",
+ "moreActions": "Mehr",
  "name": "Dein Name",
  "chats": "Chats",
  "noChats": "Noch keine Chats",
@@ -134,5 +145,9 @@
  "languageTitle": "Sprache",
  "searchLanguage": "Sprache suchen",
  "restartForDirection": "Schließe die App und öffne sie neu, um die Layout-Richtung für diese Sprache umzustellen.",
- "opensLabel": "Öffnet"
+ "opensLabel": "Öffnet",
+ "starredSkipped": "Markierte Nachrichten aus {n} deiner verschlüsselten Chats stehen hier nicht, weil der Server sie nicht lesen kann: Öffne den Chat, tippe oben auf den Namen und wähle dort die markierten Nachrichten.",
+ "storeLarge": "Größer als 5 MB",
+ "pushToggle": "Mitteilungen auf diesem Telefon",
+ "sendToTitle": "Senden an"
 }

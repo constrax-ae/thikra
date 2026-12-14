@@ -75,6 +75,26 @@ app.get('/api/storage/chats', c => {
       GROUP BY c.id ORDER BY bytes DESC, c.id`, u.id));
 });
 
+/**
+ * The biggest single files (5 MB and over) in this person's chats, biggest first, as WhatsApp lists them under Storage.
+ * Only what the server already keeps beside a file: no message text. A file name is left out for an encrypted chat, and
+ * so is a preview: there the server holds sealed bytes it cannot read, and the phone shows a plain tile.
+ */
+app.get('/api/storage/large', c => {
+  const u = c.get('user');
+  return c.json(all(
+    `SELECT m.id, m.message_id AS messageId, m.circle_id AS circleId, m.kind, m.size, m.created_at AS createdAt,
+            CASE WHEN c.encrypted = 1 THEN NULL ELSE m.name END AS name, c.encrypted,
+            CASE WHEN c.kind = 'direct' THEN (SELECT u2.name FROM circle_members o JOIN users u2 ON u2.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id LIMIT 1) ELSE c.name END AS chat,
+            CASE WHEN c.encrypted = 1 THEN NULL ELSE (SELECT t.id FROM media t WHERE t.thumb_of = m.id LIMIT 1) END AS thumb
+       FROM circle_members cm
+       JOIN circles c ON c.id = cm.circle_id AND c.deleted_at IS NULL
+       JOIN media m ON m.circle_id = c.id AND m.kind != 'thumb' AND m.size >= 5242880 AND m.message_id IS NOT NULL
+       JOIN messages msg ON msg.id = m.message_id AND msg.deleted_at IS NULL
+      WHERE cm.user_id = ? AND cm.request = 0
+      ORDER BY m.size DESC, m.id LIMIT 60`, u.id));
+});
+
 const KINDS = ['image', 'video', 'audio', 'file'] as const;
 
 /**

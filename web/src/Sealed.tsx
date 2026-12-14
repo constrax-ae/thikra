@@ -21,7 +21,7 @@ interface Envelopes {
 const clock = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Sealed messages: letters to the family's future, as text, voice or video. The disclosure comes first, because the first version keeps the content on our servers. */
-export function SealedPage({ meId, onBack }: { meId: number; onBack: () => void }) {
+export function SealedPage({ meId, onBack, docked }: { meId: number; onBack: () => void; /** Desktop: the page bar above already names it. */ docked?: boolean }) {
   const { t, lang } = useI18n();
   const [circles, setCircles] = useState<CircleSummary[]>([]);
   const [mine, setMine] = useState<Sealed[]>([]);
@@ -107,66 +107,66 @@ export function SealedPage({ meId, onBack }: { meId: number; onBack: () => void 
 
   return (
     <div className="space-y-4 pb-6">
-      <div className="flex items-center gap-2">
+      {!docked && <div className="flex items-center gap-2">
         <button className="w-10 h-10 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]" onClick={onBack} aria-label={t.back} title={t.back}><Icon name="arrow-back" className="w-5 h-5 rtl:-scale-x-100" /></button>
         <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center"><Icon name="lock" className="w-5 h-5" /></span>
-        <h2 className="text-2xl font-bold !text-ink tracking-tight">{t.sealedTitle}</h2>
-      </div>
-      <p className="text-sm text-muted">{t.sealedIntro}</p>
-      <p role="note" className="text-sm rounded-lg bg-gold/15 text-ink p-3 border border-gold/50">{t.sealedDisclosure}</p>
+        <h2 className="text-panel font-bold !text-ink tracking-tight">{t.sealedTitle}</h2>
+      </div>}
+      <p className="text-body text-muted">{t.sealedIntro}</p>
+      <p role="note" className="flex items-start gap-3 rounded-xl bg-[var(--color-input)] px-4 py-3 text-preview text-ink leading-relaxed"><Icon name="lock" className="w-[18px] h-[18px] mt-0.5 shrink-0 text-muted" /><span>{t.sealedDisclosure}</span></p>
       <MachineNote />
 
       {/* The family's side: envelopes waiting for an event or for sad news. Never any content. The agent decides; here is how far it has got. */}
-      {env && env.total > 0 && <p className="text-sm text-gold-dark inline-flex items-center gap-1.5"><Icon name="envelope" className="w-4 h-4" />{t.sealedCount.replace('{n}', String(env.total))}</p>}
+      {env && env.total > 0 && <p className="text-body text-gold-dark inline-flex items-center gap-1.5"><Icon name="envelope" className="w-4 h-4" />{t.sealedCount.replace('{n}', String(env.total))}</p>}
       {env && (env.events.length > 0 || env.deaths.length > 0) && (
         <section className="card p-4 space-y-3">
           <h3 className="font-bold text-green">{t.envelopesTitle}</h3>
-          {!env.agentActive && <p className="text-sm text-danger">{t.agentOffWarning}</p>}
+          {!env.agentActive && <p className="text-body text-danger">{t.agentOffWarning}</p>}
           {env.events.map(ev => (
-            <div key={ev.id} className="text-sm space-y-1">
+            <div key={ev.id} className="text-body space-y-1">
               <div className="flex items-center gap-1.5"><Icon name="envelope" className="w-4 h-4 text-gold-dark" /><b>{ev.author}</b> — {t.trigEvent}</div>
               <p className="text-muted">{ev.waiting ? `${t.countdownEvent.replace('{h}', String(env.waitHours / 24))} ${ev.releaseAt ? dt(ev.releaseAt) : ''}` : `${t.evidenceSoFar}: ${ev.evidence.messages}/${ev.evidence.needMessages} ${t.evMessages} · ${ev.evidence.members}/${ev.evidence.needMembers} ${t.evMembers}`}</p>
-              {ev.canStop && <button className="btn !py-1 text-sm" onClick={() => act(`/sealed/${ev.id}/stop`)}>{t.stopCountdown}</button>}
+              {ev.canStop && <button className="btn !py-1 text-body" onClick={() => act(`/sealed/${ev.id}/stop`)}>{t.stopCountdown}</button>}
             </div>
           ))}
           {env.deaths.map(d => (
-            <div key={d.authorId} className="text-sm space-y-1 border-t border-line pt-2">
+            <div key={d.authorId} className="text-body space-y-1 border-t border-line pt-2">
               <div className="flex items-center gap-1.5"><Icon name="envelope" className="w-4 h-4 text-gold-dark" /><b>{d.author}</b> — {d.count} {t.afterDeathLetters}</div>
               <p className={d.waiting ? 'text-danger' : 'text-muted'}>{d.waiting ? `${t.deathCountdown.replace('{h}', String(env.waitHours / 24))} ${d.releaseAt ? dt(d.releaseAt) : ''}` : `${t.evidenceSoFar}: ${d.evidence.messages}/${d.evidence.needMessages} ${t.evMessages} · ${d.evidence.members}/${d.evidence.needMembers} ${t.evMembers}`}</p>
-              {d.canStop && <button className="btn !py-1 text-sm" onClick={() => act(`/circles/${circle}/sealed/death/${d.authorId}/stop`)}>{d.authorId === meId ? t.imAlive : t.stopCountdown}</button>}
+              {d.canStop && <button className="btn !py-1 text-body" onClick={() => act(`/circles/${circle}/sealed/death/${d.authorId}/stop`)}>{d.authorId === meId ? t.imAlive : t.stopCountdown}</button>}
             </div>
           ))}
         </section>
       )}
 
       <form onSubmit={seal} className="card p-4 space-y-3">
-        <div className="block text-sm font-medium">{t.sealedCircle}
+        <div className="block text-body font-medium">{t.sealedCircle}
           <Picker className="mt-1" label={t.sealedCircle} value={circle} onChange={setCircle}
             options={circles.map(c => ({ value: c.id, label: c.name }))} />
         </div>
         <div role="group" aria-label={t.sealedTrigger} className="flex flex-wrap gap-2">
           {([['date', t.trigDate], ['event', t.trigEvent], ...(env?.deathEnabled ? [['death', t.trigDeath]] : [])] as Array<[Trigger, string]>).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={trigger === k} onClick={() => setTrigger(k)} className={`btn btn-ghost !py-1 text-sm ${trigger === k ? '!border-green !text-green font-bold' : ''}`}>{label}</button>
+            <button key={k} type="button" aria-pressed={trigger === k} onClick={() => setTrigger(k)} className={`btn btn-ghost !py-1 text-body ${trigger === k ? '!border-green !text-green font-bold' : ''}`}>{label}</button>
           ))}
         </div>
-        <p className="text-xs text-muted">{trigger === 'date' ? t.trigDateHelp : trigger === 'event' ? t.trigEventHelp : t.trigDeathHelp}</p>
-        <label className="block text-sm font-medium">{t.occasionLabel}{trigger === 'event' ? ' *' : ''}
+        <p className="text-preview text-muted">{trigger === 'date' ? t.trigDateHelp : trigger === 'event' ? t.trigEventHelp : t.trigDeathHelp}</p>
+        <label className="block text-body font-medium">{t.occasionLabel}{trigger === 'event' ? ' *' : ''}
           <input className="field mt-1" maxLength={80} value={occasion} placeholder={t.occasionHint} onChange={e => setOccasion(e.target.value)} />
         </label>
         {trigger === 'date' && (
           <>
             <div className="space-y-2">
-              <span className="block text-sm font-medium">{dates.length > 1 ? t.sealedWhenMany : t.sealedWhen}</span>
+              <span className="block text-body font-medium">{dates.length > 1 ? t.sealedWhenMany : t.sealedWhen}</span>
               {dates.map((d, i) => (
                 <div key={i} className="flex items-center gap-2">
                   <input className="field" type="datetime-local" required min={minWhen} value={d} onChange={e => setDates(p => p.map((x, j) => (j === i ? e.target.value : x)))} dir="ltr" aria-label={`${t.sealedWhen} ${i + 1}`} />
                   {dates.length > 1 && <button type="button" className="btn btn-ghost !px-3" aria-label={t.sealedRemoveDate} onClick={() => setDates(p => p.filter((_, j) => j !== i))}>×</button>}
                 </div>
               ))}
-              {dates.length < 12 && <button type="button" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-sm font-bold text-green hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" onClick={() => setDates(p => [...p, ''])}><Icon name="plus" className="w-4 h-4" />{t.sealedAddDate}</button>}
+              {dates.length < 12 && <button type="button" className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-body font-bold text-green hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" onClick={() => setDates(p => [...p, ''])}><Icon name="plus" className="w-4 h-4" />{t.sealedAddDate}</button>}
             </div>
             {dates.length === 1 && <Toggle checked={yearly} onChange={setYearly} label={t.sealedYearly} />}
-            <div className="block text-sm font-medium">{t.sealedTo}
+            <div className="block text-body font-medium">{t.sealedTo}
               {/* 0 stands for "the whole circle": Picker needs a real value, and the empty
                   string the native select used is not one. */}
               <Picker className="mt-1" label={t.sealedTo} value={to === '' ? 0 : to} onChange={v => setTo(v === 0 ? '' : v)}
@@ -176,7 +176,7 @@ export function SealedPage({ meId, onBack }: { meId: number; onBack: () => void 
         )}
 
         <div className="space-y-2">
-          <div className="text-sm font-medium">{t.letterContent}</div>
+          <div className="text-body font-medium">{t.letterContent}</div>
           <div className="flex flex-wrap gap-2">
             {recording
               ? <button type="button" className="btn !bg-red-700" onClick={stopRec}><Icon name="stop" className="w-4 h-4" />{t.stop} <span dir="ltr" className="tabular-nums">{clock(recMs)}</span></button>
@@ -192,15 +192,15 @@ export function SealedPage({ meId, onBack }: { meId: number; onBack: () => void 
               {file.kind === 'voice' && <audio controls src={preview} className="w-full" />}
               {file.kind === 'video' && <video controls playsInline src={preview} className="w-full max-h-64 rounded" />}
               {file.kind === 'image' && <img alt="" src={preview} className="max-h-64 rounded" />}
-              <button type="button" className="text-sm text-danger underline" onClick={() => setFile(null)}>{t.removeFile}</button>
+              <button type="button" className="text-body text-danger underline" onClick={() => setFile(null)}>{t.removeFile}</button>
             </div>
           )}
           <textarea className="field" rows={file ? 2 : 5} maxLength={4000} value={body} placeholder={file ? t.captionHint : t.sealedText} onChange={e => setBody(e.target.value)} />
         </div>
 
-        <p className="text-xs text-muted">{t.openedForever}</p>
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        {msg && <p role="status" className="text-sm text-green">{msg}</p>}
+        <p className="text-preview text-muted">{t.openedForever}</p>
+        {error && <p role="alert" className="text-body text-danger">{error}</p>}
+        {msg && <p role="status" className="text-body text-green">{msg}</p>}
         <button className="btn w-full" disabled={!canSeal || !!recording}><Icon name="lock" className="w-4 h-4" />{t.sealedSeal}</button>
       </form>
 
@@ -222,13 +222,13 @@ export function SealedPage({ meId, onBack }: { meId: number; onBack: () => void 
                     {s.status === 'waiting' && <span className="px-1.5 rounded-full bg-danger-soft text-danger font-bold">{t.deathWaiting}</span>}
                     {s.status === 'stopped' && <span className="px-1.5 rounded-full bg-danger-soft text-danger">{t.sealedStopped}</span>}
                   </div>
-                  {s.occasion && s.trigger !== 'event' && <b className="block">{s.occasion}</b>}
+                  {s.occasion && s.trigger !== 'event' && <b dir="auto" className="block">{s.occasion}</b>}
                   {/* How long this letter still has to wait, in plain words. */}
                   {s.status === 'sealed' && <Countdown at={s.unlockAt} />}
                   {s.status === 'waiting' && s.releaseAt && <Countdown at={s.releaseAt} urgent />}
-                  {s.kind !== 'text' && <p className="text-sm">{s.fileName}</p>}
-                  {s.body && <p className="whitespace-pre-wrap break-words">{s.body}</p>}
-                  <div className="flex gap-3 text-sm pt-0.5">
+                  {s.kind !== 'text' && <p className="text-body">{s.fileName}</p>}
+                  {s.body && <p dir="auto" className="whitespace-pre-wrap break-words">{s.body}</p>}
+                  <div className="flex gap-3 text-body pt-0.5">
                     {s.trigger !== 'death' && s.status === 'sealed' && <button className="text-green underline" onClick={() => act(`/sealed/${s.id}/open`)}>{t.openNow}</button>}
                     {s.status !== 'waiting' && <button className="text-danger underline" onClick={() => act(`/sealed/${s.id}`, { method: 'DELETE' })}>{t.sealedCancel}</button>}
                   </div>

@@ -9,12 +9,12 @@ import { Storage } from 'expo-sqlite/kv-store';
 import { sendVoice } from './api';
 import { File, Paths } from 'expo-file-system';
 import { bars } from '../../core/voice';
-import { isAdts, joinAacMp4 } from '../../core/aac-join';
+import { joinAacMp4 } from '../../core/aac-join';
 import { getE2ee } from './e2ee';
 import { t } from './i18n';
 import { toast } from './feedback';
 import { useMotion } from './prefs';
-import { elevation, font, space, text as type, usePalette, NATIVE_DRIVER } from './theme';
+import { font, space, text as type, usePalette, NATIVE_DRIVER } from './theme';
 
 const mmss = (ms: number) => {
   const s = Math.floor(ms / 1000);
@@ -294,9 +294,8 @@ export function Recorder({ circleId, onSent, onCancel, enc = false, draft, holdi
 
   const round = (icon: IconName, label: string, onPress: () => void, tone: 'ghost' | 'brand' | 'danger' = 'ghost') => (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={busy} hitSlop={4}
-      style={({ pressed }) => [{ width: tone === 'brand' ? 48 : 44, height: tone === 'brand' ? 48 : 44, borderRadius: 24, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: tone === 'brand' ? p.brand : tone === 'danger' ? 'transparent' : p.greenSoft }, (pressed || busy) && { opacity: 0.7 }]}>
-      <Icon name={icon} size={tone === 'brand' ? 20 : 21} color={tone === 'brand' ? p.onBrand : tone === 'danger' ? p.danger : p.green} />
+      style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: tone === 'brand' ? p.brand : 'transparent' }, (pressed || busy) && { opacity: 0.6 }]}>
+      <Icon name={icon} size={tone === 'brand' ? 19 : 25} color={tone === 'brand' ? p.onBrand : tone === 'danger' ? p.danger : p.ink} />
     </Pressable>
   );
 
@@ -305,42 +304,43 @@ export function Recorder({ circleId, onSent, onCancel, enc = false, draft, holdi
   const endAtStart = useRef(end?.n);
   useEffect(() => { if (end && end.n !== endAtStart.current) { if (end.kind === 'send') void finish(); else void discard(); } }, [end?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const timeText = <Text style={{ fontSize: 17, ...font.regular, color: p.ink, fontVariant: ['tabular-nums'] }}>{mmss(elapsed)}</Text>;
+  if (holding) {
+    // While the finger is down: the microphone blinking, the time, and what sliding does.
+    return (
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: space.sm }}>
+        <Animated.View style={{ opacity: blink }}><Icon name="mic-fill" size={22} color={p.danger} /></Animated.View>
+        {timeText}
+        <View style={{ flex: 1, alignItems: 'center' }} accessibilityLiveRegion="polite">
+          <Text numberOfLines={1} style={{ fontSize: 16, ...font.regular, color: p.muted }}>{I18nManager.isRTL ? '›' : '‹'} {t.slideToCancel}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 12, ...font.regular, color: p.muted }}>▲ {t.slideUpToLock}</Text>
+        </View>
+      </View>
+    );
+  }
   return (
-    // The same floating white pill as the message box, so recording reads as "the box, now listening".
-    <View style={[{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 6, minHeight: 52, borderRadius: 26, backgroundColor: p.card }, elevation(p, 2)]}>
-      {/* Throwing it away is as easy to reach as sending it: a voice note is often a false start. */}
-      {!holding && round('trash', t.deleteRec, () => { void discard(); }, 'danger')}
-
-      {phase === 'review' && done ? (
-        <Review uri={done.uri} ms={done.ms} wave={waveNow()} />
-      ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}>
-          {/* The red dot and the time on a soft red chip: the microphone is live. */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 10, borderRadius: 15, backgroundColor: phase === 'paused' ? p.paper : p.dangerSoft }}>
-            <Animated.View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: phase === 'paused' ? p.muted : p.danger, opacity: blink }} />
-            <Text style={{ fontSize: type.body, ...font.bold, color: phase === 'paused' ? p.muted : p.danger, fontVariant: ['tabular-nums'] }}>{mmss(elapsed)}</Text>
-          </View>
+    <View style={{ flex: 1, gap: 6, paddingHorizontal: space.sm, paddingTop: 2 }}>
+      {phase === 'review' && done ? <View style={{ flexDirection: 'row', minHeight: 36 }}><Review uri={done.uri} ms={done.ms} wave={waveNow()} /></View> : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 36 }}>
+          {timeText}
           {/* The voice as it is being recorded, newest on the end. */}
-          <View style={{ flex: 1, height: 26, flexDirection: 'row', alignItems: 'center', gap: 2, overflow: 'hidden' }} accessibilityLabel={t.recording}>
-            {live.length === 0 ? <Text style={{ fontSize: type.small, ...font.regular, color: p.muted }}>{t.recording}</Text>
-              : live.map((v, i) => <View key={i} style={{ width: 3, height: `${Math.max(12, v)}%`, borderRadius: 2, backgroundColor: phase === 'paused' ? p.muted : p.danger, opacity: 0.55 + 0.45 * (i / live.length) }} />)}
+          <View style={{ flex: 1, height: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, overflow: 'hidden' }} accessibilityLabel={t.recording}>
+            {live.map((v, i) => <View key={i} style={{ width: 3, height: `${Math.max(12, v)}%`, borderRadius: 2, backgroundColor: phase === 'paused' ? p.muted + '80' : p.muted }} />)}
           </View>
         </View>
       )}
-
-      {holding ? (
-        <View style={{ alignItems: 'flex-end', gap: 2 }} accessibilityLiveRegion="polite">
-          <Text style={{ fontSize: type.small, ...font.medium, color: p.muted }}>{I18nManager.isRTL ? '›' : '‹'} {t.slideToCancel}</Text>
-          <Text style={{ fontSize: type.small, ...font.regular, color: p.muted }}>▲ {t.slideUpToLock}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        {/* Throwing it away is as easy to reach as sending it: a voice note is often a false start. */}
+        {round('trash', t.deleteRec, () => { void discard(); })}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+          {phase === 'paused' && round('play', t.listenRec, () => { void listen(); })}
+          {phase === 'recording' && round('pause', t.pauseRec, pause, 'danger')}
+          {phase === 'paused' && round('mic', t.resumeRec, resume, 'danger')}
+          {/* Listened to it and there is more to say: carry on recording after what is there (the web can; now the phone too). */}
+          {phase === 'review' && round('mic', t.resumeRec, () => { void carryOn(); }, 'danger')}
         </View>
-      ) : <>
-        {phase === 'recording' && round('pause', t.pauseRec, pause)}
-        {phase === 'paused' && round('mic', t.resumeRec, resume)}
-        {phase === 'paused' && round('play', t.listenRec, () => { void listen(); })}
-        {/* Listened to it and there is more to say: carry on recording after what is there (the web can; now the phone too). */}
-        {phase === 'review' && round('mic', t.resumeRec, () => { void carryOn(); })}
         {round('send', t.sendVoiceRec, () => { void finish(); }, 'brand')}
-      </>}
+      </View>
     </View>
   );
 }

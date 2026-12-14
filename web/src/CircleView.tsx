@@ -1,10 +1,12 @@
 import { AlbumsSection } from './Album';
 import { Picker } from './Picker';
 import { chime, prefOn } from './prefs';
+import { createPortal } from 'react-dom';
 import { Fragment, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState, Suspense, lazy } from 'react';
 import { api, ApiError, toDate, type Attachment, type GalleryItem, type ArchiveEntry, type Billing, type CircleDetail, type Me, type Message, type MessageInfo } from './api';
 import { fill, useI18n, intlLocale, speechLocale, systemText, LANG_INFO, type Lang } from './i18n';
 import { Dialog } from './Dialog';
+import { Menu, Popover, ReactBar, type Anchor, type MenuItem } from './Menu';
 import { live } from './live';
 import { Icon, TickMark } from './icons';
 import { QUICK_REACTIONS, ALL_REACTIONS } from '../../core/reactions';
@@ -35,7 +37,7 @@ import type { UploadFile } from './uploads';
 import { useE2ee, openDirect, onChatChange, E2eeError, NetError } from './e2ee';
 import { isKnownEncrypted } from './e2ee/known';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
-import { ChatOptions, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
+import { ChatOptions, type ChatOptionsPart, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
 import { CallButton } from './CallUi';
 import { CALLS_IN_UI } from './calls';
 
@@ -60,32 +62,8 @@ function Ticks({ kind, t }: { kind: 'pending' | 'sent' | 'delivered' | 'read'; t
 
 /** The date a block of messages belongs to. Today and Yesterday are named rather than
  *  dated, which is how people actually refer to them. */
-/** Reactions. WhatsApp hangs these off a button on the message rather than burying them
- *  in the options sheet, and offers the whole set rather than a fixed six. The six stay as
- *  a quick row; everything else is one scroll away. */
-// QUICK_REACTIONS / ALL_REACTIONS come from core/reactions.ts, the same list the server
-// validates against.
-
-function ReactionPicker({ onPick, onClose, t }: { onPick: (e: string) => void; onClose: () => void; t: { react: string; cancel: string } }) {
-  return (
-    <Dialog onClose={onClose} label={t.react}>
-      <h2 className="text-lg font-bold mb-3">{t.react}</h2>
-      <div className="flex gap-1 pb-3 mb-2 border-b border-line" role="group">
-        {QUICK_REACTIONS.map(e => (
-          <button key={e} type="button" aria-label={e} onClick={() => onPick(e)}
-            className="text-2xl w-11 h-11 rounded-xl hover:bg-green-soft transition-colors duration-[var(--dur-instant)]">{e}</button>
-        ))}
-      </div>
-      <div className="grid grid-cols-8 gap-0.5 max-h-64 overflow-y-auto" role="group">
-        {ALL_REACTIONS.map((e, i) => (
-          <button key={`${e}-${i}`} type="button" aria-label={e} onClick={() => onPick(e)}
-            className="text-xl w-9 h-9 rounded-lg hover:bg-green-soft transition-colors duration-[var(--dur-instant)]">{e}</button>
-        ))}
-      </div>
-      <button className="btn btn-ghost w-full mt-3" onClick={onClose}>{t.cancel}</button>
-    </Dialog>
-  );
-}
+// QUICK_REACTIONS / ALL_REACTIONS come from core/reactions.ts, the same list the server validates against.
+// They are picked from the pill in Menu.tsx (ReactBar), opened at the message, as in WhatsApp Web.
 
 /**
  * "Unread messages": the line WhatsApp draws where you stopped reading last time. It is placed from the read mark the
@@ -110,8 +88,10 @@ function DayDivider({ iso, lang, t }: { iso: string; lang: string; t: { today: s
   const label = diff <= 0 ? t.today : diff === 1 ? t.yesterday
     : d.toLocaleDateString(intlLocale(lang), { day: 'numeric', month: 'long', year: diff > 300 ? 'numeric' : undefined });
   return (
-    <div className="flex justify-center my-3">
-      <span className="text-caption text-muted bg-card/90 border border-line rounded-full px-3 py-1 backdrop-blur-sm select-none">{label}</span>
+    // WhatsApp Web's date pill (measured): 24px, 6px corners, 4×12 padding, 12px/600 muted text on the menu surface;
+    // it stays at the top of the conversation while that day's messages scroll under it.
+    <div className="sticky top-1.5 z-[5] flex justify-center mt-2 mb-3 pointer-events-none">
+      <span className="wa-pill select-none">{label}</span>
     </div>
   );
 }
@@ -165,6 +145,14 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   /** Change tab through the router when it is wired, so the address bar keeps up. */
   const goTab = useCallback((t: Tab) => { if (onTab) onTab(t); else setTab(t); }, [onTab]);
 
+  // Esc closes the details and leaves the conversation where it was, as every pane in this app does.
+  useEffect(() => {
+    if (!docked || tab === 'chat') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); goTab('chat'); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [docked, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const on = (e: Event) => { if ((e as CustomEvent<number>).detail === id) goTab('settings'); };
     window.addEventListener('thikra:invite', on);
@@ -174,7 +162,17 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   // not in a toolbar sitting on top of the conversation. The state lives here so the
   // header can drive the panel that Chat renders.
   const [panel, setPanel] = useState<Panel>(null);
-  useEffect(() => { setPanel(null); }, [tab, id]);
+  const [side, setSide] = useState<HTMLDivElement | null>(null);
+  // One panel at a time at the end of the chat: a tool replaces chat info, and chat info replaces a tool.
+  useEffect(() => { if (docked && panel && tab !== 'chat') goTab('chat'); }, [panel]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (docked && tab !== 'chat') setPanel(null); }, [tab, docked]);
+  useEffect(() => {
+    const open = (e: Event) => { const d = (e as CustomEvent<Panel>).detail; setPanel(d); };
+    window.addEventListener('thikra:chat-panel', open);
+    return () => window.removeEventListener('thikra:chat-panel', open);
+  }, []);
+  useEffect(() => { if (!docked) setPanel(null); }, [tab, id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPanel(null); }, [id]);
   // Escape closes the side panel, the way it closes a dialog. Without this the media
   // panel could only be dismissed by finding its toggle again.
   useEffect(() => {
@@ -185,7 +183,9 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   }, [panel]);
   const [blocked, setBlocked] = useState(false);
   const [sealedTotal, setSealedTotal] = useState(0);
-  const [options, setOptions] = useState(false);
+  const [options, setOptions] = useState<boolean | ChatOptionsPart>(false);
+  const [headMenu, setHeadMenu] = useState(false);
+  const moreBtn = useRef<HTMLButtonElement>(null);
   const [security, setSecurity] = useState(false);
   const [profile, setProfile] = useState(false);   // a one-to-one chat: the other person's card (photo, name, About)
 
@@ -208,13 +208,22 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
     try { await api(`/users/${other.id}/block`, { body: { on } }); window.dispatchEvent(new Event('thikra:blocks')); } catch { setBlocked(!on); }
   }
   const lock = useLock();
+  // WhatsApp's ⋮ "Lock chat" / "Unlock chat" act at once (locking asks for the PIN first if the chats are not open).
+  const [pinToLock, setPinToLock] = useState(false);
+  async function setLockedFlag(on: boolean) {
+    if (!circle) return;
+    try { await api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body: { locked: on } }); loadCircle(); window.dispatchEvent(new Event('thikra:chats')); }
+    catch { /* the menu item stays as it was; nothing changed */ }
+  }
   if (!circle) return <ChatSkeleton docked={docked} />;
   // A locked chat opens only with the PIN of this device; until then nothing of it is loaded or shown.
   if (circle.locked && !lock.unlocked) return (
     <div className={docked ? 'chat-docked flex flex-col h-full' : 'flex flex-col h-[100dvh] py-2'}>
-      <div className="chat-head flex items-center gap-2 mb-3">
+      <div className={`chat-head flex items-center gap-3 shrink-0 ${docked ? 'h-[60px] px-4 bg-[var(--color-rail)] border-b border-line' : 'mb-3'}`}>
+        {!docked && (
         <button className="w-10 h-10 shrink-0 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]"
           onClick={onBack} aria-label={t.back} title={t.back}><Icon name="arrow-back" className="w-5 h-5 rtl:-scale-x-100" /></button>
+        )}
       </div>
       <PinGate onClose={onBack} onDone={() => {}} otherDevice />
     </div>
@@ -223,25 +232,32 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   // A circle has everything; a plain group has no archive; a one-to-one chat is just the chat.
   const tabs: Tab[] = circle.kind === 'direct' ? ['chat'] : circle.kind === 'group' ? ['chat', 'settings'] : ['chat', 'archive', 'settings'];
   return (
-    <div className={docked ? 'chat-docked flex flex-col h-full' : 'flex flex-col h-[100dvh] py-2'}>
-      <div className="chat-head flex items-center gap-2 mb-3">
-        <button className="w-10 h-10 shrink-0 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]"
-          onClick={onBack} aria-label={t.back} title={t.back}><Icon name="arrow-back" className="w-5 h-5 rtl:-scale-x-100" /></button>
+    // relative: the photo send screen covers this whole pane, header included, as WhatsApp's editor does.
+    <div className={docked ? 'chat-docked relative flex flex-col h-full' : 'relative flex flex-col h-[100dvh] py-2'}>
+      <div className={`chat-head flex items-center gap-3 shrink-0 ${docked ? 'h-16 ps-4 pe-3 bg-[var(--color-rail)] border-b border-line' : 'mb-3'}`}>
+        {/* WhatsApp Web has no back arrow: the list is always beside the chat. The phone layout keeps it. */}
+        {!docked && <button className="w-10 h-10 shrink-0 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]"
+          onClick={onBack} aria-label={t.back} title={t.back}><Icon name="arrow-back" className="w-5 h-5 rtl:-scale-x-100" /></button>}
         {other
           ? <button type="button" className="shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-green" onClick={() => setProfile(true)} aria-label={t.viewProfile.replace('{name}', circle.name)} title={t.viewProfile.replace('{name}', circle.name)}>
-              <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={{ id: other.id, avatarAt: other.avatarAt }} className="w-11 h-11 text-base" />
+              <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={{ id: other.id, avatarAt: other.avatarAt }} className="w-10 h-10 text-header" />
             </button>
-          : <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={null} className="w-11 h-11 text-base" />}
+          : <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={null} className="w-10 h-10 text-header" />}
         <span className="min-w-0 flex-1">
-          <h2 className="text-[1.05rem] font-bold !text-ink truncate leading-tight">{other
-            ? <button type="button" className="max-w-full truncate text-start hover:underline" onClick={() => setProfile(true)} data-open-profile><bdi>{circle.name}</bdi></button>
-            : <bdi>{circle.name}</bdi>}</h2>
+          <h2 className="text-header font-medium !text-ink truncate">{other
+            ? <button type="button" className="max-w-full truncate text-start hover:underline" onClick={() => (docked ? goTab('settings') : setProfile(true))} data-open-profile><bdi>{circle.name}</bdi></button>
+            : docked && tabs.length > 1
+              ? <button type="button" className="max-w-full truncate text-start hover:underline" onClick={() => goTab('settings')}><bdi>{circle.name}</bdi></button>
+              : <bdi>{circle.name}</bdi>}</h2>
           {/* One quiet line: who is here (or whether they are online), and the chat's kind as a small tag that opens the details.
               The full sentence about who can read it lives in that sheet, not across the header. */}
-          <span className="mt-0.5 flex items-center gap-2 min-w-0 text-caption">
+          <span className="mt-0.5 flex items-center gap-2 min-w-0 text-preview">
             {other && !blocked ? <PresenceLine userId={other.id} />
-              : circle.kind !== 'direct' && <span className="text-muted truncate">{circle.members.length === 1 ? t.oneMember : memberCount(circle.members.length, lang, t.members)}</span>}
-            {(circle.encrypted || circle.kind === 'circle') && (
+              : circle.kind !== 'direct' && <span className="text-muted truncate">{docked
+                // WhatsApp lists who is in a group under its name, you last.
+                ? [...circle.members.filter(x => x.id !== me.id).map(x => x.name), ...(circle.members.some(x => x.id === me.id) ? [t.youLabel] : [])].join(', ')
+                : circle.members.length === 1 ? t.oneMember : memberCount(circle.members.length, lang, t.members)}</span>}
+            {!docked && (circle.encrypted || circle.kind === 'circle') && (
               <button type="button" onClick={() => setSecurity(true)} title={circle.encrypted ? (circle.kind === 'direct' ? t.e2ee.headerDirect : t.e2ee.headerGroup) : t.e2ee.headerCircle}
                 className={`shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full font-bold transition-colors duration-[var(--dur-instant)]
                   ${circle.encrypted ? 'bg-green-soft text-green hover:bg-green/15' : 'bg-gold/15 text-gold-dark hover:bg-gold/25'}`}>
@@ -250,9 +266,9 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
             )}
           </span>
         </span>
-        {tab === 'chat' && (
+        {(tab === 'chat' || docked) && (
           <div className="flex items-center gap-1 shrink-0">
-            {([['search', 'search', t.search], ['starred', 'star', t.starred], ['media', 'image', t.media]] as const).map(([key, icon, label]) => (
+            {(docked ? ([['search', 'search', t.search]] as const) : ([['search', 'search', t.search], ['starred', 'star', t.starred], ['media', 'image', t.media]] as const)).map(([key, icon, label]) => (
               <button key={key} aria-label={label} title={label} aria-pressed={panel === key}
                 onClick={() => setPanel(p => (p === key ? null : key))}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)]
@@ -263,23 +279,43 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
           </div>
         )}
         {CALLS_IN_UI && other && !blocked && <CallButton circle={circle.id} name={other.name} peer={{ id: other.id, avatarAt: other.avatarAt }} />}
-        {other && <button className="btn btn-ghost !py-1 text-sm" onClick={toggleBlock}>{blocked ? t.unblock : t.block}</button>}
-        {!!circle.disappearSeconds && <button type="button" className="hidden sm:inline-flex shrink-0 items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-green-soft text-green" title={t.priv.timerBadge.replace('{when}', timerWord(circle.disappearSeconds, t))} onClick={() => setOptions(true)}><Icon name="clock" className="w-3.5 h-3.5" />{timerWord(circle.disappearSeconds, t)}</button>}
-        {circle.kind === 'circle' && sealedTotal > 0 && <span className="hidden sm:inline-flex shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.sealedCount.replace('{n}', String(sealedTotal))}><span className="inline-flex items-center gap-1"><Icon name="envelope" className="w-3.5 h-3.5" />{sealedTotal}</span></span>}
-        {circle.kind === 'circle' && !!circle.agentActive && <span className="hidden sm:inline-flex shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.agentModeHelp}><span className="inline-flex items-center gap-1"><Icon name="sparkle" className="w-3.5 h-3.5" />{t.agentOn}</span></span>}
-        <button className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-muted hover:bg-green-soft/60 hover:text-green transition-colors duration-[var(--dur-instant)]"
-          aria-label={t.priv.chatOptions} title={t.priv.chatOptions} onClick={() => setOptions(true)}><Icon name="more" className="w-[18px] h-[18px]" /></button>
+        {!!circle.disappearSeconds && <button type="button" className="hidden sm:inline-flex shrink-0 items-center gap-1 text-caption px-2 py-0.5 rounded-full bg-green-soft text-green" title={t.priv.timerBadge.replace('{when}', timerWord(circle.disappearSeconds, t))} onClick={() => setOptions(true)}><Icon name="clock" className="w-3.5 h-3.5" />{timerWord(circle.disappearSeconds, t)}</button>}
+        {circle.kind === 'circle' && sealedTotal > 0 && <span className="hidden sm:inline-flex shrink-0 text-caption px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.sealedCount.replace('{n}', String(sealedTotal))}><span className="inline-flex items-center gap-1"><Icon name="envelope" className="w-3.5 h-3.5" />{sealedTotal}</span></span>}
+        {circle.kind === 'circle' && !!circle.agentActive && <span className="hidden sm:inline-flex shrink-0 text-caption px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.agentModeHelp}><span className="inline-flex items-center gap-1"><Icon name="sparkle" className="w-3.5 h-3.5" />{t.agentOn}</span></span>}
+        <button ref={moreBtn} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)] ${headMenu ? 'bg-[rgb(194_189_184/0.25)] text-ink' : 'text-muted hover:bg-[rgb(194_189_184/0.2)] hover:text-ink'}`}
+          aria-label={t.priv.chatOptions} title={t.priv.chatOptions} aria-haspopup="menu" aria-expanded={headMenu}
+          onClick={() => (docked ? setHeadMenu(v => !v) : setOptions(true))}><Icon name="more" className="w-5 h-5" /></button>
       </div>
+      {headMenu && moreBtn.current && (
+        // WhatsApp Web's ⋮ menu for a chat. Each setting opens the chat-options sheet at its own part.
+        <Menu at={moreBtn.current} align="end" label={t.priv.chatOptions} onClose={() => setHeadMenu(false)} items={[
+          ...(tabs.length > 1 || other ? [{ icon: 'info' as const, label: other ? t.contactInfo : t.groupInfo, onSelect: () => goTab('settings') }] : []),
+          { icon: 'check' as const, label: t.selectMessages, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:select', { detail: circle.id })) },
+          { icon: 'star' as const, label: t.starredAll, onSelect: () => setPanel('starred') },
+          { icon: 'image' as const, label: t.mediaTitle, onSelect: () => setPanel('media') },
+          ...((circle.encrypted || circle.kind === 'circle') ? [{ icon: (circle.encrypted ? 'lock' : 'heart') as 'lock' | 'heart', label: circle.encrypted ? t.e2ee.private : t.infoKindCircle, onSelect: () => setSecurity(true) }] : []),
+          'sep' as const,
+          { icon: 'bell' as const, label: t.infoNotifications, onSelect: () => setOptions('notify') },
+          { icon: 'clock' as const, label: t.priv.disappearing, onSelect: () => setOptions('disappear') },
+          { icon: 'image' as const, label: t.chatWallpaper, onSelect: () => setOptions('wallpaper') },
+          { icon: 'lock' as const, label: circle.locked ? t.unlockChatShort : t.lockChatShort, onSelect: () => (circle.locked ? setLockedFlag(false) : lock.unlocked ? setLockedFlag(true) : setPinToLock(true)) },
+          'sep' as const,
+          { icon: 'x' as const, label: t.closeChat, onSelect: onBack },
+          { icon: 'alert' as const, label: t.priv.reportHead, onSelect: () => setOptions('report') },
+          ...(other ? [{ icon: 'ban' as const, label: blocked ? t.unblock : t.block, danger: !blocked, onSelect: () => setOptions('block') }] : []),
+          { icon: 'trash' as const, label: t.clearChat, danger: true, onSelect: () => setOptions('clear') },
+        ]} />
+      )}
       {security && <ChatSecuritySheet circle={circle} me={me} onClose={() => setSecurity(false)} />}
       {profile && other && (
         <Dialog onClose={() => setProfile(false)} label={circle.name}>
           <div className="flex flex-col items-center text-center pt-2" data-profile-card>
             <PersonAvatar id={other.id} name={circle.name} avatarAt={other.avatarAt} className="w-24 h-24 text-4xl" />
-            <h2 className="mt-3 text-xl font-bold !text-ink break-words"><bdi>{circle.name}</bdi></h2>
-            {!blocked && <p className="mt-1 text-sm"><PresenceLine userId={other.id} /></p>}
+            <h2 className="mt-3 text-title font-bold !text-ink break-words"><bdi>{circle.name}</bdi></h2>
+            {!blocked && <p className="mt-1 text-body"><PresenceLine userId={other.id} /></p>}
             {other.about && (
               <div className="mt-4 w-full rounded-2xl bg-paper border border-line px-4 py-3 text-start">
-                <span className="block text-xs text-muted">{t.about.label}</span>
+                <span className="block text-preview text-muted">{t.about.label}</span>
                 <p className="mt-0.5 text-ink break-words" dir="auto" data-about>{other.about}</p>
               </div>
             )}
@@ -287,9 +323,13 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
           <button className="btn btn-ghost w-full mt-4" onClick={() => setProfile(false)}>{t.closePanel}</button>
         </Dialog>
       )}
-      {options && <ChatOptions circle={circle} meId={me.id} reload={loadCircle} onClose={() => setOptions(false)} />}
-      {blocked && <p role="status" className="text-xs text-gold-dark bg-gold/15 rounded-lg p-2 mb-2">{t.blockedNote}</p>}
-      {tabs.length > 1 && <div className="chat-tabs flex gap-1 mb-3 border-b border-line">
+      {pinToLock && <PinGate onClose={() => setPinToLock(false)} onDone={() => { setPinToLock(false); setLockedFlag(true); }} />}
+      {options && <ChatOptions circle={circle} meId={me.id} reload={loadCircle} onClose={() => setOptions(false)} blocked={blocked} onBlock={other ? toggleBlock : undefined} focus={typeof options === 'string' ? options : undefined} />}
+      {blocked && <p role="status" className="text-preview text-gold-dark bg-gold/15 rounded-lg p-2 mb-2">{t.blockedNote}</p>}
+      {/* On a phone the three places take turns on the one screen. In the desktop layout the conversation never
+          leaves: the chat's details and its archive open as a pane BESIDE it, the way a desktop messenger does,
+          so you can read the conversation while you look at who is in it. */}
+      {!docked && tabs.length > 1 && <div className="chat-tabs flex gap-1 mb-3 border-b border-line">
         {tabs.map(k => (
           <button key={k} onClick={() => goTab(k)}
             className={`px-4 py-2.5 -mb-px border-b-2 transition-colors duration-[var(--dur-instant)] ${tab === k ? 'border-green text-green font-bold' : 'border-transparent text-muted hover:text-ink'}`}>
@@ -298,10 +338,31 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
         ))}
       </div>}
       {tab === 'chat' && circle.kind === 'circle' && <TodayBanner circleId={circle.id} onOpen={() => goTab('archive')} />}
-      <div className="flex-1 min-h-0">
-        {tab === 'chat' && <Chat circle={circle} me={me} panel={panel} setPanel={setPanel} onOpenArchive={() => goTab('archive')} onLeave={onLeft} blocked={blocked} onUnblock={toggleBlock} />}
-        {tab === 'archive' && <Archive circle={circle} />}
-        {tab === 'settings' && <Settings circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} />}
+      <div className={`flex-1 min-h-0 ${docked ? 'flex' : ''}`}>
+        {(!docked ? tab === 'chat' : true) && (
+          // The archive is a whole page: in the desktop layout it takes the chat's place (kept mounted, so back is instant).
+          <div className={docked ? `flex-1 min-w-0 flex flex-col ${tab === 'archive' ? 'hidden' : ''}` : 'h-full'}>
+            <Chat docked={docked} sideSlot={side} circle={circle} me={me} panel={panel} setPanel={setPanel} onOpenArchive={() => goTab('archive')} onLeave={onLeft} blocked={blocked} onUnblock={toggleBlock} />
+          </div>
+        )}
+        {/* Search, starred, media and message info open here, beside the chat, which narrows as WhatsApp's does. */}
+        {docked && <div ref={setSide} className="contents" />}
+        {!docked && tab === 'archive' && <Archive circle={circle} />}
+        {!docked && tab === 'settings' && <Settings circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
+        {docked && tab !== 'chat' && (
+          <aside aria-label={tab === 'settings' ? (circle.kind === 'direct' ? t.contactInfo : t.groupInfo) : t[tab]} className={`${tab === 'archive' ? 'flex-1 min-w-0' : 'w-[380px] xl:w-[400px] shrink-0 border-s border-line'} flex flex-col min-h-0 bg-paper animate-slide-in [--slide-from:-0.75rem]`}>
+            <div className="h-[60px] shrink-0 px-4 flex items-center gap-3 bg-[var(--color-rail)] border-b border-line">
+              <button onClick={() => goTab('chat')} aria-label={t.closePanel} title={t.closePanel}
+                className="w-9 h-9 shrink-0 rounded-full text-muted hover:bg-green-soft hover:text-green flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+                <Icon name={tab === 'archive' ? 'arrow-start' : 'x'} className="w-5 h-5" />
+              </button>
+              <b className="min-w-0 flex-1 truncate text-ink">{tab === 'settings' ? (circle.kind === 'direct' ? t.contactInfo : t.groupInfo) : t[tab]}</b>
+            </div>
+            <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'settings' ? 'info-flat' : 'px-8 py-6'}`}>
+              {tab === 'archive' ? <div className="mx-auto w-full max-w-[1100px]"><Archive circle={circle} /></div> : <Settings narrow circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );
@@ -322,7 +383,7 @@ function TodayBanner({ circleId, onOpen }: { circleId: number; onOpen: () => voi
   const text = it.type === 'birthday' ? t.todayBirthday.replace('{name}', it.name).replace('{age}', String(it.age))
     : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', it.title);
   return (
-    <div role="status" className="mb-2 flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-sm">
+    <div role="status" className="mb-2 flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-body">
       <Icon name={it.type === 'birthday' ? 'cake' : 'memory'} className="w-4 h-4 text-gold-dark shrink-0" />
       <button className="flex-1 min-w-0 text-start" onClick={it.type === 'memory' ? onOpen : undefined}><span className="line-clamp-2">{text}{more > 0 ? ` (+${more})` : ''}</span></button>
       <button aria-label={t.close} className="text-muted px-1" onClick={() => { setHidden(true); try { localStorage.setItem(`today:${circleId}`, data.day); } catch { /* ignore */ } }}>×</button>
@@ -362,15 +423,15 @@ function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager: boole
   return (
     <section className="card p-4 space-y-2">
       <h3 className="font-bold">{t.peopleTitle}</h3>
-      <p className="text-xs text-muted">{t.peopleNote}</p>
+      <p className="text-preview text-muted">{t.peopleNote}</p>
       <ul className="divide-y divide-line">
         {people.map(p => (
           <li key={p.id} className="py-2 flex items-center gap-2">
             <span className="flex-1 min-w-0">
-              <b className="truncate">{p.name}</b>{p.deathDate && <span className="text-xs text-muted"> · {t.personDeceased}</span>}
-              <span className="block text-xs text-muted">{[p.relation, years(p), p.userId ? t.linkedAccount : ''].filter(Boolean).join(' · ')}</span>
+              <b className="truncate">{p.name}</b>{p.deathDate && <span className="text-preview text-muted"> · {t.personDeceased}</span>}
+              <span className="block text-preview text-muted">{[p.relation, years(p), p.userId ? t.linkedAccount : ''].filter(Boolean).join(' · ')}</span>
             </span>
-            {manager && <button className="text-sm text-green underline" onClick={() => open(p)}>{t.editPerson}</button>}
+            {manager && <button className="text-body text-green underline" onClick={() => open(p)}>{t.editPerson}</button>}
           </li>
         ))}
       </ul>
@@ -379,9 +440,9 @@ function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager: boole
         <form onSubmit={save} className="space-y-2 border-t border-line pt-2">
           <input className="field" required maxLength={60} placeholder={t.personName} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} />
           <input className="field" maxLength={40} placeholder={t.personRelation} value={f.relation} onChange={e => setF({ ...f, relation: e.target.value })} />
-          <label className="block text-xs text-muted">{t.personBirth}<input className="field mt-1" type="date" dir="ltr" value={f.birthDate} onChange={e => setF({ ...f, birthDate: e.target.value })} /></label>
-          <label className="block text-xs text-muted">{t.personDeath}<input className="field mt-1" type="date" dir="ltr" value={f.deathDate} onChange={e => setF({ ...f, deathDate: e.target.value })} /></label>
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          <label className="block text-preview text-muted">{t.personBirth}<input className="field mt-1" type="date" dir="ltr" value={f.birthDate} onChange={e => setF({ ...f, birthDate: e.target.value })} /></label>
+          <label className="block text-preview text-muted">{t.personDeath}<input className="field mt-1" type="date" dir="ltr" value={f.deathDate} onChange={e => setF({ ...f, deathDate: e.target.value })} /></label>
+          {error && <p role="alert" className="text-body text-danger">{error}</p>}
           <div className="flex gap-2"><button className="btn flex-1">{t.savePerson}</button><button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>{t.cancel}</button></div>
         </form>
       )}
@@ -434,8 +495,10 @@ function withNotices(list: Message[], notices: Array<{ at: number }>): Message[]
   });
   return out;
 }
-function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = false, onUnblock }: { circle: CircleDetail; me: Me; panel: Panel; setPanel: React.Dispatch<React.SetStateAction<Panel>>; onOpenArchive: () => void; onLeave: () => void;
-  /** A one-to-one chat with someone you blocked: as in WhatsApp, no message box, only a way to unblock. */ blocked?: boolean; onUnblock?: () => void }) {
+function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = false, onUnblock, docked, sideSlot }: { circle: CircleDetail; me: Me; panel: Panel; setPanel: React.Dispatch<React.SetStateAction<Panel>>; onOpenArchive: () => void; onLeave: () => void;
+  /** A one-to-one chat with someone you blocked: as in WhatsApp, no message box, only a way to unblock. */ blocked?: boolean; onUnblock?: () => void;
+  /** In the desktop layout the header and the composer are bars of their own on the panel surface. */ docked?: boolean;
+  /** Where the panels at the end of the chat go in the desktop layout. */ sideSlot?: HTMLElement | null }) {
   // A message request from someone you do not know: read it, then accept, decline, block or report. Until then nothing is sent back.
   const [requestOpen, setRequestOpen] = useState(!!circle.request);
   useEffect(() => setRequestOpen(!!circle.request), [circle.id, circle.request]);
@@ -478,6 +541,9 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   // False until the first page has arrived: an empty list before that means "loading",
   // not "this chat has no messages", and must not say so.
   const [loaded, setLoaded] = useState(() => !enc && pageCache.has(circle.id));
+  // A chat whose messages could not be fetched is not an empty chat: saying "write the first one" there invites
+  // someone to write into what looks like a blank history (T43 on the phones).
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => { if (!enc) pageCache.set(circle.id, msgs.filter(m => !m.pending)); }, [enc, circle.id, msgs]);
   // Drafts (M-13): what you were typing survives leaving the chat and closing the app. Per circle, on this device.
   const draftKey = `thikra_draft_${circle.id}`;
@@ -487,6 +553,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const [onceVoice, setOnceVoice] = useState(false);                   // the next voice note is view once
   const [open, setOpen] = useState<number | null>(null);
   const [del, setDel] = useState<Message | null>(null);
+  // Where the message menu and the reaction pill open: at the ⌄ that was clicked, or at the mouse for a right-click.
+  const [delAt, setDelAt] = useState<Anchor | null>(null);
+  const [reactAt, setReactAt] = useState<Anchor | null>(null);
+  const [delAsk, setDelAsk] = useState(false);
   const [reminding, setReminding] = useState<Message | null>(null);   // the "Remind me" sheet, for this message
   const reminders = useReminders(me.id);
   const remindedHere = useMemo(() => new Map(reminders.filter(r => r.circleId === circle.id).map(r => [r.messageId, r])), [reminders, circle.id]);
@@ -504,6 +574,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   // MSG-02 "select multiple": chosen from a message's own menu, then the bar at the top does one thing to all of
   // them. `null` means the mode is off — an empty Set would hide every message's controls for nothing.
   const [chosen, setChosen] = useState<Set<number> | null>(null);
+  // The header's ⋮ → Select messages: select mode with nothing ticked yet.
+  useEffect(() => { const on = (e: Event) => { if ((e as CustomEvent).detail === circle.id) setChosen(new Set()); }; window.addEventListener('thikra:select', on); return () => window.removeEventListener('thikra:select', on); }, [circle.id]);
   const inPick = chosen !== null;
   useEffect(() => {
     const load = () => api<Array<{ id: number }>>('/me/blocks').then(l => setBlockedIds(new Set(l.map(x => x.id)))).catch(() => { /* the chat reads fine without it */ });
@@ -538,10 +610,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const fail = useCallback((code: string) => setError(t.errors[code] ?? t.errors.generic), [t]);
   const openPerson = useCallback((uid: number) => { if (uid !== me.id) openDirect({ userId: uid }).then(r => { location.hash = `/circle/${r.id}`; }).catch(() => {}); }, [me.id]);
   const [info, setInfo] = useState<MessageInfo | null>(null);         // "Info" on one of my messages: who read it, who received it
+  const [infoMsg, setInfoMsg] = useState<Message | null>(null);       // the message itself, shown at the top of the info panel
   const infoFor = useRef(0);                                          // the message whose info was asked for last: a slow answer for an earlier one is dropped
   const openInfo = useCallback((m: Message) => {
     infoFor.current = m.id;
-    api<MessageInfo>(`/messages/${m.id}/info`).then(r => { if (infoFor.current === m.id) setInfo(r); }).catch(() => {});
+    api<MessageInfo>(`/messages/${m.id}/info`).then(r => { if (infoFor.current === m.id) { setInfo(r); setInfoMsg(m); } }).catch(() => {});
   }, []);
   // Only a real change replaces the bar (and goes back to the first pin): the fallback poll below asks again and again.
   const loadPins = useCallback(() => api<Message[]>(`/circles/${circle.id}/pins`).then(dec).then(p => {
@@ -557,10 +630,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const [attachMenu, setAttachMenu] = useState(false);
   const [sharing, setSharing] = useState<null | 'panel' | 'contact' | 'location'>(null);
   const composerRef = useRef<HTMLDivElement>(null);
+  const attachBtn = useRef<HTMLButtonElement>(null);
   // The attach menu and the stickers panel close when you click anywhere outside the message box (as any popover does).
   useEffect(() => {
     if (!attachMenu && sharing !== 'panel') return;
-    const away = (e: MouseEvent) => { if (!composerRef.current?.contains(e.target as Node)) { setAttachMenu(false); setSharing(sh => (sh === 'panel' ? null : sh)); } };
+    const away = (e: MouseEvent) => { if (!composerRef.current?.contains(e.target as Node) && !(e.target as Element).closest?.('[role="menu"]')) { setAttachMenu(false); setSharing(sh => (sh === 'panel' ? null : sh)); } };
     document.addEventListener('mousedown', away);
     return () => document.removeEventListener('mousedown', away);
   }, [attachMenu, sharing]);
@@ -666,7 +740,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   }, [sender, uploader, box, circle.id, refresh, t]);
   useEffect(() => {
     if (!encReady) return;
-    refresh(true).catch(() => {}).finally(() => setLoaded(true));
+    refresh(true).then(() => setLoadFailed(false)).catch(() => setLoadFailed(true)).finally(() => setLoaded(true));
     // Live: new messages arrive as pushed frames. Polling stays as the safety net: fast while the socket is down, rare while it is up.
     const off = live.on(f => {
       if (f.t === 'open') { live.join([circle.id]); refresh().catch(() => {}); } // (re)connected: catch up on what was missed
@@ -981,13 +1055,20 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
 
   async function react(m: Message, emoji: string) {
     setDel(null);
+    // Shown at once, as WhatsApp does: one reaction each, the same emoji again takes it back (the server's rule).
+    // The server's own update then confirms it; if the server refuses, the chip goes back to what it was.
+    const before = m.reactions ?? [];
+    const was = before.find(r => r.u === me.id)?.e;
+    const after = [...before.filter(r => r.u !== me.id), ...(was === emoji ? [] : [{ u: me.id, e: emoji }])];
+    const put = (list: typeof before) => setMsgs(ms => ms.map(x => (x.id === m.id ? { ...x, reactions: list } : x)));
+    put(after);
     try {
       if (enc && e2ee) {   // a control message: the emoji is inside the ciphertext. The same emoji again takes it back.
         const mineNow = m.reactions?.find(r => r.u === me.id)?.e;
         await e2ee.react(circle.id, m.id, mineNow === emoji ? null : emoji); await refresh();
       } else await api(`/messages/${m.id}/react`, { body: { emoji } });
     }
-    catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
+    catch (err) { put(before); setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
   }
 
   // "@": while a name is being typed, the members that match it (never in a one-to-one chat, never while editing).
@@ -1152,26 +1233,32 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
         // In an encrypted chat the sender cannot decrypt their own message from the server's copy; the one already read on this
         // device (in the timeline) has its words, so the bar uses that when it is there.
         const pinned = pins[Math.min(pinIdx, pins.length - 1)]; const p = msgs.find(m => m.id === pinned.id && !m.undecryptable) ?? pinned; return (
-        <button type="button" className="flex items-center gap-2 w-full text-start rounded-lg bg-gold/15 text-ink px-3 py-1.5 mb-2 text-sm"
+        <button type="button" className="flex items-center gap-2 w-full text-start rounded-lg bg-gold/15 text-ink px-3 py-1.5 mb-2 text-body"
           onClick={() => { jumpTo(p.id); setPinIdx(i => (i + 1) % pins.length); }}>
           <Icon name="pin" className="w-4 h-4 shrink-0" />
-          <span className="min-w-0 flex-1"><b className="text-xs text-gold-dark">{t.pinnedLabel}{pins.length > 1 ? ` ${Math.min(pinIdx, pins.length - 1) + 1}/${pins.length}` : ''}</b>
+          <span className="min-w-0 flex-1"><b className="text-preview text-gold-dark">{t.pinnedLabel}{pins.length > 1 ? ` ${Math.min(pinIdx, pins.length - 1) + 1}/${pins.length}` : ''}</b>
             <span className="block truncate">{lineOf(p)}</span></span>
         </button>
       ); })()}
       {/* Media is a gallery, not a strip wedged above the conversation. Picking a photo
           closes the gallery and scrolls the chat to the message it came from. */}
-      {panel === 'media' && (
+      {docked && sideSlot && panel && createPortal(
+        <SidePanel key={panel} label={panel === 'search' ? t.searchMsgs : panel === 'starred' ? t.starredAll : t.mediaTitle} closeLabel={t.closePanel} onClose={() => setPanel(null)}>
+          {panel === 'media'
+            ? <MediaPanel gallery={gallery} msgs={msgs} onJump={id => jumpTo(id)} />
+            : <MsgResults meId={me.id} kind={panel} circleName={circle.name} query={query} setQuery={setQuery} results={results} lineOf={lineOf} onJump={id => jumpTo(id)} />}
+        </SidePanel>, sideSlot)}
+      {!docked && panel === 'media' && (
         <Dialog onClose={() => setPanel(null)} label={t.media}>
-          <h2 className="text-lg font-bold mb-3">{t.media}</h2>
+          <h2 className="text-title font-bold mb-3">{t.media}</h2>
           {gallery.length === 0
-            ? <p className="text-sm text-muted py-6 text-center">{t.noResults}</p>
+            ? <p className="text-body text-muted py-6 text-center">{t.noResults}</p>
             : (
               <ul className="grid grid-cols-3 gap-1.5 max-h-[60vh] overflow-y-auto">
                 {gallery.map(g => (
                   <li key={g.id}>
                     {g.kind === 'file'
-                      ? <a className="flex flex-col justify-center h-full p-2 rounded-lg border border-line text-xs break-words hover:bg-green-soft" href={`/api/media/${g.id}`} download={g.name ?? 'file'}>
+                      ? <a className="flex flex-col justify-center h-full p-2 rounded-lg border border-line text-preview break-words hover:bg-green-soft" href={`/api/media/${g.id}`} download={g.name ?? 'file'}>
                           <span className="flex items-center gap-1"><Icon name="file" className="w-3.5 h-3.5 shrink-0" />{g.name}</span>
                           <span className="block text-muted">{fmtSize(g.size)}</span>
                         </a>
@@ -1187,15 +1274,15 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
         </Dialog>
       )}
 
-      {panel && panel !== 'media' && (
+      {!docked && panel && panel !== 'media' && (
         <div className="card p-3 mb-2 max-h-72 overflow-y-auto">
           {panel === 'search' && <input autoFocus className="field mb-2" value={query} placeholder={t.searchPlaceholder} onChange={e => setQuery(e.target.value)} />}
-          {results.length === 0 ? <p className="text-sm text-muted">{panel === 'search' && query.trim().length < 2 ? '' : t.noResults}</p> : (
+          {results.length === 0 ? <p className="text-body text-muted">{panel === 'search' && query.trim().length < 2 ? '' : t.noResults}</p> : (
             <ul className="divide-y divide-line">
               {results.map(r => (
                 <li key={r.id}>
                   <button className="row-interactive w-full text-start py-2 px-1 rounded-lg" onClick={() => { setPanel(null); setTimeout(() => jumpTo(r.id), 120); }}>
-                    <span className="text-xs text-muted">{r.author} · {toDate(r.createdAt).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                    <span className="text-preview text-muted">{r.author} · {toDate(r.createdAt).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' })}</span>
                     <span className="block whitespace-pre-wrap break-words">{r.kind === 'voice' ? r.transcript : plainText(r.body ?? '')}</span>
                   </button>
                 </li>
@@ -1204,46 +1291,24 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           )}
         </div>
       )}
-      {inPick && (
-        <div className="flex flex-wrap items-center gap-2 mb-2 p-2 rounded-2xl bg-card border border-line elevated-1 animate-slide-up">
-          <b className="text-sm">{chosen!.size ? t.pick.count.replace('{n}', String(chosen!.size)) : t.pick.none}</b>
-          <span className="flex-1" />
-          <button type="button" className="btn btn-ghost !py-1 text-sm" disabled={!chosenMsgs.some(canForward)}
-            onClick={() => { setFwd(chosenMsgs.find(canForward) ?? null); setFwdPick([]); api<Array<{ id: number; name: string; locked?: boolean; encrypted?: boolean }>>('/circles').then(l => setFwdTargets(l.filter(c => !c.locked && (enc ? !!c.encrypted : !c.encrypted)))).catch(() => setFwdTargets([])); }}>
-            <Icon name="forward" className="w-4 h-4" />{t.pick.forward}
-          </button>
-          <button type="button" className="btn btn-ghost !py-1 text-sm" disabled={!chosen!.size} onClick={() => starPicked(!chosenMsgs.every(m => starredIds.has(m.id)))}>
-            <Icon name="star" className="w-4 h-4" />{chosenMsgs.length && chosenMsgs.every(m => starredIds.has(m.id)) ? t.pick.unstar : t.pick.star}
-          </button>
-          <button type="button" className="btn btn-ghost !py-1 text-sm" disabled={!chosen!.size} onClick={() => deletePicked(false)}>
-            <Icon name="trash" className="w-4 h-4" />{t.pick.delMe}
-          </button>
-          {chosenMsgs.some(canDeleteForEveryone) && (
-            <button type="button" className="btn btn-ghost !py-1 text-sm !text-danger" onClick={async () => { if (await askConfirm(t.deleteForEveryone, { danger: true })) deletePicked(true); }}>
-              <Icon name="trash" className="w-4 h-4" />{t.pick.delAll}
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost !py-1 text-sm" onClick={() => setChosen(null)}>{t.pick.cancel}</button>
-        </div>
-      )}
       <div ref={wall} data-chat-wall {...wallProps(circle.wallpaper, me.wallpaper)} className="chat-wall flex-1 overflow-y-auto pb-3" onScroll={e => onWallScroll(e.currentTarget)}
         onWheel={() => { followUntil.current = 0; }} onTouchMove={() => { followUntil.current = 0; }} onKeyDown={() => { followUntil.current = 0; }}>
         {/* Messages start at the top of the thread. (Bottom-anchoring was tried and
             reverted: on a tall desktop window it left a large void above a short chat.) */}
         <div ref={content} className="flex flex-col min-h-full">
         {older === 'loading' && (
-          <p role="status" className="text-center text-xs text-muted py-2 flex items-center justify-center gap-2"><Spinner className="w-3.5 h-3.5" />{t.loadingOlder}</p>
+          <p role="status" className="text-center text-preview text-muted py-2 flex items-center justify-center gap-2"><Spinner className="w-3.5 h-3.5" />{t.loadingOlder}</p>
         )}
         {/* An empty conversation was a large patterned void. Say what the space is for. */}
         {!loaded && thread.length === 0 && <MessagesSkeleton />}
         {loaded && thread.length === 0 && uploads.length === 0 && (
           <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 px-6 animate-fade-in">
-            <span className="w-14 h-14 rounded-full bg-green-soft text-green flex items-center justify-center">
-              <Icon name={enc ? 'lock' : 'chats'} className="w-7 h-7" />
+            <span className={`w-14 h-14 rounded-full flex items-center justify-center ${loadFailed ? 'bg-line text-muted' : 'bg-green-soft text-green'}`}>
+              <Icon name={loadFailed ? 'alert' : enc ? 'lock' : 'chats'} className="w-7 h-7" />
             </span>
-            <b className="text-green">{t.chatEmptyTitle}</b>
-            <p className="text-sm text-muted max-w-xs">{t.chatEmptyBody}</p>
-            {circle.kind === 'circle' && (
+            <b className={loadFailed ? 'text-ink' : 'text-green'}>{loadFailed ? t.chatLoadFailTitle : t.chatEmptyTitle}</b>
+            <p className="text-body text-muted max-w-xs">{loadFailed ? t.chatLoadFailBody : t.chatEmptyBody}</p>
+            {circle.kind === 'circle' && !loadFailed && (
               <p className="text-caption text-muted max-w-xs flex items-center gap-1.5 mt-1">
                 <Icon name="memory" className="w-3.5 h-3.5 shrink-0" />{t.chatEmptyCircle}
               </p>
@@ -1255,13 +1320,18 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           if (m.id <= -1e9 && !m.pending) return <NoticeLine key={m.id} n={notices[-1e9 - m.id]} names={names} me={me.id} circle={circle.id} onCompare={() => setSafety(true)} />;
           if (m.undecryptable) return (
             <div key={m.id} id={`m${m.id}`} className={`flex mt-2 ${m.userId === me.id ? 'justify-end' : 'justify-start'}`}>
-              <p className="rounded-2xl px-3 py-2 border border-dashed border-line text-muted text-sm max-w-[85%] flex items-center gap-1.5" title={m.waiting ? t.e2ee.waitingMsgWhy : t.e2ee.cantReadWhy}>
+              <p className="rounded-2xl px-3 py-2 border border-dashed border-line text-muted text-body max-w-[85%] flex items-center gap-1.5" title={m.waiting ? t.e2ee.waitingMsgWhy : t.e2ee.cantReadWhy}>
                 <Icon name={m.waiting ? 'clock' : 'lock'} className="w-3.5 h-3.5 shrink-0" />{m.waiting ? t.e2ee.waitingMsg : t.e2ee.cantRead}
               </p>
             </div>
           );
-          if (m.kind === 'system') return <p key={m.id} className="agent-note select-none text-center text-xs text-muted py-1.5 px-3 mx-auto w-fit max-w-full my-2 flex items-center gap-1.5"><Icon name="sparkle" className="w-3.5 h-3.5 shrink-0 text-gold-dark" />{systemText(m.body, t)}</p>;
-          // (the day divider below needs `prev`, so it is computed after the system case)
+          if (m.kind === 'system') {
+            // A day that opens with a notice ("QA Beta joined") still gets its date pill, as in WhatsApp.
+            const before = thread[i - 1];
+            const dayStart = !before || toDate(before.createdAt).toDateString() !== toDate(m.createdAt).toDateString();
+            const note = <p key={m.id} className="wa-pill wa-pill-note select-none text-center mx-auto w-fit max-w-[min(100%,36rem)] my-2">{systemText(m.body, t)}</p>;
+            return dayStart ? <Fragment key={`d${m.id}`}><DayDivider iso={m.createdAt} lang={lang} t={t} />{note}</Fragment> : note;
+          }
           const mine = m.userId === me.id;
           // Consecutive messages from the same person within five minutes are one block:
           // the name is written once and the bubbles sit close, the way a conversation reads.
@@ -1280,7 +1350,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             ? <span aria-hidden className="w-8 shrink-0" />
             : <button type="button" onClick={() => m.userId && openPerson(m.userId)} title={m.author ?? ''} aria-label={m.author ?? ''}
                 className="self-start shrink-0 rounded-full transition-transform duration-[var(--dur-fast)] hover:scale-105">
-                <PersonAvatar id={m.userId ?? 0} name={m.author ?? '?'} avatarAt={who?.avatarAt} className="w-8 h-8 text-sm" />
+                <PersonAvatar id={m.userId ?? 0} name={m.author ?? '?'} avatarAt={who?.avatarAt} className="w-8 h-8 text-body" />
               </button>);
           // A new calendar day gets a divider, so scrolling back has landmarks.
           const newDay = !prev || toDate(prev.createdAt).toDateString() !== toDate(m.createdAt).toDateString();
@@ -1288,12 +1358,12 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           const withDay = (node: React.ReactNode) => newDay || unreadHere
             ? <Fragment key={`d${m.id}`}>{newDay && <DayDivider iso={m.createdAt} lang={lang} t={t} />}{unreadHere && <UnreadLine count={unreadCount} t={t} />}{node}</Fragment>
             : node;
-          // The square corner is the tail: only the last bubble of a block has one, on the
-          // side the bubble is anchored to. Logical corners, so it mirrors in Arabic.
-          const tail = lastOfGroup ? (mine ? 'rounded-ee-md' : 'rounded-es-md') : '';
+          // As in WhatsApp: the FIRST bubble of a block carries the tail, at its top corner on the side it is anchored to
+          // (styles.css draws it; logical sides, so it mirrors in Arabic). The rest of the block keeps four round corners.
+          const tail = !grouped ? 'bubble-tail' : '';
           if (!mine && m.userId && blockedIds.has(m.userId) && !shownBlocked.has(m.id)) {
             return withDay(
-              <p key={m.id} id={`m${m.id}`} className="mx-auto my-1 w-fit max-w-full flex items-center gap-2 text-xs text-muted rounded-full border border-dashed border-line px-3 py-1">
+              <p key={m.id} id={`m${m.id}`} className="mx-auto my-1 w-fit max-w-full flex items-center gap-2 text-preview text-muted rounded-full border border-dashed border-line px-3 py-1">
                 <Icon name="ban" className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{t.blockedMsg}</span>
                 <button type="button" className="underline underline-offset-2 shrink-0"
@@ -1305,7 +1375,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             return withDay(
               <div key={m.id} id={`m${m.id}`} className={`flex gap-2 ${gap} ${mine ? 'justify-end' : 'justify-start'}`}>
                 {face}
-                <p className="rounded-2xl px-3 py-2 border border-dashed border-line text-muted italic text-sm flex items-center gap-1.5 select-none">
+                <p className={`msg-deleted ${mine ? 'is-mine' : ''} rounded-lg px-2.5 py-1.5 text-muted italic text-body flex items-center gap-1.5 select-none`}>
                   <Icon name="ban" className="w-3.5 h-3.5 shrink-0" />
                   {m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}
                 </p>
@@ -1318,20 +1388,23 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           const whole = m.viewOnce ? '' : m.kind === 'voice' ? (voiceCard ? '' : transcribed.has(m.id) ? m.transcript : '') : m.body;
           const folded = (m.forwardCount ?? 0) >= MANY_TIMES && !openChains.has(m.id) && (whole?.length ?? 0) > CHAIN_CHARS;
           const shown = folded ? `${whole!.slice(0, CHAIN_CHARS).trimEnd()}…` : whole;
-          // The controls live beside the bubble, never on top of it: floating them inside
-          // covered the author's name and the start of the text.
+          // As in WhatsApp Web: the 😊 sits beside the bubble, the ⌄ inside its top corner (drawn by the bubble below).
           const actions = !m.pending && (
-            <span className="self-center flex items-center gap-0.5 shrink-0 px-1 text-muted opacity-0
+            <span className="self-center flex items-center shrink-0 px-1.5 text-muted opacity-0
               group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity duration-[var(--dur-instant)]">
-              <button onClick={() => setReacting(m)} aria-label={t.react} title={t.react}
-                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-green-soft hover:text-green">
-                <Icon name="smile" className="w-4 h-4" />
-              </button>
-              <button onClick={() => setDel(m)} aria-label={t.messageMenu} title={t.messageMenu}
-                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-green-soft hover:text-green">
-                <Icon name="chevron" className="w-4 h-4" />
+              <button onClick={e => { setReacting(m); setReactAt(e.currentTarget); }} aria-label={t.react} title={t.react}
+                className="w-[26px] h-[26px] rounded-full flex items-center justify-center bg-[var(--color-menu,#fff)] hover:text-ink elevated-1">
+                <Icon name="smile" className="w-[18px] h-[18px]" />
               </button>
             </span>
+          );
+          const openMenu = (a: Anchor) => { setDel(m); setDelAt(a); };
+          const chevron = !m.pending && !inPick && (
+            <button type="button" onClick={e => { e.stopPropagation(); openMenu((e.currentTarget.closest('.bubble-mine, .bubble-other') as HTMLElement | null) ?? e.currentTarget); }}  /* anchored to the whole bubble, as WhatsApp does: the pill and menu sit beside the message, never over it */ aria-label={t.messageMenu} title={t.messageMenu}
+              className="msg-chev absolute top-0.5 end-0.5 z-[1] w-6 h-6 rounded-full flex items-center justify-center opacity-0
+                group-hover/row:opacity-100 focus-visible:opacity-100 transition-opacity duration-[var(--dur-instant)]">
+              <Icon name="chevron" className="w-5 h-5 opacity-60" />
+            </button>
           );
           const media = !m.viewOnce && !!m.attachments?.some(x => x.kind === 'image' || x.kind === 'video');
           // A sticker stands on its own, without a bubble round it (a bubble made it look like a pasted image).
@@ -1339,25 +1412,35 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           const pickable = inPick && !m.pending && m.id > 0 && !m.deleted;
           return withDay(
             <div key={m.id} id={`m${m.id}`} onClick={pickable ? () => togglePick(m.id) : undefined}
-              className={`group/row flex gap-2 ${gap} animate-slide-up ${mine ? 'justify-end' : 'justify-start'} ${pickable ? 'cursor-pointer' : ''} ${chosen?.has(m.id) ? 'bg-green-soft/60 rounded-2xl' : ''}`}>
+              onContextMenu={m.pending || inPick ? undefined : e => {
+                // A selection keeps the browser's own menu (copy part of a message); anything else gets the message menu.
+                if (window.getSelection()?.toString()) return;
+                if ((e.target as HTMLElement).closest('a, video, audio, input, textarea')) return;
+                e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY });
+              }}
+              className={`group/row relative flex gap-2 ${gap} ${m.reactions?.length ? 'mb-[18px]' : ''} animate-slide-up ${mine ? 'justify-end' : 'justify-start'} ${inPick ? 'ps-12 -mx-[var(--wall-pad)] px-[var(--wall-pad)] py-0.5' : ''} ${pickable ? 'cursor-pointer hover:bg-[rgb(194_189_184/0.12)]' : ''} ${chosen?.has(m.id) ? 'msg-picked' : ''}`}>
+              {/* Selecting, as in WhatsApp: every row gets a box at the inline start of the pane, the chosen row is tinted edge to edge. */}
               {pickable && (
-                <input type="checkbox" className="check self-center shrink-0" checked={chosen!.has(m.id)} aria-label={t.pick.one}
+                <input type="checkbox" className="check absolute start-[calc(var(--wall-pad)+0.5rem)] top-1/2 -translate-y-1/2" checked={chosen!.has(m.id)} aria-label={t.pick.one}
                   onChange={() => togglePick(m.id)} onClick={e => e.stopPropagation()} />
               )}
               {face}
               {mine && !inPick && actions}
               {/* A photo or video message has a fixed width, as in WhatsApp Web: across a wide desktop pane, 85% made a
                   single photo the size of the screen. Text keeps the flexible 85%. */}
-              <div className={`group/msg relative ${media ? 'w-[min(80%,22rem)]' : voiceCard ? 'w-[min(88%,21.5rem)]' : 'max-w-[min(80%,36rem)]'} rounded-2xl ${tail} ${bare ? 'bubble-bare w-fit' : `${voiceCard ? 'px-3.5 pt-3 pb-2.5 !rounded-[1.25rem]' : 'px-3 py-2'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.pending ? 'opacity-60' : ''}
+              <div className={`group/msg relative text-body ${media ? 'w-[min(65%,20.5rem)]' : voiceCard ? 'w-[min(80%,21.5rem)]' : 'max-w-[65%]'} ${bare ? 'bubble-bare w-fit' : `${tail} ${voiceCard ? 'px-2.5 pt-2 pb-1.5' : 'pt-1.5 pb-2 ps-[9px] pe-[7px]'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.pending ? 'opacity-60' : ''}
                 transition-opacity duration-[var(--dur-base)] ease-[var(--ease-standard)]`}>
-                {!mine && !grouped && !bare && circle.kind !== 'direct' && <div className="text-[0.8rem] font-bold mb-0.5 leading-tight select-none" style={{ color: nameColour(m.userId ?? 0) }}>{m.author}</div>}
-                {m.sealedOn && <div className={`text-[11px] mb-0.5 flex items-center gap-1 ${mine ? 'opacity-80' : 'text-gold-dark'}`}><Icon name="lock" className="w-3 h-3" />{t.sealedOnLabel} {m.sealedOn}</div>}
-                {!!m.forwardCount && <div className={`text-[11px] italic mb-0.5 flex items-center gap-1 ${mine ? 'opacity-80' : 'text-muted'}`}><Icon name="forward" className="w-3 h-3" />{m.forwardCount >= 5 ? t.forwardedMany : t.forwarded}</div>}
+                {!bare && chevron}
+                {!mine && !grouped && !bare && circle.kind !== 'direct' && <div className="text-sender font-medium mb-0.5 select-none" style={{ color: nameColour(m.userId ?? 0) }}>{m.author}</div>}
+                {m.sealedOn && <div className={`text-caption mb-0.5 flex items-center gap-1 ${mine ? 'opacity-80' : 'text-gold-dark'}`}><Icon name="lock" className="w-3 h-3" />{t.sealedOnLabel} {m.sealedOn}</div>}
+                {!!m.forwardCount && <div className={`text-caption italic mb-0.5 flex items-center gap-1 ${mine ? 'opacity-80' : 'text-muted'}`}><Icon name="forward" className="w-3 h-3" />{m.forwardCount >= 5 ? t.forwardedMany : t.forwarded}</div>}
                 {m.replyTo && (
+                  // WhatsApp's quote: a darker tint of the bubble, a 4px bar and the name in the writer's colour (blue for You).
                   <button type="button" onClick={() => jumpTo(m.replyTo!.id)}
-                    className={`block w-full text-start mb-1 rounded-lg border-s-4 px-2 py-1 text-xs ${mine ? 'bg-current/15 border-current/60' : 'bg-green-soft border-green'}`}>
-                    <b className="block">{m.replyTo.author && m.replyTo.author === me.name ? t.supportYou : m.replyTo.author ?? ''}</b>
-                    <span className="line-clamp-2">{m.replyTo.deleted
+                    style={{ '--q': m.replyTo.author && m.replyTo.author === me.name ? 'var(--color-tick-read)' : nameColour(circle.members.find(x => x.name === m.replyTo!.author)?.id ?? 0) } as React.CSSProperties}
+                    className="quote-box block w-full min-w-0 text-start mb-1 rounded-[7.5px] pe-3 pt-[5px] pb-[7px]">
+                    <b className="block text-sender font-medium text-[var(--q)] truncate">{m.replyTo.author && m.replyTo.author === me.name ? t.supportYou : m.replyTo.author ?? ''}</b>
+                    <span className="line-clamp-2 text-[0.825rem] leading-5 text-muted">{m.replyTo.deleted
                       ? <span className="inline-flex items-center gap-1 italic"><Icon name="ban" className="w-3 h-3" />{t.quotedDeleted}</span>
                       : (m.replyTo.text && plainText(m.replyTo.text)) || cardWord(m.replyTo.card, t) || (m.replyTo.kind === 'voice' ? <span className="inline-flex items-center gap-1"><Icon name="mic" className="w-3 h-3" />{t.voiceWord}</span> : '')}</span>
                   </button>
@@ -1370,19 +1453,19 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                   const flush = (mine || grouped) && !m.replyTo && !m.sealedOn && !m.forwardCount
                     && m.attachments!.every(x => x.kind !== 'file');
                   return (
-                  <div className={`${flush ? '-mx-3 -mt-2 mb-1.5 overflow-hidden rounded-t-2xl' : 'mb-1'} grid gap-1 ${m.attachments!.filter(x => x.kind !== 'file').length > 1 ? 'grid-cols-2' : ''}`}>
+                  <div className={`${flush ? '-ms-[9px] -me-[7px] -mt-1.5 mb-1.5 overflow-hidden rounded-t-[6.5px]' : 'mb-1'} grid gap-1 ${m.attachments!.filter(x => x.kind !== 'file').length > 1 ? 'grid-cols-2' : ''}`}>
                     {m.attachments.map(x => x.kind === 'image' ? (
                       <button key={x.id} type="button" onClick={() => setLight(x.id)} className="relative block overflow-hidden rounded-lg bg-black/10"
                         style={x.w && x.h ? { aspectRatio: `${x.w} / ${x.h}`, maxHeight: '22rem' } : undefined}>
                         {enc ? <MediaImg att={x} thumb alt={x.name ?? ''} className="w-full h-full object-cover" />
                           : <img alt={x.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(x, '(min-width: 1024px) 22rem, 80vw')} />}
-                        {m.card?.type === 'gif' && <span className="absolute bottom-1 start-1 rounded bg-black/60 text-white text-[10px] font-bold px-1" dir="ltr">GIF</span>}
+                        {m.card?.type === 'gif' && <span className="absolute bottom-1 start-1 rounded bg-black/60 text-white text-caption font-bold px-1" dir="ltr">GIF</span>}
                       </button>
                     ) : x.kind === 'video' ? (
                       <MediaVideo key={x.id} att={x} saver={prefOn('saver')} className="w-full rounded-lg max-h-96 bg-black" />
                     ) : (
-                      <MediaFile key={x.id} att={x} className={`flex items-center gap-2 rounded-lg px-2 py-2 text-sm ${mine ? 'bg-current/15' : 'bg-green-soft'}`}>
-                        <Icon name="file" className="w-4 h-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="text-xs opacity-80">{fmtSize(x.size)}</span>
+                      <MediaFile key={x.id} att={x} className={`flex items-center gap-2 rounded-lg px-2 py-2 text-body ${mine ? 'bg-current/15' : 'bg-green-soft'}`}>
+                        <Icon name="file" className="w-4 h-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="text-preview opacity-80">{fmtSize(x.size)}</span>
                       </MediaFile>
                     ))}
                   </div>
@@ -1400,7 +1483,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                       : <button key={k} type="button" className="font-bold underline underline-offset-2" onClick={() => openPerson(part.id!)}>{part.text}</button>)
                     : linked(s);
                   const meta = (
-                    <span className={`inline-flex items-center gap-1 text-[11px] align-bottom select-none ${mine ? 'opacity-70' : 'text-muted'}`}>
+                    <span className={`inline-flex items-center gap-1 text-caption align-bottom select-none ${mine ? 'opacity-70' : 'text-muted'}`}>
                       {/* A star belongs beside the time, not floated into the text, where it
                           pushed the words around and forced the meta onto its own line. */}
                       {starred && <Icon name="star" className="w-3 h-3 shrink-0" aria-label={t.starred} />}
@@ -1411,7 +1494,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                     </span>
                   );
                   const failed = m.failed && (
-                    <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="inline-flex flex-wrap items-center gap-1.5 text-caption">
                       <span role="status" className="text-danger font-bold inline-flex items-center gap-1"><Icon name="alert" className="w-3.5 h-3.5" />{t.sendFailed}</span>
                       <button onClick={() => { if (m.cid) { setError(''); sender.retry(m.cid); } }} className="text-danger underline">{t.retrySend}</button>
                       <button onClick={() => m.cid && sender.discard(m.cid)} className="underline opacity-80">{t.discardUnsent}</button>
@@ -1442,42 +1525,53 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                   return (
                     <>
                       {shown && (
-                        <p dir="auto" className={`whitespace-pre-wrap break-words ${m.kind === 'voice' ? 'text-sm opacity-75 mt-1.5 pt-1.5 border-t border-current/15' : ''} ${m.poll ? 'font-bold flex items-start gap-1.5' : ''}`}>
+                        <p dir="auto" className={`whitespace-pre-wrap break-words ${m.kind === 'voice' ? 'text-body opacity-75 mt-1.5 pt-1.5 border-t border-current/15' : ''} ${m.poll ? 'font-bold flex items-start gap-1.5' : ''}`}>
                           {m.poll && <Icon name="chart" className="w-4 h-4 mt-0.5 shrink-0" />}
                           <span><Formatted text={shown} leaf={words} /></span>
                         </p>
                       )}
                       {folded && (
-                        <button type="button" className="text-xs underline underline-offset-2 opacity-80"
+                        <button type="button" className="text-preview underline underline-offset-2 opacity-80"
                           onClick={() => setOpenChains(p => new Set(p).add(m.id))}>{t.chainShow}</button>
                       )}
                       {m.poll && !m.deleted && <PollBubble m={m} meId={me.id} names={names} onError={fail} {...(enc && e2ee ? { onVote: (opts: number[]) => e2ee.vote(circle.id, m.id, opts).then(() => refresh()) } : {})} />}
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {failed}
                         {meta}
-                        {b && <button onClick={() => setOpen(open === m.id ? null : m.id)} className={`text-[11px] px-1.5 rounded-full ${b[1]}`}>{b[0]}</button>}
+                        {b && <button onClick={() => setOpen(open === m.id ? null : m.id)} className={`text-caption px-1.5 rounded-full ${b[1]}`}>{b[0]}</button>}
                       </div>
                     </>
                   );
                 })()}
 
                 {m.archiveStatus === 'archived' && circle.kind === 'circle' && (
-                  <div className="agent-card mt-2 p-2 flex items-center gap-2">
-                    <span className="agent-orb !w-8 !h-8 text-gold-dark" aria-hidden><Icon name="sparkle" className="w-4 h-4" /></span>
-                    <span className="flex-1 text-sm text-ink"><b className="text-gold-dark">{t.agentCardTitle}</b> <span>{t.archivedBadge}</span></span>
-                    <button type="button" className="btn !py-1 !px-2 text-xs" onClick={onOpenArchive}>{t.viewInArchive}</button>
+                  <div className="agent-card mt-2 ps-2.5 pe-1.5 py-1.5 flex items-center gap-2.5">
+                    <span className="agent-orb !w-7 !h-7 text-gold-dark shrink-0" aria-hidden><Icon name="sparkle" className="w-3.5 h-3.5" /></span>
+                    <b className="flex-1 min-w-0 truncate text-preview font-medium text-gold-dark">{t.agentCardTitle}</b>
+                    <button type="button" onClick={onOpenArchive}
+                      className="shrink-0 h-7 px-2.5 rounded-full text-preview font-medium text-gold-dark
+                        hover:bg-[color-mix(in_srgb,var(--color-gold)_18%,transparent)]
+                        transition-colors duration-[var(--dur-instant)]">
+                      {t.viewInArchive}
+                    </button>
                   </div>
                 )}
-                {!!m.reactions?.length && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {Object.entries(m.reactions.reduce<Record<string, number[]>>((acc, r) => ((acc[r.e] ??= []).push(r.u), acc), {})).map(([e, users]) => (
-                      <button key={e} type="button" onClick={() => react(m, e)} aria-label={`${e} ${users.length}`}
-                        className={`px-1.5 rounded-full text-xs border ${users.includes(me.id) ? 'bg-green-soft border-green text-green' : 'bg-card border-line text-ink'}`}>{e} {users.length > 1 ? users.length : ''}</button>
-                    ))}
-                  </div>
-                )}
+                {/* WhatsApp hangs the reactions on the bubble's bottom edge, at its inline-end, as one small pill. */}
+                {!!m.reactions?.length && (() => {
+                  const groups = Object.entries(m.reactions.reduce<Record<string, number[]>>((acc, r) => ((acc[r.e] ??= []).push(r.u), acc), {}));
+                  const total = m.reactions.length;
+                  const mineE = m.reactions.find(r => r.u === me.id)?.e;
+                  return (
+                    <button type="button" className="react-chip" aria-label={groups.map(([e, u]) => `${e} ${u.length}`).join(', ')}
+                      title={groups.map(([e, u]) => `${e} ${u.length}`).join('  ')}
+                      onClick={() => (mineE ? react(m, mineE) : react(m, groups[0][0]))}>
+                      {groups.slice(0, 3).map(([e]) => <span key={e} className="leading-none">{e}</span>)}
+                      {total > 1 && <span className="text-meta text-muted tabular-nums ms-0.5">{total}</span>}
+                    </button>
+                  );
+                })()}
                 {open === m.id && m.reason && (
-                  <p className="mt-1 text-xs rounded-lg bg-black/5 text-ink p-2">
+                  <p className="mt-1 text-preview rounded-lg bg-black/5 text-ink p-2">
                     {t.score}: {m.score} · {m.category ? t.cat[m.category] : '—'}<br />{agentReason(m.reason)}
                   </p>
                 )}
@@ -1493,21 +1587,19 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             Sticky inside the scroller so it floats above the conversation. */}
         {!atBottom && (
           <button type="button" onClick={() => toBottom()} aria-label={t.jumpToLatest} title={t.jumpToLatest}
-            className="sticky bottom-2 float-end me-2 z-10 w-10 h-10 rounded-full bg-card border border-line elevated-2 text-green
-              flex items-center justify-center animate-scale-in hover:bg-green-soft
-              transition-colors duration-[var(--dur-instant)]">
-            <Icon name="down" className="w-5 h-5" />
+            className="wa-jump sticky bottom-3 float-end -me-2 z-10 w-[42px] h-[42px] rounded-full flex items-center justify-center animate-scale-in">
+            <Icon name="chevron" className="w-6 h-6" />
           </button>
         )}
       </div>
-      {error && <p role="alert" className="text-sm text-danger py-1">{error}</p>}
-      {enc && encState !== 'ok' && <p role="status" className="text-xs rounded-lg bg-gold/15 text-ink p-2 mb-1">{encState === 'waiting' ? t.e2ee.waiting : encState === 'not_member' ? t.e2ee.notMember : encWhy === 'restored_behind' ? t.e2ee.behind : t.e2ee.stuck}{encState === 'stuck' && encWhy === 'restored_behind' && e2ee && <button type="button" className="btn !py-1 text-xs ms-2" onClick={async () => { if (await askConfirm(t.e2ee.startFreshConfirm, { danger: true })) e2ee.startFresh().catch(() => setError(t.e2ee.startFreshFailed)); }}>{t.e2ee.startFresh}</button>}</p>}
-      {enc && circle.kind === 'direct' && notices.some(n => n.kind === 'gone') && <p role="status" className="text-xs rounded-lg bg-gold/15 text-ink p-2 mb-1">{t.e2ee.goneNote}</p>}
+      {error && <p role="alert" className="text-body text-danger py-1">{error}</p>}
+      {enc && encState !== 'ok' && <p role="status" className="text-preview rounded-lg bg-gold/15 text-ink p-2 mb-1">{encState === 'waiting' ? t.e2ee.waiting : encState === 'not_member' ? t.e2ee.notMember : encWhy === 'restored_behind' ? t.e2ee.behind : t.e2ee.stuck}{encState === 'stuck' && encWhy === 'restored_behind' && e2ee && <button type="button" className="btn !py-1 text-preview ms-2" onClick={async () => { if (await askConfirm(t.e2ee.startFreshConfirm, { danger: true })) e2ee.startFresh().catch(() => setError(t.e2ee.startFreshFailed)); }}>{t.e2ee.startFresh}</button>}</p>}
+      {enc && circle.kind === 'direct' && notices.some(n => n.kind === 'gone') && <p role="status" className="text-preview rounded-lg bg-gold/15 text-ink p-2 mb-1">{t.e2ee.goneNote}</p>}
       {safety && <ChatSecuritySheet circle={circle} me={me} onClose={() => setSafety(false)} />}
-      {encBusy && <p role="status" className="text-xs text-muted py-0.5">{t.e2ee.sending}</p>}
+      {encBusy && <p role="status" className="text-preview text-muted py-0.5">{t.e2ee.sending}</p>}
       {pinning && (
         <Dialog onClose={() => setPinning(null)} label={t.pinMessage}>
-          <h2 className="text-lg font-bold">{t.pinMessage}</h2>
+          <h2 className="text-title font-bold">{t.pinMessage}</h2>
           <div className="mt-3 flex flex-col gap-2">
             {([[24, t.pin24], [168, t.pin7], [720, t.pin30]] as Array<[number, string]>).map(([h, label]) => (
               <button key={h} className="btn btn-ghost" onClick={async () => { const m = pinning; setPinning(null); try { await api(`/messages/${m.id}/pin`, { body: { hours: h } }); } catch { /* shown by the next refresh */ } loadPins(); }}>{label}</button>
@@ -1518,10 +1610,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       )}
       {reporting && (
         <Dialog onClose={() => setReporting(null)} label={t.reportTitle}>
-          <h2 className="text-lg font-bold">{t.reportTitle}</h2>
+          <h2 className="text-title font-bold">{t.reportTitle}</h2>
           {reported ? <p role="status" className="mt-3">{t.reportSent}</p> : (
             <>
-              <p className="text-sm text-muted mt-2">{t.reportNote}</p>
+              <p className="text-body text-muted mt-2">{t.reportNote}</p>
               <div className="mt-3 flex flex-col gap-2">
                 {Object.entries(t.reportReasons).map(([k, label]) => (
                   <button key={k} className="btn btn-ghost" onClick={async () => {
@@ -1535,23 +1627,23 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           <button className="btn btn-ghost w-full mt-3" onClick={() => setReporting(null)}>{reported ? t.closePanel : t.cancel}</button>
         </Dialog>
       )}
-      {toastText && <div role="status" className="fixed z-50 bottom-28 inset-x-0 mx-auto w-fit max-w-[90vw] rounded-full bg-ink text-paper text-sm px-4 py-2 elevated-2 animate-fade-in pointer-events-none">{toastText}</div>}
+      {toastText && <div role="status" className="fixed z-50 bottom-28 inset-x-0 mx-auto w-fit max-w-[90vw] rounded-full bg-ink text-paper text-body px-4 py-2 elevated-2 animate-fade-in pointer-events-none">{toastText}</div>}
       {light !== null && (() => {
         const start = photos.findIndex(p => p.key === light);
         return start < 0 ? null : (
           <PhotoViewer items={photos} start={start} onClose={closeLight}
             actions={(item, close) => {
               const mid = photoMessage.get(Number(item.key));
-              return mid ? <button type="button" className="h-11 px-4 rounded-full bg-white/10 text-white text-sm font-bold hover:bg-white/20 inline-flex items-center gap-2"
+              return mid ? <button type="button" className="h-11 px-4 rounded-full bg-white/10 text-white text-body font-bold hover:bg-white/20 inline-flex items-center gap-2"
                 onClick={() => { close(); setTimeout(() => jumpTo(mid), 60); }}><Icon name="chats" className="w-4 h-4" />{t.viewer.showInChat}</button> : null;
             }} />
         );
       })()}
       {fwd && (
         <Dialog onClose={() => setFwd(null)} label={t.forward}>
-          <h2 className="text-lg font-bold">{t.forwardTo}</h2>
+          <h2 className="text-title font-bold">{t.forwardTo}</h2>
           {/* A chain message goes one chat at a time (the server holds the same line), so the picker allows one. */}
-          {(fwd.forwardCount ?? 0) >= MANY_TIMES && <p className="mt-1 text-xs text-gold-dark bg-gold/15 rounded-lg p-2">{t.chainOne}</p>}
+          {(fwd.forwardCount ?? 0) >= MANY_TIMES && <p className="mt-1 text-preview text-gold-dark bg-gold/15 rounded-lg p-2">{t.chainOne}</p>}
           <ul className="mt-3 space-y-1 max-h-64 overflow-y-auto">
             {fwdTargets.map(c => {
               const most = (fwd.forwardCount ?? 0) >= MANY_TIMES ? 1 : 5;
@@ -1573,30 +1665,54 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
         </Dialog>
       )}
       {typing && (
-        <p aria-live="polite" className="text-xs text-muted py-0.5 flex items-center gap-1.5 animate-fade-in">
+        <p aria-live="polite" className="text-preview text-muted py-0.5 flex items-center gap-1.5 animate-fade-in">
           <TypingDots />{typing}
         </p>
       )}
       {(replyTo || editing) && (
-        <div className="flex items-center gap-2 rounded-lg bg-green-soft border-s-4 border-green px-3 py-1.5 text-xs mt-1">
-          <span className="min-w-0 flex-1">
-            <b className="block">{editing ? t.editingMsg : `${t.replyingTo} ${replyTo!.author ?? ''}`}</b>
-            <span className="block truncate">{lineOf((editing ?? replyTo)!)}</span>
+        // WhatsApp Web's reply strip: the same quote box a reply shows in its bubble (bar and name in the writer's colour),
+        // on the message box's surface just above it, with a ✕ at the end.
+        <div className={`flex items-center gap-2 ${docked ? 'mx-1 mt-1 -mb-1 pt-[5px] px-[5px] pb-1 rounded-t-[20px] bg-[var(--color-composer)]' : 'mt-1'} animate-fade-in`}>
+          <span className="quote-box min-w-0 flex-1 block text-start" style={{ ['--q' as string]: editing || replyTo!.userId === me.id ? 'var(--color-tick-read)' : nameColour(replyTo!.userId ?? 0) }}>
+            <span className="block text-sender font-medium text-[var(--q)] truncate">{editing ? t.editingMsg : replyTo!.userId === me.id ? t.youLabel : (replyTo!.author ?? '')}</span>
+            <span className="block truncate text-[0.825rem] leading-5 text-muted">{lineOf((editing ?? replyTo)!)}</span>
           </span>
-          <button type="button" aria-label={t.cancel} className="px-2 text-base" onClick={() => { setReplyTo(null); setEditing(null); if (editing) setText(''); }}><Icon name="x" className="w-4 h-4" /></button>
+          <button type="button" aria-label={t.cancel} title={t.cancel} className="wa-icon-btn !text-muted" onClick={() => { setReplyTo(null); setEditing(null); if (editing) setText(''); }}><Icon name="x" className="w-5 h-5" /></button>
         </div>
       )}
-      {requestOpen ? (
+      {inPick ? (
+        // WhatsApp's selection bar, where the message box was: ✕, how many, then star, forward and the bin.
+        <div className={`flex items-center gap-1 h-16 shrink-0 ${docked ? 'px-4 bg-[var(--color-rail)]' : 'px-1'} animate-fade-in`}>
+          <button type="button" className="w-10 h-10 rounded-full flex items-center justify-center text-muted hover:bg-[rgb(194_189_184/0.2)]" aria-label={t.pick.cancel} title={t.pick.cancel} onClick={() => setChosen(null)}>
+            <Icon name="x" className="w-5 h-5" />
+          </button>
+          <b className="text-body font-normal ms-3 flex-1">{chosen!.size ? t.pick.count.replace('{n}', String(chosen!.size)) : t.pick.none}</b>
+          <button type="button" className="w-10 h-10 rounded-full flex items-center justify-center text-muted hover:bg-[rgb(194_189_184/0.2)] disabled:opacity-40" disabled={!chosen!.size}
+            aria-label={chosenMsgs.length && chosenMsgs.every(m => starredIds.has(m.id)) ? t.pick.unstar : t.pick.star} title={chosenMsgs.length && chosenMsgs.every(m => starredIds.has(m.id)) ? t.pick.unstar : t.pick.star}
+            onClick={() => starPicked(!chosenMsgs.every(m => starredIds.has(m.id)))}>
+            <Icon name={chosenMsgs.length && chosenMsgs.every(m => starredIds.has(m.id)) ? 'star-fill' : 'star'} className="w-5 h-5" />
+          </button>
+          <button type="button" className="w-10 h-10 rounded-full flex items-center justify-center text-muted hover:bg-[rgb(194_189_184/0.2)] disabled:opacity-40" disabled={!chosenMsgs.some(canForward)}
+            aria-label={t.pick.forward} title={t.pick.forward}
+            onClick={() => { setFwd(chosenMsgs.find(canForward) ?? null); setFwdPick([]); api<Array<{ id: number; name: string; locked?: boolean; encrypted?: boolean }>>('/circles').then(l => setFwdTargets(l.filter(c => !c.locked && (enc ? !!c.encrypted : !c.encrypted)))).catch(() => setFwdTargets([])); }}>
+            <Icon name="forward" className="w-5 h-5" />
+          </button>
+          <button type="button" className="w-10 h-10 rounded-full flex items-center justify-center text-muted hover:bg-[rgb(194_189_184/0.2)] disabled:opacity-40" disabled={!chosen!.size}
+            aria-label={t.deleteWord} title={t.deleteWord} onClick={() => setDelAsk(true)}>
+            <Icon name="trash" className="w-5 h-5" />
+          </button>
+        </div>
+      ) : requestOpen ? (
         <RequestBar circle={circle} me={me} lastText={[...msgs].reverse().find(m => m.userId !== me.id && !m.deleted)?.body ?? ''}
           onAccepted={() => { setRequestOpen(false); window.dispatchEvent(new Event('thikra:chats')); }}
           onGone={() => { window.dispatchEvent(new Event('thikra:chats')); onLeave(); }} />
       ) : blocked && circle.kind === 'direct' ? (
-        <div role="status" className="mt-2 mb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-2xl bg-card border border-line py-2.5 px-4 flex items-center justify-center gap-3 text-sm text-muted">
+        <div role="status" className="mt-2 mb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-2xl bg-card border border-line py-2.5 px-4 flex items-center justify-center gap-3 text-body text-muted">
           <Icon name="ban" className="w-4 h-4 shrink-0" /><span>{t.blockedNote}</span>
-          {onUnblock && <button type="button" className="btn btn-ghost !py-1 text-sm" onClick={onUnblock}>{t.unblock}</button>}
+          {onUnblock && <button type="button" className="btn btn-ghost !py-1 text-body" onClick={onUnblock}>{t.unblock}</button>}
         </div>
       ) : circle.sendPolicy === 'admins' && !manager ? (
-        <p role="status" className="mt-2 text-center text-sm text-muted rounded-2xl bg-card border border-line py-3 px-4 flex items-center justify-center gap-2">
+        <p role="status" className="mt-2 text-center text-body text-muted rounded-2xl bg-card border border-line py-3 px-4 flex items-center justify-center gap-2">
           <Icon name="lock" className="w-4 h-4 shrink-0" />{t.onlyAdminsSend}
         </p>
       ) : (
@@ -1605,7 +1721,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             image={linkPreview.found.image ? `/api/link-preview/image/${linkPreview.found.image}` : null} onRemove={linkPreview.dismiss} />}
           {/* What opens above the message box floats over the conversation instead of pushing it up:
               the @mention list, the attach menu, and the stickers panel. */}
-          <div ref={composerRef} className="relative pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div ref={composerRef} className={`relative ${docked ? 'shrink-0 pb-[env(safe-area-inset-bottom)]' : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'}`}>
           <div className="absolute bottom-full inset-x-0 mb-2 z-30 flex flex-col gap-2 pointer-events-none">
           {/* @mentions: the people of this group whose name matches what follows the @. */}
           {picker.length > 0 && (
@@ -1613,81 +1729,73 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               {picker.map(x => (
                 <li key={x.id}>
                   <button type="button" role="option" aria-selected={false} className="row-interactive w-full text-start px-2.5 py-2 rounded-xl flex items-center gap-2.5" onMouseDown={e => e.preventDefault()} onClick={() => choose(x.name)}>
-                    <span className="w-8 h-8 rounded-full text-white text-sm font-bold flex items-center justify-center shrink-0" style={{ background: nameColour(x.id) }} aria-hidden>{[...x.name][0]}</span>
+                    <span className="w-8 h-8 rounded-full text-white text-body font-bold flex items-center justify-center shrink-0" style={{ background: nameColour(x.id) }} aria-hidden>{[...x.name][0]}</span>
                     <span className="truncate font-medium">{x.name}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          {attachMenu && (
-            <ul role="menu" aria-label={t.attach} className="pointer-events-auto self-start card p-1.5 w-fit min-w-56 elevated-3 animate-scale-in origin-bottom-left rtl:origin-bottom-right">
-              {([
-                ['image', t.photosAndFiles, () => fileInput.current?.click()],
-                ['you', t.shareContact, () => setSharing('contact')],
-                ['location', t.shareLocation, () => setSharing('location')],
-                ...(circle.kind !== 'direct' ? [['chart', t.newPoll, () => setPolling(true)] as const] : []),
-              ] as const).map(([ic, label, go]) => (
-                <li key={label}>
-                  <button type="button" role="menuitem" className="row-interactive w-full text-start px-2.5 py-2 rounded-xl flex items-center gap-3"
-                    onClick={() => { setAttachMenu(false); go(); }}>
-                    <span className="w-9 h-9 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name={ic} className="w-[18px] h-[18px]" /></span>
-                    <span className="font-medium">{label}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {sharing === 'panel' && <div className="pointer-events-auto self-end"><SharePanel onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? setError(t.e2ee.noGif) : sendCard({ type: 'gif', id }))} /></div>}
+          {sharing === 'panel' && <div className="pointer-events-auto self-start w-[min(30rem,100%)]"><SharePanel onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? setError(t.e2ee.noGif) : sendCard({ type: 'gif', id }))} /></div>}
           </div>
-          {/* One pill holding attach, the text, stickers and view-once, with the send or record
-              button separate and round: the shape people already know from every chat app. */}
-          <form onSubmit={send} className="relative flex items-end gap-2 pt-2">
+          {/* WhatsApp Web's message box, measured: one 52px pill (radius 26, padding 5) 12px in from the pane's edges,
+              holding 40px round buttons with 24px icons in the text colour: attach and emoji at the start, the text,
+              then the mic, which becomes a green send circle once there is something to send. */}
+          <form onSubmit={send} className={`relative flex items-end ${docked ? '-mx-2 pb-3 pt-1' : 'pt-2'}`}>
             {/* The formatting bar: shown while words in the box are selected. */}
             {selecting && (
-              <div data-fmt-bar role="toolbar" aria-label={t.fmtBar} className="absolute bottom-full mb-1 start-12 z-10 flex items-center gap-0.5 p-1 rounded-xl bg-card border border-line elevated-2 animate-fade-in">
-                {([['b', t.fmtBold, 'font-bold', 'B'], ['i', t.fmtItalic, 'italic font-serif', 'I'], ['s', t.fmtStrike, 'line-through', 'S'], ['m', t.fmtCode, 'font-mono text-xs', '{ }']] as const).map(([k, label, cls, glyph]) => (
+              <div data-fmt-bar role="toolbar" aria-label={t.fmtBar} className="absolute bottom-full mb-1 start-24 z-10 flex items-center gap-0.5 p-1 rounded-xl bg-card border border-line elevated-2 animate-fade-in">
+                {([['b', t.fmtBold, 'font-bold', 'B'], ['i', t.fmtItalic, 'italic font-serif', 'I'], ['s', t.fmtStrike, 'line-through', 'S'], ['m', t.fmtCode, 'font-mono text-preview', '{ }']] as const).map(([k, label, cls, glyph]) => (
                   <button key={k} type="button" aria-label={label} title={label} onMouseDown={e => e.preventDefault()} onClick={() => format(k)}
                     className={`w-9 h-9 rounded-lg text-ink hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)] ${cls}`}>{glyph}</button>
                 ))}
               </div>
             )}
             {text.length > MAX_TEXT - 500 && (
-              <span role="status" className={`absolute -top-4 end-14 text-[11px] tabular-nums ${text.length >= MAX_TEXT ? 'text-danger font-bold' : 'text-muted'}`} dir="ltr">{text.length.toLocaleString()} / {MAX_TEXT.toLocaleString()}</span>
+              <span role="status" className={`absolute -top-4 end-14 text-caption tabular-nums ${text.length >= MAX_TEXT ? 'text-danger font-bold' : 'text-muted'}`} dir="ltr">{text.length.toLocaleString()} / {MAX_TEXT.toLocaleString()}</span>
             )}
             <input ref={fileInput} type="file" multiple hidden accept="image/*,video/*,.pdf,.txt,.csv,.zip,.docx,.xlsx,.pptx" onChange={e => pick(e.target.files)} />
-            <div className="field-group !rounded-[1.375rem] flex-1 min-w-0 !items-end">
-              <button type="button" className={`field-prefix !border-0 !px-3 h-11 self-end transition-colors duration-[var(--dur-instant)] ${attachMenu ? 'text-green' : 'text-muted hover:text-green'}`}
-                aria-label={t.attach} title={t.attach} aria-expanded={attachMenu} onClick={() => { setSharing(null); setAttachMenu(v => !v); }}>
-                <Icon name="attach" className="w-5 h-5" />
+            <div className={`wa-composer relative flex-1 min-w-0 flex items-end gap-0 min-h-[52px] rounded-[26px] p-[5px] ${docked && (replyTo || editing) ? 'rounded-t-none !shadow-none' : ''}`}>
+              <button ref={attachBtn} type="button" className={`wa-icon-btn ${attachMenu ? 'is-on' : ''}`}
+                aria-label={t.attach} title={t.attach} aria-expanded={attachMenu} aria-haspopup="menu" onClick={() => { setSharing(null); setAttachMenu(v => !v); }}>
+                <Icon name={attachMenu ? 'x' : 'plus'} className="w-6 h-6 transition-transform duration-[var(--dur-fast)]" />
               </button>
-              <textarea ref={box2} rows={1} dir="auto" className="!px-1 !py-2.5 min-w-0 resize-none leading-snug max-h-[168px] overflow-y-auto" value={text} maxLength={MAX_TEXT} placeholder={t.typeMessage}
+              {!editing && (
+                <button type="button" className={`wa-icon-btn ${sharing === 'panel' ? 'is-on' : ''}`}
+                  aria-label={t.stickersAndGifs} title={t.stickersAndGifs} aria-expanded={sharing === 'panel'}
+                  onClick={() => { setAttachMenu(false); setSharing(v => (v === 'panel' ? null : 'panel')); }}>
+                  <Icon name="smile" className="w-6 h-6" />
+                </button>
+              )}
+              <textarea ref={box2} rows={1} dir="auto" className="wa-composer-text flex-1 min-w-0 resize-none max-h-[168px] overflow-y-auto" value={text} maxLength={MAX_TEXT} placeholder={t.typeMessage}
                 aria-label={t.typeMessage} title={t.fmtHint}
                 onChange={e => { typed(e.target.value, e.target.selectionStart ?? e.target.value.length); setSelEnd(e.target.selectionEnd ?? e.target.value.length); }}
                 onKeyDown={composerKey}
                 onPaste={e => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); pick(files); } }}
                 onSelect={e => { setCaret(e.currentTarget.selectionStart ?? 0); setSelEnd(e.currentTarget.selectionEnd ?? 0); }}
                 onBlur={() => setTimeout(() => { if (document.activeElement !== box2.current && !document.activeElement?.closest('[data-fmt-bar]')) setSelEnd(0); }, 0)} />
-              {!editing && (
-                <button type="button" className={`px-2 self-end h-11 transition-colors duration-[var(--dur-instant)] ${sharing === 'panel' ? 'text-green' : 'text-muted hover:text-green'}`}
-                  aria-label={t.stickersAndGifs} title={t.stickersAndGifs} aria-expanded={sharing === 'panel'}
-                  onClick={() => { setAttachMenu(false); setSharing(v => (v === 'panel' ? null : 'panel')); }}>
-                  <Icon name="sticker" className="w-5 h-5" />
-                </button>
-              )}
               {!text.trim() && !editing && !recording && (
                 <button type="button" aria-pressed={onceVoice} aria-label={t.priv.viewOnceFor} title={`${t.priv.viewOnceFor}: ${t.priv.viewOnceVoice}`}
-                  className={`pe-3 ps-1 self-end h-11 transition-colors duration-[var(--dur-instant)] ${onceVoice ? 'text-green' : 'text-muted hover:text-green'}`}
+                  className={`wa-icon-btn ${onceVoice ? '!text-green' : ''}`}
                   onClick={() => setOnceVoice(v => !v)}>
-                  <Icon name="once" className="w-5 h-5" />
+                  <Icon name="once" className="w-6 h-6" />
                 </button>
               )}
+              {!text.trim() && !editing
+                ? <VoiceRecorder inPill circleId={circle.id} drafts={media.drafts} rtl={LANG_INFO[lang as Lang]?.rtl ?? false} lang={lang} onSend={sendVoice} onActive={setRecording} onError={setError} />
+                : <button className="wa-send w-10 h-10 rounded-full shrink-0 flex items-center justify-center animate-pop-in disabled:opacity-50" disabled={!text.trim()} aria-label={editing ? t.save : t.send} title={editing ? t.save : t.send}>
+                    <Icon name={editing ? 'check' : 'send'} className="w-5 h-5 rtl:-scale-x-100" />
+                  </button>}
             </div>
-            {!text.trim() && !editing
-              ? <VoiceRecorder circleId={circle.id} drafts={media.drafts} rtl={LANG_INFO[lang as Lang]?.rtl ?? false} lang={lang} onSend={sendVoice} onActive={setRecording} onError={setError} />
-              : <button className="fab-accent w-11 h-11 rounded-full shrink-0 flex items-center justify-center animate-pop-in disabled:opacity-50" disabled={!text.trim()} aria-label={editing ? t.save : t.send} title={editing ? t.save : t.send}>
-                  <Icon name={editing ? 'check' : 'send'} className="w-5 h-5 rtl:-scale-x-100" />
-                </button>}
+            {attachMenu && attachBtn.current && (
+              <Menu at={attachBtn.current} place="above" align="start" label={t.attach} onClose={() => setAttachMenu(false)} items={[
+                { icon: 'doc', tone: '#7f66ff', label: t.attachDocument, onSelect: () => { if (fileInput.current) { fileInput.current.accept = '.pdf,.txt,.csv,.zip,.docx,.xlsx,.pptx'; fileInput.current.click(); } } },
+                { icon: 'image', tone: '#007bfc', label: t.attachMedia, onSelect: () => { if (fileInput.current) { fileInput.current.accept = 'image/*,video/*'; fileInput.current.click(); } } },
+                { icon: 'you', tone: '#009de2', label: t.shareContact, onSelect: () => setSharing('contact') },
+                { icon: 'location', tone: '#02a698', label: t.shareLocation, onSelect: () => setSharing('location') },
+                ...(circle.kind !== 'direct' ? [{ icon: 'chart' as const, tone: '#ffbc38', label: t.newPoll, onSelect: () => setPolling(true) }] : []),
+              ]} />
+            )}
           </form>
           </div>
         </>
@@ -1697,78 +1805,113 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           onClear={() => { forgetReminder(me.id, `${circle.id}:${reminding.id}`); setReminding(null); }}
           onPick={at => { remind(me.id, { circleId: circle.id, messageId: reminding.id, chat: circle.name, at }); setReminding(null); }} />
       )}
-      {reacting && <ReactionPicker t={t} onClose={() => setReacting(null)} onPick={e => { const m = reacting; setReacting(null); react(m, e); }} />}
+      {reacting && reactAt && (
+        <Popover at={reactAt} onClose={() => { setReacting(null); setReactAt(null); }} place="above" align={reacting.userId === me.id ? 'end' : 'start'}>
+          <ReactBar quick={QUICK_REACTIONS} all={ALL_REACTIONS} label={t.react} more={t.react}
+            mine={reacting.reactions?.find(r => r.u === me.id)?.e ?? null}
+            onPick={e => { const m = reacting; setReacting(null); setReactAt(null); react(m, e); }} />
+        </Popover>
+      )}
       {picked && <SendSheet picked={picked} caption0={text.trim()} onClose={() => setPicked(null)} onSend={sendFiles} />}
       {sharing === 'contact' && <ContactSheet onClose={() => setSharing(null)} onSend={(name, phones) => sendCard({ type: 'contact', name, phones })} />}
       {sharing === 'location' && <LocationSheet onClose={() => setSharing(null)} onSend={(fix, label) => sendCard({ type: 'location', lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, label })}
         {...(enc ? {} : { onSendLive: (fix, minutes) => sendLive(fix, minutes) })} />}
       {polling && <PollComposer circleId={circle.id} onClose={() => setPolling(false)} onError={fail} {...(enc && e2ee ? { onCreate: (q: string, o: string[], multiple: boolean) => e2ee.sendPoll(circle.id, q, o, multiple).then(() => refresh()) } : {})} />}
-      {info && (
-        <Dialog onClose={() => setInfo(null)} label={t.msgInfo}>
-          <h2 className="text-lg font-bold mb-3">{t.msgInfo}</h2>
-          {([[t.infoReadBy, info.readBy, 'check-double', true], [t.infoDeliveredTo, info.deliveredTo, 'check-double', false], [t.infoPending, info.pending, 'clock', false]] as const).map(([title, people, ic, read]) => people.length > 0 && (
-            <section key={title} className="mb-3">
-              <h3 className={`text-sm font-bold mb-1 flex items-center gap-1.5 ${read ? 'text-green' : 'text-muted'}`}><Icon name={ic} className="w-4 h-4" />{title}</h3>
-              <ul className="space-y-0.5">
-                {people.map(p => (
-                  <li key={p.id} className="py-1.5 px-1 flex items-center gap-3">
-                    <span className="w-8 h-8 rounded-full text-white text-sm font-bold flex items-center justify-center shrink-0" style={{ background: nameColour(p.id) }} aria-hidden>{[...p.name][0]}</span>
-                    <span className="flex-1 truncate">{p.name}</span>
-                    {'at' in p && p.at && <time className="text-xs text-muted shrink-0 tabular-nums" dir="auto">{infoTime(p.at, lang)}</time>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          <button className="btn btn-ghost w-full" onClick={() => setInfo(null)}>{t.close}</button>
-        </Dialog>
-      )}
-      {del && (() => {
-        // One row per action, each with its icon: scannable at a glance, the same shape as every other menu in the app.
-        const row = (icon: Parameters<typeof Icon>[0]['name'], label: string, go: () => void, tone = '') => (
-          <button key={label} className={`row-interactive w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-start ${tone}`} onClick={go}>
-            <Icon name={icon} className="w-5 h-5 shrink-0" /><span className="flex-1 font-medium">{label}</span>
-          </button>
+      {info && (() => {
+        const groups = ([[t.infoReadBy, info.readBy, 'check-double', true], [t.infoDeliveredTo, info.deliveredTo, 'check-double', false], [t.infoPending, info.pending, 'clock', false]] as const);
+        const list = groups.map(([title, people, ic, read]) => people.length > 0 && (
+          <section key={title} className={docked ? 'bg-paper mt-2.5 pb-2' : 'mb-3'}>
+            <h3 className={`flex items-center gap-2 ${docked ? 'px-6 pt-4 pb-2 text-body text-muted' : 'text-body font-bold mb-1'}`}>
+              <Icon name={ic} className={`w-[18px] h-[18px] ${read ? 'text-[var(--color-tick-read)]' : 'text-muted'}`} />{title}
+            </h3>
+            <ul>
+              {people.map(p => (
+                <li key={p.id} className={`flex items-center gap-3.5 ${docked ? 'px-6 py-2.5' : 'py-1.5 px-1'}`}>
+                  <PersonAvatar id={p.id} name={p.name} className={docked ? 'w-10 h-10 text-body' : 'w-8 h-8 text-body'} />
+                  <span dir="auto" className="flex-1 truncate text-body text-ink">{p.name}</span>
+                  {'at' in p && p.at && <time className="text-preview text-muted shrink-0 tabular-nums" dir="auto">{infoTime(p.at, lang)}</time>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ));
+        if (!docked) return (
+          <Dialog onClose={() => setInfo(null)} label={t.msgInfo}>
+            <h2 className="text-title font-bold mb-3">{t.msgInfo}</h2>
+            {list}
+            <button className="btn btn-ghost w-full" onClick={() => setInfo(null)}>{t.close}</button>
+          </Dialog>
         );
-        const isPinned = pins.some(p => p.id === del.id);
+        // WhatsApp Web's Message info: a panel at the end of the chat, the message on the chat wall at the top, then who read it and who has it.
+        const m = infoMsg;
+        const words = m ? ((m.body && plainText(m.body)) || cardWord(m.card?.type, t) || (m.kind === 'voice' ? t.voiceWord
+          : m.attachments?.[0]?.kind === 'image' ? t.photoWord : m.attachments?.[0]?.kind === 'video' ? t.videoWord : m.attachments?.length ? t.fileWord : '')) : '';
         return (
-        <Dialog onClose={() => setDel(null)} label={t.messageMenu}>
-          <h2 className="text-lg font-bold">{t.messageMenu}</h2>
-          {/* What is being acted on, so a long-press on the wrong bubble is noticed before anything happens. */}
-          {!del.deleted && <p className="mt-2 text-sm text-muted line-clamp-2 rounded-xl bg-paper border border-line px-3 py-2">{lineOf(del)}</p>}
-          <div className="mt-3 flex flex-col">
-            {row('chats', t.reply, () => { setReplyTo(del); setEditing(null); setDel(null); requestAnimationFrame(() => box2.current?.focus()); })}
-            {(() => {
-              const words = del.deleted || del.viewOnce ? '' : del.kind === 'voice' ? (del.transcript ?? '') : del.body;
-              return words.trim() ? row('copy', t.copy, () => { setDel(null); navigator.clipboard.writeText(plainText(words)).then(() => toast(t.copied), () => {}); }) : null;
-            })()}
-            {canEdit(del) && !del.sealedOn && row('pen', t.edit, () => { setEditing(del); setReplyTo(null); setText(del.body); setDel(null); requestAnimationFrame(() => box2.current?.focus()); })}
-            {del.kind === 'voice' && !!del.transcript && row('file', transcribed.has(del.id) ? t.hideTranscript : t.showTranscript, () => { const id = del.id; setTranscribed(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; }); setDel(null); })}
-            {canForward(del) && row('forward', t.forward, () => openForward(del))}
-            {!del.deleted && del.id > 0 && !del.pending && row('check-double', t.pick.start, () => { const m = del; setDel(null); setChosen(new Set([m.id])); })}
-            {!del.deleted && row(starredIds.has(del.id) ? 'star-fill' : 'star', starredIds.has(del.id) ? t.unstar : t.star, () => toggleStar(del))}
-            {!del.deleted && (isPinned
-              ? row('pin', t.unpinMessage, async () => { const m = del; setDel(null); await api(`/messages/${m.id}/pin`, { method: 'DELETE' }).catch(() => {}); loadPins(); })
-              : row('pin', t.pinMessage, () => { setPinning(del); setDel(null); }))}
-            {!del.deleted && del.kind !== 'system' && !del.pending && del.id > 0 && row('bell', remindedHere.has(del.id) ? t.rem.at.replace('{when}', '\u2068' + new Date(remindedHere.get(del.id)!.at).toLocaleString(intlLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '\u2069') : t.rem.title, () => { setReminding(del); setDel(null); })}
-            {!del.deleted && del.userId === me.id && del.kind !== 'system' && !del.pending && row('check-double', t.msgInfo, () => { const m = del; setDel(null); openInfo(m); })}
-            {!!circle.agentActive && !del.deleted && !!del.body && del.archiveStatus !== 'archived' && del.archiveStatus !== 'rejected' && row('memory', t.archiveThis, () => { const m = del; setDel(null); archiveManually(m); })}
-            {del.userId !== me.id && del.kind !== 'system' && !del.deleted && row('alert', t.report, () => { setReporting(del); setReported(false); setDel(null); })}
-          </div>
-          {!del.deleted && del.reason && (del.archiveStatus === 'skipped' || del.archiveStatus === 'rejected') && (
-            <p className="mt-2 text-xs rounded-xl bg-gold/15 text-ink p-2.5">{del.archiveStatus === 'rejected' ? t.rejectedBadge : t.skippedBadge} · {t.score}: {del.score}{del.category ? ` · ${t.cat[del.category]}` : ''}<br />{agentReason(del.reason)}</p>
-          )}
-          <div className="mt-3 pt-3 border-t border-line">
-            <h3 className="text-sm font-bold text-muted px-1">{t.deleteMessage}</h3>
-            {del.sealedOn && <p className="text-xs text-gold-dark mt-1 px-1">{t.sealedProtectedNote}</p>}
-            {canDeleteForEveryone(del) && <p className="text-xs text-muted mt-1 px-1">{t.deleteNote}</p>}
-            <div className="mt-1 flex flex-col">
-              {canDeleteForEveryone(del) && row('trash', t.deleteForEveryone, () => deleteForEveryone(del), '!text-danger')}
-              {row('trash', t.deleteForMe, () => deleteForMe(del))}
+          <MessageInfoPanel slot={sideSlot ?? null} label={t.msgInfoMenu} closeLabel={t.closePanel} onClose={() => setInfo(null)}>
+            {m && (
+              <div {...wallProps(circle.wallpaper, me.wallpaper)} className="chat-wall px-6 py-8 flex justify-end">
+                <div className="bubble-mine bubble-tail max-w-[85%] px-2.5 pt-1.5 pb-2 text-body">
+                  <span dir="auto" className="whitespace-pre-wrap break-words line-clamp-6">{words}</span>
+                  <span className="float-end ms-3 mt-1.5 translate-y-1 text-[11px] text-muted inline-flex items-center gap-1">
+                    {toDate(m.createdAt).toLocaleTimeString(intlLocale(lang), { hour: 'numeric', minute: '2-digit' })}
+                    {/* Tamtim's own marks: read by everyone, received by everyone, or still on its way to someone. */}
+                    {(() => { const st = info.pending.length ? 'sent' : info.deliveredTo.length ? 'delivered' : 'read';
+                      return <TickMark state={st} className={`w-[15px] h-[15px] ${st === 'read' ? 'text-[var(--color-tick-read)]' : ''}`} />; })()}
+                  </span>
+                </div>
+              </div>
+            )}
+            {list}
+          </MessageInfoPanel>
+        );
+      })()}
+      {del && delAt && (() => {
+        // WhatsApp Web's message menu: the reaction pill on top, then the actions in its order, a line, and Delete.
+        // Tamtim's own actions (remind me, select, transcript, keep in Memory, report) sit where they fit.
+        const m = del;
+        const close = () => { setDel(null); setDelAt(null); };
+        const isPinned = pins.some(p => p.id === m.id);
+        const words = m.deleted || m.viewOnce ? '' : m.kind === 'voice' ? (m.transcript ?? '') : m.body;
+        const canReact = !m.deleted && m.kind !== 'system' && m.id > 0;
+        const items: MenuItem[] = [
+          ...(!m.deleted && m.userId === me.id && m.kind !== 'system' && !m.pending ? [{ icon: 'info' as const, label: t.msgInfoMenu, onSelect: () => openInfo(m) }] : []),
+          { icon: 'reply', label: t.reply, onSelect: () => { setReplyTo(m); setEditing(null); requestAnimationFrame(() => box2.current?.focus()); } },
+          ...(words.trim() ? [{ icon: 'copy' as const, label: t.copy, onSelect: () => { navigator.clipboard.writeText(plainText(words)).then(() => toast(t.copied), () => {}); } }] : []),
+          ...(canReact ? [{ icon: 'smile' as const, label: t.react, onSelect: () => { setReacting(m); setReactAt(delAt); } }] : []),
+          ...(canForward(m) ? [{ icon: 'forward' as const, label: t.forward, onSelect: () => openForward(m) }] : []),
+          ...(!m.deleted ? [isPinned
+            ? { icon: 'pin' as const, label: t.unpinShort, onSelect: async () => { await api(`/messages/${m.id}/pin`, { method: 'DELETE' }).catch(() => {}); loadPins(); } }
+            : { icon: 'pin' as const, label: t.pinShort, onSelect: () => setPinning(m) }] : []),
+          ...(!m.deleted ? [{ icon: starredIds.has(m.id) ? 'star-fill' as const : 'star' as const, label: starredIds.has(m.id) ? t.unstar : t.star, onSelect: () => toggleStar(m) }] : []),
+          ...(canEdit(m) && !m.sealedOn ? [{ icon: 'pen' as const, label: t.edit, onSelect: () => { setEditing(m); setReplyTo(null); setText(m.body); requestAnimationFrame(() => box2.current?.focus()); } }] : []),
+          ...(!m.deleted && m.id > 0 && !m.pending ? [{ icon: 'check-double' as const, label: t.pick.start, onSelect: () => setChosen(new Set([m.id])) }] : []),
+          ...(!m.deleted && m.kind !== 'system' && !m.pending && m.id > 0 ? [{ icon: 'bell' as const, label: remindedHere.has(m.id) ? t.rem.at.replace('{when}', '\u2068' + new Date(remindedHere.get(m.id)!.at).toLocaleString(intlLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '\u2069') : t.rem.title, onSelect: () => setReminding(m) }] : []),
+          ...(m.kind === 'voice' && !!m.transcript ? [{ icon: 'file' as const, label: transcribed.has(m.id) ? t.hideTranscript : t.showTranscript, onSelect: () => setTranscribed(p => { const n = new Set(p); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; }) }] : []),
+          ...(!!circle.agentActive && !m.deleted && !!m.body && m.archiveStatus !== 'archived' && m.archiveStatus !== 'rejected' ? [{ icon: 'memory' as const, label: t.archiveThis, onSelect: () => archiveManually(m) }] : []),
+          ...(m.userId !== me.id && m.kind !== 'system' && !m.deleted ? [{ icon: 'alert' as const, label: t.report, onSelect: () => { setReporting(m); setReported(false); } }] : []),
+          'sep',
+          { icon: 'trash', label: t.deleteWord, onSelect: () => setChosen(new Set([m.id])) },
+        ];
+        return (
+          <Menu at={delAt} side onClose={close} label={t.messageMenu} items={items} align={m.userId === me.id ? 'end' : 'start'}
+            top={canReact ? <ReactBar quick={QUICK_REACTIONS} all={ALL_REACTIONS} label={t.react} more={t.react}
+              mine={m.reactions?.find(r => r.u === me.id)?.e ?? null} onPick={e => { close(); react(m, e); }} /> : undefined} />
+        );
+      })()}
+      {delAsk && inPick && (() => {
+        // WhatsApp's "Delete message?" box: everyone (red) only when every chosen message allows it, me, and Cancel.
+        const all = chosenMsgs.length > 0 && chosenMsgs.every(canDeleteForEveryone);
+        const sealed = chosenMsgs.some(m => m.sealedOn);
+        return (
+          <Dialog onClose={() => setDelAsk(false)} label={t.deleteMessage} plain>
+            <h2 className="text-[1.375rem] leading-7 text-center !text-ink font-normal">{chosenMsgs.length > 1 ? t.deleteMessages.replace('{n}', String(chosenMsgs.length)) : t.deleteMessage}</h2>
+            {sealed && <p className="text-preview text-muted mt-2 text-center">{t.sealedProtectedNote}</p>}
+            <div className="mt-5 flex flex-col gap-2">
+              {all && <button className="wa-dlg-btn wa-dlg-danger" onClick={() => { setDelAsk(false); deletePicked(true); }}>{t.deleteForEveryone}</button>}
+              <button className="wa-dlg-btn" onClick={() => { setDelAsk(false); deletePicked(false); }}>{t.deleteForMe}</button>
+              <button className="wa-dlg-btn wa-dlg-text" onClick={() => setDelAsk(false)}>{t.cancel}</button>
             </div>
-          </div>
-          <button className="btn btn-ghost w-full mt-3" onClick={() => setDel(null)}>{t.cancel}</button>
-        </Dialog>
+          </Dialog>
         );
       })()}
     </div>
@@ -1798,7 +1941,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
   const manager = circle.role === 'owner' || circle.role === 'admin';
   const years = Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i);
   const chip = 'text-caption px-2 py-0.5 rounded-full';
-  const small = 'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-bold transition-colors duration-[var(--dur-instant)]';
+  const small = 'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-preview font-bold transition-colors duration-[var(--dur-instant)]';
   return (
     <div className="tab-scroll h-full overflow-y-auto space-y-6 pb-6 pt-1">
       {/* Toolbar: the same search box as the chat list, with the import beside it. */}
@@ -1828,7 +1971,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
           <span className="w-12 h-12 rounded-2xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="book" className="w-6 h-6" /></span>
           <span className="flex-1 min-w-0">
             <b className="block text-ink">{circle.storyTitle || t.storyHead}</b>
-            <span className="block text-sm text-muted mt-0.5">{t.archStoryBody}</span>
+            <span className="block text-body text-muted mt-0.5">{t.archStoryBody}</span>
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -1849,15 +1992,15 @@ function Archive({ circle }: { circle: CircleDetail }) {
             <span className="absolute inset-2 rounded-[1.4rem] bg-brand text-white flex items-center justify-center elevated-3"><Icon name="archive" className="w-9 h-9" /></span>
             <span className="absolute -top-2 -start-2 text-gold-dark animate-pulse-soft"><Icon name="sparkle" className="w-5 h-5" /></span>
           </div>
-          <h3 className="text-lg font-bold text-ink">{q.trim() ? t.chatNoMatch : t.archEmptyTitle}</h3>
-          {!q.trim() && <p className="text-sm text-muted leading-relaxed max-w-xl">{t.emptyArchive}</p>}
+          <h3 className="text-title font-bold text-ink">{q.trim() ? t.chatNoMatch : t.archEmptyTitle}</h3>
+          {!q.trim() && <p className="text-body text-muted leading-relaxed max-w-xl">{t.emptyArchive}</p>}
           {!q.trim() && manager && !importing && (
             <button className="btn btn-ghost h-11 !rounded-xl" onClick={() => setImporting(true)}><Icon name="upload" className="w-[18px] h-[18px]" />{t.importButton}</button>
           )}
         </div>
       ) : (
         <div className="space-y-6">
-          <h3 className="text-caption font-bold uppercase tracking-[0.12em] text-muted">{t.archEntries}</h3>
+          <h3 className="text-preview font-medium text-muted">{t.archEntries}</h3>
           {Object.entries(groups).map(([ym, list]) => (
             <section key={ym} className="space-y-3">
               <h4><span className="timeline-month">{month(ym)}</span></h4>
@@ -1870,8 +2013,11 @@ function Archive({ circle }: { circle: CircleDetail }) {
                         {e.pending && <span className={`${chip} bg-gold/20 text-gold-dark font-bold`}>{t.pendingBadge2}</span>}
                         <span className="inline-flex items-center gap-1 tabular-nums" dir="ltr"><Icon name="calendar" className="w-3.5 h-3.5" />{e.eventDate}</span>
                         <span>· {e.source === 'manual' ? t.manual : t.auto}</span>
+                        {/* Removing is a quiet icon at the end of this line, not a row of its own under every event. */}
+                        {manager && !e.protected && <button onClick={() => remove(e.id)} aria-label={t.deleteEntry} title={t.deleteEntry}
+                          className="ms-auto w-8 h-8 -my-1 -me-1 rounded-full text-muted hover:text-danger hover:bg-danger-soft flex items-center justify-center transition-colors duration-[var(--dur-instant)]"><Icon name="trash" className="w-4 h-4" /></button>}
                       </div>
-                      <p className="mt-2 text-ink leading-relaxed whitespace-pre-wrap break-words">{e.summary}</p>
+                      <p className="mt-2 text-ink leading-relaxed whitespace-pre-wrap break-words"><bdi>{e.summary}</bdi></p>
                       {!!e.media?.length && (
                         <div className="mt-3 space-y-2">
                           <div className="flex gap-2 overflow-x-auto">{e.media.filter(m => m.kind !== 'voice').map(m => <a key={m.id} href={`/api/album-items/${m.id}/file`} target="_blank" rel="noopener" className="shrink-0"><img alt="" loading="lazy" className="w-20 h-20 object-cover rounded-xl bg-line" src={`/api/album-items/${m.id}/file?thumb=1`} /></a>)}</div>
@@ -1879,12 +2025,11 @@ function Archive({ circle }: { circle: CircleDetail }) {
                           <p className="text-caption text-muted">{t.albumEventNote}</p>
                         </div>
                       )}
-                      {e.pending && <p className="mt-2 text-xs text-muted">{t.pendingNote}</p>}
-                      {(e.canAct || (manager && !e.protected)) && (
+                      {e.pending && <p className="mt-2 text-preview text-muted">{t.pendingNote}</p>}
+                      {e.canAct && (e.status === 'open' || e.pending) && (
                         <div className="mt-3 pt-3 border-t border-line flex flex-wrap gap-2">
                           {e.canAct && e.status === 'open' && <button onClick={() => act(e.id, 'resolve')} className={`${small} bg-green-soft text-green hover:bg-green-soft/70`}><Icon name="check" className="w-3.5 h-3.5" />{t.markResolved}</button>}
                           {e.canAct && e.pending && <button onClick={() => act(e.id, 'decline')} className={`${small} text-danger hover:bg-danger-soft`}><Icon name="ban" className="w-3.5 h-3.5" />{t.decline}</button>}
-                          {manager && !e.protected && <button onClick={() => remove(e.id)} className={`${small} text-danger hover:bg-danger-soft ms-auto`}><Icon name="trash" className="w-3.5 h-3.5" />{t.deleteEntry}</button>}
                         </div>
                       )}
                     </article>
@@ -1952,10 +2097,10 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
         <span aria-hidden className="w-10 h-10 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name={group ? 'group' : 'envelope'} className="w-5 h-5" /></span>
         <div className="min-w-0">
           <p className="font-bold text-ink">{group ? fill(t.req.groupBanner, { name, chat: circle.name }) : fill(t.req.banner, { name })}</p>
-          <p className="text-sm text-muted mt-0.5">{group ? t.req.groupBannerHelp : t.req.bannerHelp}</p>
+          <p className="text-body text-muted mt-0.5">{group ? t.req.groupBannerHelp : t.req.bannerHelp}</p>
         </div>
       </div>
-      {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-body text-danger">{error}</p>}
       <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button className="btn btn-primary inline-flex items-center justify-center gap-2" disabled={!!busy} onClick={() => answer('accept')}>{busy === 'accept' ? <Spinner /> : <Icon name="check" className="w-4 h-4" />}{t.req.accept}</button>
         <button className="btn btn-ghost inline-flex items-center justify-center gap-2" disabled={!!busy} onClick={() => answer('decline')}>{busy === 'decline' ? <Spinner /> : <Icon name="x" className="w-4 h-4" />}{t.req.decline}</button>
@@ -1964,7 +2109,7 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
       </div>
       {confirmBlock && (
         <Dialog onClose={() => setConfirmBlock(false)} label={t.req.block}>
-          <h2 className="text-lg font-bold">{fill(t.req.blockConfirm, { name })}</h2>
+          <h2 className="text-title font-bold">{fill(t.req.blockConfirm, { name })}</h2>
           <div className="mt-4 flex gap-2">
             <button className="btn btn-danger flex-1 inline-flex items-center justify-center gap-2" disabled={!!busy} onClick={() => answer('block')}>{busy === 'block' && <Spinner />}{t.req.block}</button>
             <button className="btn btn-ghost" onClick={() => setConfirmBlock(false)}>{t.cancel}</button>
@@ -1973,8 +2118,8 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
       )}
       {reporting && (
         <Dialog onClose={() => setReporting(false)} label={t.req.report}>
-          <h2 className="text-lg font-bold">{fill(t.req.reportTitle, { name })}</h2>
-          <p className="text-sm text-muted mt-2">{t.req.reportHelp}</p>
+          <h2 className="text-title font-bold">{fill(t.req.reportTitle, { name })}</h2>
+          <p className="text-body text-muted mt-2">{t.req.reportHelp}</p>
           <div className="mt-3 flex flex-col gap-2">
             {Object.entries(t.reportReasons).map(([k, label]) => (
               <button key={k} className="btn btn-ghost" disabled={!!busy} onClick={() => answer('report', k)}>{label}</button>
@@ -2053,20 +2198,20 @@ function ContactInvite({ circle }: { circle: CircleDetail }) {
         <button className="btn btn-ghost !rounded-xl" onClick={share}><Icon name="link" className="w-4 h-4" />{t.inviteShare}</button>
         {canPick && <button className="btn !rounded-xl" onClick={pick}><Icon name="group" className="w-4 h-4" />{t.inviteContacts}</button>}
       </div>
-      {!canPick && <p className="text-xs text-muted">{t.inviteNoPicker}</p>}
+      {!canPick && <p className="text-preview text-muted">{t.inviteNoPicker}</p>}
       {picked.length > 0 && (
         <ul className="divide-y divide-line border border-line rounded-xl">
           {picked.map(c => { const w = intl(c.tel); return (
-            <li key={c.tel} className="p-2 flex items-center gap-2 text-sm">
-              <span className="flex-1 min-w-0"><b className="block truncate">{c.name}</b><span className="text-xs text-muted" dir="ltr">{c.tel}</span></span>
+            <li key={c.tel} className="p-2 flex items-center gap-2 text-body">
+              <span className="flex-1 min-w-0"><b className="block truncate">{c.name}</b><span className="text-preview text-muted" dir="ltr">{c.tel}</span></span>
               <a className="btn btn-ghost !py-1" href={`sms:${digits(c.tel)}?&body=${encodeURIComponent(text)}`}>{t.inviteSms}</a>
               {w && <a className="btn btn-ghost !py-1" target="_blank" rel="noopener" href={`https://wa.me/${w}?text=${encodeURIComponent(text)}`}>{t.inviteWhatsapp}</a>}
             </li>
           ); })}
         </ul>
       )}
-      <p className="text-xs text-muted">{t.invitePrivacy}</p>
-      {note && <p role="status" className="text-xs text-green">{note}</p>}
+      <p className="text-preview text-muted">{t.invitePrivacy}</p>
+      {note && <p role="status" className="text-preview text-green">{note}</p>}
     </div>
   );
 }
@@ -2152,33 +2297,33 @@ function AddMembers({ circle, reload }: { circle: CircleDetail; reload: () => vo
     <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-3">
         <span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="group" className="w-5 h-5" /></span>
-        <span className="min-w-0"><b className="block text-ink">{t.addMem.head}</b><span className="block text-sm text-muted">{t.addMem.note}</span></span>
+        <span className="min-w-0"><b className="block text-ink">{t.addMem.head}</b><span className="block text-body text-muted">{t.addMem.note}</span></span>
       </div>
       <label className="block">
-        <span className="block text-sm font-medium mb-1.5">{t.addMem.numbers}</span>
+        <span className="block text-body font-medium mb-1.5">{t.addMem.numbers}</span>
         <textarea className="field min-h-24" dir="ltr" value={text} placeholder={t.addMem.ph} onChange={e => setText(e.target.value)} />
       </label>
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary inline-flex items-center gap-2" disabled={!!busy} onClick={look}>{busy === 'look' ? <Spinner /> : <Icon name="search" className="w-4 h-4" />}{t.addMem.check}</button>
         {canPick && <button className="btn btn-ghost !rounded-xl inline-flex items-center gap-2" disabled={!!busy} onClick={pick}><Icon name="group" className="w-4 h-4" />{t.addMem.pick}</button>}
       </div>
-      {!canPick && <p className="text-xs text-muted">{t.addMem.noPicker}</p>}
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-      {done.length > 0 && <p role="status" className="text-sm text-green inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4 shrink-0" />{done.join(' · ')}</p>}
+      {!canPick && <p className="text-preview text-muted">{t.addMem.noPicker}</p>}
+      {error && <p role="alert" className="text-body text-danger">{error}</p>}
+      {done.length > 0 && <p role="status" className="text-body text-green inline-flex items-center gap-1.5"><Icon name="check" className="w-4 h-4 shrink-0" />{done.join(' · ')}</p>}
 
       {here.length > 0 && (
         <div>
           <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-sm font-medium">{t.addMem.onTamtim} ({here.length})</span>
-            <button className="text-xs font-bold text-green hover:underline" onClick={() => setChosen(new Set(chosen.size === here.length ? [] : here.map(c => c.id!)))}>{t.addMem.selectAll}</button>
+            <span className="text-body font-medium">{t.addMem.onTamtim} ({here.length})</span>
+            <button className="text-preview font-bold text-green hover:underline" onClick={() => setChosen(new Set(chosen.size === here.length ? [] : here.map(c => c.id!)))}>{t.addMem.selectAll}</button>
           </div>
           <ul className="divide-y divide-line border border-line rounded-xl">
             {here.map(c => (
               <li key={c.e164}>
                 <label className="p-2.5 flex items-center gap-3 cursor-pointer hover:bg-green-soft transition-colors duration-[var(--dur-instant)]">
                   <input type="checkbox" className="w-4 h-4 accent-[var(--green)] shrink-0" checked={chosen.has(c.id!)} onChange={() => toggle(c.id!)} />
-                  <PersonAvatar id={c.id!} name={c.name ?? ''} avatarAt={c.avatarAt ?? null} className="w-9 h-9 text-sm" />
-                  <span className="flex-1 min-w-0"><b className="block truncate">{c.name}</b><span className="block text-xs text-muted truncate" dir="ltr">{c.phone}</span></span>
+                  <PersonAvatar id={c.id!} name={c.name ?? ''} avatarAt={c.avatarAt ?? null} className="w-9 h-9 text-body" />
+                  <span className="flex-1 min-w-0"><b className="block truncate">{c.name}</b><span className="block text-preview text-muted truncate" dir="ltr">{c.phone}</span></span>
                 </label>
               </li>
             ))}
@@ -2191,10 +2336,10 @@ function AddMembers({ circle, reload }: { circle: CircleDetail; reload: () => vo
 
       {away.length > 0 && circle.inviteCode && (
         <div>
-          <span className="block text-sm font-medium mb-1">{t.addMem.inviteThese} ({away.length})</span>
+          <span className="block text-body font-medium mb-1">{t.addMem.inviteThese} ({away.length})</span>
           <ul className="divide-y divide-line border border-line rounded-xl">
             {away.map(c => { const w = intl(c.e164); return (
-              <li key={c.e164} className="p-2 flex flex-wrap items-center gap-2 text-sm">
+              <li key={c.e164} className="p-2 flex flex-wrap items-center gap-2 text-body">
                 <span className="flex-1 min-w-[6rem] truncate" dir="ltr">{c.phone}</span>
                 <a className="btn btn-ghost !py-1" href={`sms:${digits(c.e164)}?&body=${encodeURIComponent(inviteText)}`}>{t.inviteSms}</a>
                 {w && <a className="btn btn-ghost !py-1" target="_blank" rel="noopener" href={`https://wa.me/${w}?text=${encodeURIComponent(inviteText)}`}>{t.inviteWhatsapp}</a>}
@@ -2203,7 +2348,7 @@ function AddMembers({ circle, reload }: { circle: CircleDetail; reload: () => vo
           </ul>
         </div>
       )}
-      <p className="text-xs text-muted">{t.invitePrivacy}</p>
+      <p className="text-preview text-muted">{t.invitePrivacy}</p>
     </section>
   );
 }
@@ -2223,22 +2368,22 @@ function StoryEditor({ circle, onClose }: { circle: CircleDetail; onClose: () =>
   const set = (idx: number, patch: object) => setChapters(l => l?.map(x => (x.idx === idx ? { ...x, ...patch } : x)) ?? l);
   return (
     <Dialog onClose={onClose} label={t.storyEdit}>
-      <h2 className="text-lg font-bold">{t.storyEdit} · {year}</h2>
-      <p className="text-xs text-muted mt-1">{t.storyEditNote}</p>
+      <h2 className="text-title font-bold">{t.storyEdit} · {year}</h2>
+      <p className="text-preview text-muted mt-1">{t.storyEditNote}</p>
       {chapters === null ? <div className="mt-3 space-y-2"><Skeleton className="h-4 w-40" /><Skeleton className="h-3" /><Skeleton className="h-3 w-2/3" /></div>
-        : chapters.length === 0 ? <p className="text-sm text-muted mt-3">{t.storyNoChapters}</p> : (
+        : chapters.length === 0 ? <p className="text-body text-muted mt-3">{t.storyNoChapters}</p> : (
         <ul className="mt-3 space-y-4 max-h-[60vh] overflow-y-auto">
           {chapters.map(ch => (
             <li key={ch.idx} className="space-y-1">
               <div className="flex items-center gap-2"><input className="field !py-1 flex-1" value={ch.title} maxLength={120} onChange={e => set(ch.idx, { title: e.target.value })} />
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-line text-muted shrink-0">{t.storySource[ch.source] ?? ch.source}</span></div>
+                <span className="text-caption px-2 py-0.5 rounded-full bg-line text-muted shrink-0">{t.storySource[ch.source] ?? ch.source}</span></div>
               <textarea className="field min-h-40" value={ch.text} onChange={e => set(ch.idx, { text: e.target.value })} />
-              <div className="flex items-center gap-2"><button className="btn btn-ghost !py-1" onClick={() => save(ch)}>{t.save}</button>{saved === ch.idx && <span role="status" className="text-xs text-green inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" /> {t.saved}</span>}</div>
+              <div className="flex items-center gap-2"><button className="btn btn-ghost !py-1" onClick={() => save(ch)}>{t.save}</button>{saved === ch.idx && <span role="status" className="text-preview text-green inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" /> {t.saved}</span>}</div>
             </li>
           ))}
         </ul>
       )}
-      {error && <p role="alert" className="text-sm text-danger mt-2">{error}</p>}
+      {error && <p role="alert" className="text-body text-danger mt-2">{error}</p>}
       <button className="btn w-full mt-3" onClick={onClose}>{t.close}</button>
     </Dialog>
   );
@@ -2267,17 +2412,17 @@ function StoryCard({ circle, reload }: { circle: CircleDetail; reload: () => voi
         <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="book" className="w-5 h-5" /></span>
         <h3 className="font-bold text-ink">{t.storyHead}</h3>
       </div>
-      <label className="block text-sm font-medium">{t.storyName}
+      <label className="block text-body font-medium">{t.storyName}
         <input className="field mt-1" value={title} maxLength={80} placeholder={t.storyNamePh} onChange={e => setTitle(e.target.value)} onBlur={save} />
       </label>
-      <p className="text-xs text-muted">{t.storyNote}</p>
+      <p className="text-preview text-muted">{t.storyNote}</p>
       <div className="flex flex-wrap gap-2">
         <a className="btn btn-ghost !rounded-xl" target="_blank" rel="noopener" href={`/api/circles/${circle.id}/book?year=${new Date().getFullYear()}&lang=${lang}`}><Icon name="book" className="w-4 h-4" />{t.bookButton}</a>
         <button className="btn !rounded-xl" disabled={busy} onClick={write}><Icon name="sparkle" className="w-4 h-4" />{t.storyWrite}</button>
         <button className="btn btn-ghost !rounded-xl" onClick={() => setEditing(true)}><Icon name="pen" className="w-4 h-4" />{t.storyEdit}</button>
       </div>
       {editing && <StoryEditor circle={circle} onClose={() => setEditing(false)} />}
-      {msg && <p role="status" className="text-sm text-muted">{msg}</p>}
+      {msg && <p role="status" className="text-body text-muted">{msg}</p>}
     </section>
   );
 }
@@ -2311,28 +2456,30 @@ function StorageCard({ circle, bill, manager, onChanged }: { circle: CircleDetai
       <div className="h-2 rounded-full bg-line overflow-hidden" role="progressbar" aria-valuenow={bill.archivedBytes} aria-valuemax={bill.quotaBytes}>
         <div className={`h-full ${full ? 'bg-danger' : almost ? 'bg-gold' : 'bg-brand'}`} style={{ width: `${pct}%` }} />
       </div>
-      <p className="text-sm">{fill(t.storUsedOf, { used: fmtBytes(bill.archivedBytes), total: fmtBytes(bill.quotaBytes) })}</p>
-      {(full || almost) && <p role="status" className={`text-sm rounded-lg p-2 ${full ? 'text-danger bg-danger/10' : 'text-gold-dark bg-gold/15'}`}>{full ? t.storFullMsg : t.storAlmost}</p>}
-      <p className="text-sm text-muted">{t.chatUsed}: <bdi dir="ltr">{fmtBytes(bill.chatBytes)}</bdi></p>
-      <p className="text-sm text-muted">{t.plan}: {t.plans[bill.plan]} · {t.sponsor}: {bill.sponsor ?? t.noSponsor}</p>
-      <p className="text-xs text-muted">{t.storageNote}</p>
-      {bill.status === 'readonly' && <p role="status" className="text-sm text-gold-dark bg-gold/15 rounded-lg p-2">{t.readonlyNote}</p>}
-      {bill.request?.status === 'open' && <p role="status" className="text-sm text-green">{t.storRequestSent}</p>}
-      {bill.request?.status === 'granted' && <p className="text-xs text-green inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" />{t.storGranted}</p>}
-      {bill.request?.status === 'declined' && <p className="text-xs text-muted">{t.storDeclined}</p>}
-      {paidMsg && <p role="status" className="text-sm text-green bg-green-soft rounded-lg p-2">{t.payPaidThanks}</p>}
-      {bill.periodEnd && bill.plan !== 'free' && <p className="text-xs text-muted">{t.payRenews}: <bdi dir="ltr">{bill.periodEnd.slice(0, 10)}</bdi></p>}
+      <p className="text-body">{fill(t.storUsedOf, { used: fmtBytes(bill.archivedBytes), total: fmtBytes(bill.quotaBytes) })}</p>
+      {(full || almost) && <p role="status" className={`text-body rounded-lg p-2 ${full ? 'text-danger bg-danger/10' : 'text-gold-dark bg-gold/15'}`}>{full ? t.storFullMsg : t.storAlmost}</p>}
+      <p className="text-body text-muted">{t.chatUsed}: <bdi dir="ltr">{fmtBytes(bill.chatBytes)}</bdi></p>
+      <p className="text-body text-muted">{t.plan}: {t.plans[bill.plan]} · {t.sponsor}: {bill.sponsor ?? t.noSponsor}</p>
+      <p className="text-preview text-muted">{t.storageNote}</p>
+      {bill.status === 'readonly' && <p role="status" className="text-body text-gold-dark bg-gold/15 rounded-lg p-2">{t.readonlyNote}</p>}
+      {bill.request?.status === 'open' && <p role="status" className="text-body text-green">{t.storRequestSent}</p>}
+      {bill.request?.status === 'granted' && <p className="text-preview text-green inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5" />{t.storGranted}</p>}
+      {bill.request?.status === 'declined' && <p className="text-preview text-muted">{t.storDeclined}</p>}
+      {paidMsg && <p role="status" className="text-body text-green bg-green-soft rounded-lg p-2">{t.payPaidThanks}</p>}
+      {bill.periodEnd && bill.plan !== 'free' && <p className="text-preview text-muted">{t.payRenews}: <bdi dir="ltr">{bill.periodEnd.slice(0, 10)}</bdi></p>}
       {manager && bill.stripe && <button className="btn btn-ghost w-full" onClick={manage}>{t.payManage}</button>}
-      {err && <p role="alert" className="text-sm text-danger">{err}</p>}
+      {err && <p role="alert" className="text-body text-danger">{err}</p>}
       {manager
         ? <a className="btn w-full" href={`#/plans/${circle.id}`}>{t.storGetMore}</a>
-        : <p className="text-xs text-muted">{t.storManagersOnly}</p>}
+        : <p className="text-preview text-muted">{t.storManagersOnly}</p>}
 
     </section>
   );
 }
 
-function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleDetail; me: Me; reload: () => void; onLeft: () => void; openArchive: () => void }) {
+function Settings({ circle, me, reload, onLeft, openArchive, narrow, onOption, blocked, onBlock }: { circle: CircleDetail; me: Me; reload: () => void; onLeft: () => void; openArchive: () => void;
+  /** One-to-one chat only: open the chat's own sheet for blocking, reporting or clearing (the same as the ⋮ menu). */ onOption?: (k: ChatOptionsPart) => void; blocked?: boolean; onBlock?: () => void;
+  /** Rendered in the details pane beside the conversation, where the window's width says nothing useful. */ narrow?: boolean }) {
   const { t } = useI18n();
   const owner = circle.role === 'owner';
   const manager = owner || circle.role === 'admin';
@@ -2363,8 +2510,16 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
     catch (err) { setDelError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
   }
   async function regenerate() { await api(`/circles/${circle.id}/invite/regenerate`, { method: 'POST', body: {} }); await reload(); flash(t.saved); }
+  const [copied, setCopied] = useState(false);
   async function copy() {
-    try { await navigator.clipboard.writeText(circle.inviteCode ?? ''); flash(t.copied); } catch { /* clipboard blocked */ }
+    const code = circle.inviteCode ?? '';
+    let ok = false;
+    try { await navigator.clipboard.writeText(code); ok = true; } catch {
+      // The clipboard API is refused when the page is not focused or not secure: the old way still copies from a click.
+      const ta = document.createElement('textarea'); ta.value = code; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch { ok = false; } ta.remove();
+    }
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2000); }
   }
 
   const [receipts, setReceipts] = useState(me.read_receipts === 1);
@@ -2389,35 +2544,46 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
     };
     window.addEventListener('thikra:invite', on);
     // Mounted by that same request (the chat was not open yet): run it once now.
-    if (location.hash.endsWith('/settings')) on(new CustomEvent('thikra:invite', { detail: circle.id }));
+    // Mounted by the invite action itself (it leaves a one-time note): opening Group info any other way starts at the top.
+    let asked = false; try { asked = sessionStorage.getItem('thikra_invite') === String(circle.id); sessionStorage.removeItem('thikra_invite'); } catch { /* no note */ }
+    if (asked) on(new CustomEvent('thikra:invite', { detail: circle.id }));
     return () => window.removeEventListener('thikra:invite', on);
   }, [circle.id]);
   const [muteOpen, setMuteOpen] = useState(false);
+  const [memberMenu, setMemberMenu] = useState<{ at: Anchor; items: MenuItem[]; name: string } | null>(null);
   const [photos, setPhotos] = useState<GalleryItem[] | null>(null);
-  useEffect(() => { if (sub === 'media' && photos === null) api<GalleryItem[]>(`/circles/${circle.id}/media`).then(setPhotos).catch(() => setPhotos([])); }, [sub, photos, circle.id]);
+  useEffect(() => { if (photos === null) api<GalleryItem[]>(`/circles/${circle.id}/media`).then(setPhotos).catch(() => setPhotos([])); }, [photos, circle.id]);
   async function setPref(body: object) { await api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body }); await reload(); setMuteOpen(false); }
   const { lang } = useI18n();
   const when = (v: string) => toDate(v).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' });
   const muteLabel = circle.muted ? (circle.mutedUntil ? `${t.infoMutedUntil} ${when(circle.mutedUntil)}` : t.infoMutedAlways) : t.infoNotMuted;
+  const direct = circle.kind === 'direct';
+  const peer = direct ? circle.members.find(m => m.id !== me.id) : undefined;   // the other person in a one-to-one chat
   const sections = circle.kind === 'direct' ? (['settings'] as const) : (['members', 'media', 'settings'] as const);
-  const show = (k: string, extra = 'space-y-4') => (sub === k ? extra : 'hidden');
+  // WhatsApp's Group info is ONE scrolling list, no tabs: media first, then the chat's settings, the members, and the
+  // ways out at the end. The sections keep their places in the code and are put in that order with flex `order`.
+  const ORDER = { media: 'order-2', settings: 'order-3', members: 'order-4', end: 'order-5' } as const;
+  const show = (k: keyof typeof ORDER, extra = 'space-y-4') => `${extra} ${ORDER[k]}`;
+  void sub; void sections;
 
   return (
     <div className="tab-scroll h-full overflow-y-auto flex flex-col gap-4 pb-4">
-      <section className="text-center pt-2 flex flex-col items-center">
+      <section className="order-1 text-center pt-2 flex flex-col items-center">
         {(() => {
           const title = (
             <>
-              <h3 className="mt-4 text-2xl font-bold !text-ink tracking-tight break-words">{circle.name}</h3>
-              <p className="mt-1 text-sm text-muted">{circle.kind === 'circle' ? t.infoKindCircle : circle.kind === 'group' ? t.infoKindGroup : ''}{circle.kind !== 'direct' && ' · '}{circle.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(circle.members.length))}</p>
+              <h3 className="mt-4 text-panel font-bold !text-ink tracking-tight break-words">{circle.name}</h3>
+              {direct ? (!blocked && peer && <p className="mt-1 text-body text-muted"><PresenceLine userId={peer.id} /></p>) : (
+              <p className="mt-1 text-body text-muted">{circle.kind === 'circle' ? t.infoKindCircle : circle.kind === 'group' ? t.infoKindGroup : ''}{circle.kind !== 'direct' && ' · '}{circle.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(circle.members.length))}</p>
+              )}
             </>
           );
           return circle.kind === 'direct'
-            ? <><Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={(() => { const o = circle.members.find(x => x.id !== me.id); return o ? { id: o.id, avatarAt: o.avatarAt } : null; })()} className="w-20 h-20 text-3xl" />{title}</>
+            ? <><Avatar name={circle.name} kind={circle.kind} photo={circle.photo} person={(() => { const o = circle.members.find(x => x.id !== me.id); return o ? { id: o.id, avatarAt: o.avatarAt } : null; })()} className="w-20 h-20 text-panel" />{title}</>
             : <GroupFace circle={circle} canEdit={manager || circle.editPolicy === 'all'} reload={reload} onError={code => flash(t.errors[code] ?? t.errors.generic)} title={title} />;
         })()}
         {manager && !!circle.joinRequests && (
-          <button className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-full bg-gold/15 text-gold-dark text-sm font-bold hover:bg-gold/25 transition-colors duration-[var(--dur-instant)]" onClick={() => setSub('settings')}>
+          <button className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-full bg-gold/15 text-gold-dark text-body font-bold hover:bg-gold/25 transition-colors duration-[var(--dur-instant)]" onClick={() => setSub('settings')}>
             <Icon name="group" className="w-4 h-4" />{t.pendingRequests} ({circle.joinRequests})
           </button>
         )}
@@ -2425,10 +2591,10 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
           {([
             [circle.muted ? 'mute' : 'bell', circle.muted ? t.infoMuted : t.infoMute, !!circle.muted, () => circle.muted ? setPref({ muted: false }) : setMuteOpen(true)],
             [circle.favourite ? 'star-fill' : 'star', t.infoFavourite, !!circle.favourite, () => setPref({ favourite: !circle.favourite })],
-            ...(circle.kind !== 'direct' ? [['plus', t.infoInvite, false, () => setSub('members')] as const] : []),
+            ...(circle.kind !== 'direct' ? [['plus', t.infoInvite, false, () => inviteRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })] as const] : []),
           ] as const).map(([ic, label, on, fn]) => (
             <button key={label} aria-pressed={on} onClick={fn}
-              className={`group/qa flex flex-col items-center gap-1.5 py-3 rounded-2xl border text-sm transition-[background-color,border-color,box-shadow] duration-[var(--dur-fast)]
+              className={`group/qa flex flex-col items-center gap-1.5 py-3 rounded-2xl border text-body transition-[background-color,border-color,box-shadow] duration-[var(--dur-fast)]
                 ${on ? 'bg-green-soft border-green/40 text-green font-bold' : 'bg-card border-line text-ink hover:border-green/40 hover:shadow-[var(--shadow-e2)]'} elevated-1`}>
               <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${on ? 'bg-brand text-white' : 'bg-green-soft text-green'}`}><Icon name={ic} className="w-[18px] h-[18px]" /></span>
               {label}
@@ -2436,32 +2602,28 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
           ))}
         </div>
       </section>
-      {bill && circle.kind === 'circle' && bill.archivedBytes / bill.quotaBytes >= 0.8 && (
-        <button className="text-sm rounded-xl p-3 bg-gold/15 text-gold-dark text-start flex items-center gap-2" onClick={() => setSub('media')}><Icon name="alert" className="w-4 h-4 shrink-0" />{bill.archivedBytes >= bill.quotaBytes ? t.storFullMsg : t.storAlmost}</button>
+      {/* WhatsApp's contact info: the person's "About" line right under their name. */}
+      {peer?.about && (
+        <section className="order-1 info-about card px-4 py-3">
+          <span className="block text-preview text-muted">{t.about.label}</span>
+          <p className="mt-0.5 text-body text-ink break-words" dir="auto" data-about>{peer.about}</p>
+        </section>
       )}
-      {sections.length > 1 && (
-        <div role="tablist" className="self-center inline-flex p-1 gap-1 rounded-2xl bg-paper border border-line">
-          {sections.map(k => (
-            <button key={k} role="tab" aria-selected={sub === k} onClick={() => setSub(k)}
-              className={`px-5 h-9 rounded-xl text-sm transition-[background-color,color,box-shadow] duration-[var(--dur-fast)]
-                ${sub === k ? 'bg-card text-green font-bold elevated-1' : 'text-muted hover:text-ink'}`}>
-              {k === 'members' ? t.infoMembers : k === 'media' ? t.infoMedia : t.infoSettings}
-            </button>
-          ))}
-        </div>
+      {bill && circle.kind === 'circle' && bill.archivedBytes / bill.quotaBytes >= 0.8 && (
+        <button className="order-1 text-body rounded-xl p-3 bg-gold/15 text-gold-dark text-start flex items-center gap-2" onClick={() => setSub('media')}><Icon name="alert" className="w-4 h-4 shrink-0" />{bill.archivedBytes >= bill.quotaBytes ? t.storFullMsg : t.storAlmost}</button>
       )}
       <section className={show('settings', 'rounded-2xl bg-card border border-line elevated-1 overflow-hidden')}>
         <button className="row-interactive w-full flex items-center gap-3 p-4 text-start" onClick={() => setMuteOpen(true)}>
           <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name={circle.muted ? 'mute' : 'bell'} className="w-5 h-5" /></span>
-          <span className="flex-1 min-w-0"><b className="block text-ink">{t.infoNotifications}</b><span className="block text-xs text-muted">{t.infoNotifNote}</span></span>
-          <span className="text-sm text-muted shrink-0">{muteLabel}</span>
+          <span className="flex-1 min-w-0"><b className="block text-ink">{t.infoNotifications}</b><span className="block text-preview text-muted">{t.infoNotifNote}</span></span>
+          <span className="text-body text-muted shrink-0">{muteLabel}</span>
           <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90 shrink-0" />
         </button>
       </section>
-      {circle.kind === 'circle' && manager && <div className={show('settings')}><StoryCard circle={circle} reload={reload} /></div>}
+      {circle.kind === 'circle' && manager && <div className={show('settings', '')}><StoryCard circle={circle} reload={reload} /></div>}
       {circle.kind === 'circle' && (
         <section className={show('settings', 'rounded-2xl bg-card border border-line elevated-1 overflow-hidden')}>
-          <h3 className="px-4 pt-4 pb-1 text-caption font-bold uppercase tracking-[0.12em] text-muted">{t.thekraHead}</h3>
+          <h3 className="px-4 pt-4 pb-1 text-preview font-medium text-muted">{t.thekraHead}</h3>
           <ul className="divide-y divide-line">
             {([
               ['archive', t.thekraArchive, circle.agentActive ? t.agentOn : t.agentOff, openArchive, null],
@@ -2472,7 +2634,7 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
               const inner = <>
                 <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name={ic} className="w-5 h-5" /></span>
                 <span className="flex-1 min-w-0 text-ink">{label}</span>
-                {note && <span className="text-sm text-muted shrink-0">{note}</span>}
+                {note && <span className="text-body text-muted shrink-0">{note}</span>}
                 <Icon name={href && href.startsWith('/api') ? 'arrow-out' : 'chevron'} className={`w-4 h-4 text-muted shrink-0 ${href && href.startsWith('/api') ? 'rtl:-scale-x-100' : '-rotate-90 rtl:rotate-90'}`} />
               </>;
               return <li key={label}>{href
@@ -2480,7 +2642,7 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
                 : <button className="row-interactive w-full flex items-center gap-3 px-4 py-3 text-start" onClick={fn!}>{inner}</button>}</li>;
             })}
           </ul>
-          <p className="px-4 py-3 text-xs text-muted border-t border-line">{t.thekraNote}</p>
+          <p className="px-4 py-3 text-preview text-muted border-t border-line">{t.thekraNote}</p>
         </section>
       )}
       <div className={show('settings')}>
@@ -2492,17 +2654,17 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
             try { await api(`/circles/${circle.id}/convert`, { method: 'POST', body: {} }); await reload(); flash(t.saved); }
             catch (err) { flash(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
           }}><Icon name="heart" className="w-4 h-4" />{t.convertToCircle}</button>
-          <p className="text-sm text-muted">{t.convertNote}</p>
+          <p className="text-body text-muted">{t.convertNote}</p>
         </section>
       )}
       {circle.kind === 'group' && owner && circle.encrypted && (
         <section className="rounded-2xl bg-card border border-line elevated-1 p-4 flex items-start gap-3">
           <Icon name="lock" className="w-5 h-5 text-green shrink-0 mt-0.5" />
-          <p className="text-sm text-muted">{t.e2ee.noConvert}</p>
+          <p className="text-body text-muted">{t.e2ee.noConvert}</p>
         </section>
       )}
       <section className="rounded-2xl bg-card border border-line elevated-1 px-4 py-2">
-        <Toggle checked={receipts} onChange={setReceiptsOn} label={t.readReceipts} note={<span className="text-sm">{t.readReceiptsNote}</span>} />
+        <Toggle checked={receipts} onChange={setReceiptsOn} label={t.readReceipts} note={<span className="text-body">{t.readReceiptsNote}</span>} />
       </section>
       {circle.kind === 'circle' && (
         <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-4">
@@ -2510,29 +2672,29 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
             <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="shield" className="w-5 h-5" /></span>
             <h3 className="font-bold text-ink">{t.agentInfoTitle}</h3>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-xl bg-green-soft/50 border border-line p-3.5 space-y-2">
-              <p className="text-sm font-bold text-green flex items-center gap-1.5"><Icon name="sparkle" className="w-4 h-4" />{t.agentReadsTitle}</p>
-              <ul className="text-sm space-y-1.5">{t.agentReads.map(x => <li key={x} className="flex items-start gap-2"><Icon name="check" className="w-4 h-4 text-green shrink-0 mt-0.5" /><span>{x}</span></li>)}</ul>
+          <div className={`grid gap-3 ${narrow ? '' : 'md:grid-cols-2'}`}>
+            <div className="rounded-xl bg-paper border border-line p-3.5 space-y-2">
+              <p className="text-body font-bold text-ink flex items-center gap-1.5"><Icon name="sparkle" className="w-4 h-4 text-green" />{t.agentReadsTitle}</p>
+              <ul className="text-body space-y-1.5">{t.agentReads.map(x => <li key={x} className="flex items-start gap-2"><Icon name="check" className="w-4 h-4 text-green shrink-0 mt-0.5" /><span>{x}</span></li>)}</ul>
             </div>
-            <div className="rounded-xl bg-danger-soft/60 border border-line p-3.5 space-y-2">
-              <p className="text-sm font-bold text-danger flex items-center gap-1.5"><Icon name="lock" className="w-4 h-4" />{t.agentNeverTitle}</p>
-              <ul className="text-sm space-y-1.5">{t.agentNever.map(x => <li key={x} className="flex items-start gap-2"><Icon name="x" className="w-4 h-4 text-danger shrink-0 mt-0.5" /><span>{x}</span></li>)}</ul>
+            <div className="rounded-xl bg-paper border border-line p-3.5 space-y-2">
+              <p className="text-body font-bold text-ink flex items-center gap-1.5"><Icon name="lock" className="w-4 h-4 text-danger" />{t.agentNeverTitle}</p>
+              <ul className="text-body space-y-1.5">{t.agentNever.map(x => <li key={x} className="flex items-start gap-2"><Icon name="x" className="w-4 h-4 text-danger shrink-0 mt-0.5" /><span>{x}</span></li>)}</ul>
             </div>
           </div>
         </section>
       )}
-      {manager && (
+      {manager && !direct && (
         <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-4">
-          {circle.kind === 'circle' && <Toggle checked={!!circle.agentActive} onChange={v => patch({ agentActive: v })} label={t.agentMode} note={<span className="text-sm">{t.agentModeHelp}</span>} />}
-          <div className="grid gap-4 md:grid-cols-2">
+          {circle.kind === 'circle' && <Toggle checked={!!circle.agentActive} onChange={v => patch({ agentActive: v })} label={t.agentMode} note={<span className="text-body">{t.agentModeHelp}</span>} />}
+          <div className={`grid gap-4 ${narrow ? '' : 'md:grid-cols-2'}`}>
             {circle.kind === 'circle' && <div>
-              <span className="block text-sm font-medium mb-1.5">{t.sensitivity}</span>
+              <span className="block text-body font-medium mb-1.5">{t.sensitivity}</span>
               <Picker label={t.sensitivity} value={circle.sensitivity} onChange={v => patch({ sensitivity: v })}
                 options={(['strict', 'medium', 'lenient'] as const).map(v => ({ value: v, label: t.sens[v] }))} />
             </div>}
             <div>
-              <span className="block text-sm font-medium mb-1.5">{t.invitePolicy}</span>
+              <span className="block text-body font-medium mb-1.5">{t.invitePolicy}</span>
               <Picker label={t.invitePolicy} value={circle.invitePolicy} onChange={v => patch({ invitePolicy: v })}
                 options={(['admins', 'members'] as const).map(v => ({ value: v, label: t.invitePolicies[v] }))} />
             </div>
@@ -2541,7 +2703,7 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
           {/* GRP-02: how long a link lives, and what a newcomer may read. A family circle's past is never hidden. */}
           {circle.inviteEnabled && (
             <div>
-              <span className="block text-sm font-medium mb-1.5">{t.priv.inviteLife}</span>
+              <span className="block text-body font-medium mb-1.5">{t.priv.inviteLife}</span>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t.priv.inviteLife}>
                 {([null, 1, 7, 30] as Array<number | null>).map(d => {
                   const on = d === null ? !circle.inviteExpiresAt : false;
@@ -2552,15 +2714,15 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
                   </button>;
                 })}
               </div>
-              {circle.inviteExpiresAt && <p className="mt-1 text-xs text-muted">{t.priv.inviteEndsOn.replace('{date}', toDate(circle.inviteExpiresAt).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
+              {circle.inviteExpiresAt && <p className="mt-1 text-preview text-muted">{t.priv.inviteEndsOn.replace('{date}', toDate(circle.inviteExpiresAt).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }))}</p>}
             </div>
           )}
           {circle.kind !== 'circle' && (
             <div>
-              <span className="block text-sm font-medium mb-1.5">{t.priv.historyHead}</span>
+              <span className="block text-body font-medium mb-1.5">{t.priv.historyHead}</span>
               <Picker label={t.priv.historyHead} value={circle.historyPolicy ?? 'all'} onChange={v => patch({ historyPolicy: v })}
                 options={[{ value: 'all', label: t.priv.historyAll }, { value: 'since_join', label: t.priv.historySince }]} />
-              <p className="mt-1 text-xs text-muted">{t.priv.historyNote}</p>
+              <p className="mt-1 text-preview text-muted">{t.priv.historyNote}</p>
             </div>
           )}
         </section>
@@ -2568,29 +2730,38 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
 
       </div>
       <div className={show('members')}>
-      {circle.inviteCode ? (
+      {direct ? null : circle.inviteCode ? (
         <section ref={inviteRef} className="scroll-mt-4 rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="plus" className="w-5 h-5" /></span>
-            <span className="min-w-0"><b className="block text-ink">{t.invite}</b><span className="block text-sm text-muted">{t.shareCode}</span></span>
+            <span className="min-w-0"><b className="block text-ink">{t.invite}</b><span className="block text-body text-muted">{t.shareCode}</span></span>
           </div>
           <div className="flex gap-2">
-            <code className="flex-1 h-12 rounded-xl bg-paper border border-dashed border-line flex items-center justify-center text-lg tracking-[0.2em] font-bold text-ink select-all" dir="ltr">{circle.inviteCode}</code>
-            <button className="btn btn-ghost h-12 !rounded-xl" onClick={copy}><Icon name="copy" className="w-4 h-4" />{t.copy}</button>
+            <code className="flex-1 h-12 rounded-xl bg-paper border border-dashed border-line flex items-center justify-center text-title tracking-[0.2em] font-bold text-ink select-all" dir="ltr">{circle.inviteCode}</code>
+            <button className={`btn btn-ghost h-12 !rounded-xl min-w-[7.5rem] transition-colors duration-[var(--dur-fast)] ${copied ? '!bg-green-soft !border-green' : ''}`} onClick={copy} aria-live="polite"><Icon name={copied ? 'check' : 'copy'} className="w-4 h-4" />{copied ? t.copied : t.copy}</button>
           </div>
           <ContactInvite circle={circle} />
-          {manager && <button className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-bold text-green hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" onClick={regenerate}><Icon name="refresh" className="w-3.5 h-3.5" />{t.regenerate}</button>}
+          {manager && <button className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-preview font-bold text-green hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" onClick={regenerate}><Icon name="refresh" className="w-3.5 h-3.5" />{t.regenerate}</button>}
         </section>
-      ) : !circle.inviteEnabled && <p className="text-sm text-muted text-center">{t.inviteOff}</p>}
+      ) : !circle.inviteEnabled && <p className="text-body text-muted text-center">{t.inviteOff}</p>}
 
       </div>
       <div className={show('media')}>
+        {narrow && (
+          // WhatsApp's chat info: the heading opens Media, links and docs beside the chat; the tiles under it are a taste.
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('thikra:chat-panel', { detail: 'media' }))}
+            className="w-full -mt-1 mb-2 px-1 py-2 flex items-center gap-2 text-start rounded-lg hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]">
+            <span className="flex-1 text-body text-muted">{t.mediaTitle}</span>
+            {photos && photos.length > 0 && <span className="text-preview text-muted tabular-nums">{photos.length}</span>}
+            <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90" />
+          </button>
+        )}
         {photos === null ? <GridSkeleton tiles={6} className="grid-cols-3 gap-1" />
-          : photos.length === 0 ? <p className="text-sm text-muted text-center">{t.infoMediaNone}</p> : (
-          <ul className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-1.5">
-            {photos.map(g => (
+          : photos.length === 0 ? <p className="text-body text-muted text-center">{t.infoMediaNone}</p> : (
+          <ul className={`grid gap-1.5 ${narrow ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'}`}>
+            {(narrow ? photos.slice(0, 3) : photos).map(g => (
               <li key={g.id}>{g.kind === 'file'
-                ? <a className="h-full min-h-24 flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-line bg-card text-xs text-center break-all hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" href={`/api/media/${g.id}`} download={g.name ?? 'file'}><Icon name="file" className="w-6 h-6 text-green" /><span className="line-clamp-2">{g.name}</span></a>
+                ? <a className="h-full min-h-24 flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-line bg-card text-preview text-center break-all hover:bg-green-soft transition-colors duration-[var(--dur-instant)]" href={`/api/media/${g.id}`} download={g.name ?? 'file'}><Icon name="file" className="w-6 h-6 text-green" /><span className="line-clamp-2">{g.name}</span></a>
                 : <a className="group/m relative block aspect-square overflow-hidden rounded-xl bg-line" href={`/api/media/${g.id}`} target="_blank" rel="noopener">
                     <img alt={g.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-[var(--dur-slow)] ease-[var(--ease-standard)] group-hover/m:scale-105" {...sharpSrc(g, '(min-width: 1280px) 14vw, (min-width: 1024px) 18vw, (min-width: 640px) 25vw, 33vw')} />
                     {g.kind === 'video' && <span className="absolute bottom-1.5 start-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><Icon name="play" className="w-3 h-3" /></span>}
@@ -2603,52 +2774,84 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
       </div>
       <div className={show('members')}>
       {circle.kind !== 'direct' && (manager || circle.invitePolicy === 'members') && <AddMembers circle={circle} reload={reload} />}
-      <section className="card p-4 mt-3">
-        <h3 className="font-bold mb-2">{t.membersTitle} ({circle.members.length})</h3>
-        <ul className="divide-y divide-line">
-          {circle.members.map(m => {
+      {/* WhatsApp's member list: a row per person (photo, name, their about line), the role as a small tag at the end,
+          and what you can do to them in a menu from the row (click, or right-click), not a line of underlined links. */}
+      {!direct && <section className="card py-2 mt-3">
+        <h3 className="px-4 pt-2 pb-1 text-body text-muted">{memberCount(circle.members.length, lang, t.members)}</h3>
+        <ul>
+          {[...circle.members].sort((x, y) => Number(y.id === me.id) - Number(x.id === me.id)).map(m => {
             const self = m.id === me.id;
             const canRemove = m.role !== 'owner' && (self || owner || (manager && m.role === 'member'));
+            const actions: MenuItem[] = [
+              ...(!self ? [{ icon: 'chats' as const, label: t.messagePrivately, onSelect: () => { api<{ id: number }>('/direct', { body: { userId: m.id } }).then(r => { location.hash = `/circle/${r.id}`; }).catch(() => {}); } }] : []),
+              ...(owner && !self && m.role !== 'owner' ? [
+                { icon: 'key' as const, label: m.role === 'admin' ? t.demote : t.promote, onSelect: () => setRole(m.id, m.role === 'admin' ? 'member' : 'admin') },
+                { icon: 'forward' as const, label: t.transferOwner, onSelect: () => transfer(m.id) },
+              ] : []),
+              ...(canRemove ? ['sep' as const, { icon: (self ? 'arrow-out' : 'x') as 'x', label: self ? t.leave : t.remove, danger: true, onSelect: () => removeMember(m.id) }] : []),
+            ];
+            const open = (at: Anchor) => actions.length && setMemberMenu({ at, items: actions, name: m.name });
             return (
-              <li key={m.id} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="flex-1 min-w-[6rem]">
-                  {m.name}
-                  {!self && presence.get(m.id)?.online && <span role="img" aria-label={t.online} title={t.online} className="ms-2 inline-block w-2 h-2 rounded-full bg-green align-middle" />}
-                  {m.role === 'owner' && <span className="ms-2 text-xs text-gold-dark">{t.owner}</span>}
-                  {m.role === 'admin' && <span className="ms-2 text-xs text-green">{t.roleAdmin}</span>}
-                  {m.about && <span className="block text-xs text-muted truncate" dir="auto" title={m.about} data-about>{m.about}</span>}
-                </span>
-                {!self && <button className="text-xs text-green underline" onClick={() => api<{ id: number }>('/direct', { body: { userId: m.id } }).then(r => { location.hash = `/circle/${r.id}`; }).catch(() => {})}>{t.messagePrivately}</button>}
-                {owner && !self && m.role !== 'owner' && (
-                  <>
-                    <button className="text-xs text-green underline" onClick={() => setRole(m.id, m.role === 'admin' ? 'member' : 'admin')}>
-                      {m.role === 'admin' ? t.demote : t.promote}
-                    </button>
-                    <button className="text-xs text-green underline" onClick={() => transfer(m.id)}>{t.transferOwner}</button>
-                  </>
-                )}
-                {canRemove && <button className="text-xs text-danger underline" onClick={() => removeMember(m.id)}>{self ? t.leave : t.remove}</button>}
+              <li key={m.id}>
+                <div role={actions.length ? 'button' : undefined} tabIndex={actions.length ? 0 : undefined}
+                  className={`flex items-center gap-3 px-4 py-2.5 ${actions.length ? 'row-interactive cursor-pointer' : ''}`}
+                  onClick={e => open(e.currentTarget)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e.currentTarget); } }}
+                  onContextMenu={e => { if (!actions.length) return; e.preventDefault(); open({ x: e.clientX, y: e.clientY }); }}>
+                  <span className="relative shrink-0">
+                    <PersonAvatar id={m.id} name={m.name} avatarAt={m.avatarAt} className="w-10 h-10 text-body" />
+                    {!self && presence.get(m.id)?.online && <span role="img" aria-label={t.online} title={t.online} className="absolute bottom-0 end-0 w-3 h-3 rounded-full bg-green ring-2 ring-[var(--color-card)]" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-title text-ink"><bdi>{self ? t.youLabel : m.name}</bdi></span>
+                    {m.about && <span className="block text-preview text-muted truncate" dir="auto" title={m.about} data-about>{m.about}</span>}
+                  </span>
+                  {m.role === 'owner' && <span className="shrink-0 text-caption px-1.5 py-0.5 rounded bg-gold/15 text-gold-dark">{t.owner}</span>}
+                  {m.role === 'admin' && <span className="shrink-0 text-caption px-1.5 py-0.5 rounded bg-green-soft text-green">{t.roleAdmin}</span>}
+                </div>
               </li>
             );
           })}
         </ul>
-      </section>
+      </section>}
+      {memberMenu && <Menu at={memberMenu.at} label={memberMenu.name} items={memberMenu.items} align="end" onClose={() => setMemberMenu(null)} />}
       {circle.kind === 'circle' && <PeoplePanel circle={circle} manager={manager} />}
       </div>
-<div className={show('settings')}>
-      {owner && (
-        <section className="card p-4 space-y-2 !border-danger/40">
-          <h3 className="font-bold text-danger">{t.dangerZone}</h3>
-          <button className="btn !bg-red-700" onClick={() => { setDeleting(true); setTyped(''); setDelError(''); }}>{t.deleteCircle}</button>
+<div className={show('end')}>
+      {/* WhatsApp's ways out at the end of Group info: plain rows, a red icon and red words, no red slab of a button. */}
+      {direct && onOption && (
+        // WhatsApp's end of Contact info: block, report, clear, each a plain red row that opens the same sheet as the ⋮ menu.
+        <section className="card overflow-hidden" aria-label={t.dangerZone}>
+          <button className="danger-row" onClick={async () => {
+            // WhatsApp asks one short question here; unblocking needs none.
+            if (!onBlock) { onOption('block'); return; }
+            if (blocked || await askConfirm(t.req.blockConfirm.replace('{name}', circle.name), { danger: true, confirmLabel: t.block })) onBlock();
+          }}><Icon name="ban" className="w-5 h-5 shrink-0" /><span>{blocked ? t.unblock : t.block} <bdi>{circle.name}</bdi></span></button>
+          <button className="danger-row" onClick={() => onOption('report')}><Icon name="alert" className="w-5 h-5 shrink-0" /><span>{t.priv.reportHead} <bdi>{circle.name}</bdi></span></button>
+          <button className="danger-row" onClick={() => onOption('clear')}><Icon name="trash" className="w-5 h-5 shrink-0" />{t.clearChat}</button>
+          {owner && <button className="danger-row" onClick={() => { setDeleting(true); setTyped(''); setDelError(''); }}><Icon name="trash" className="w-5 h-5 shrink-0" />{t.deleteCircle}</button>}
+        </section>
+      )}
+      {!direct && (owner || circle.role !== 'owner') && (
+        <section className="card overflow-hidden" aria-label={t.dangerZone}>
+          {circle.kind !== 'direct' && circle.role !== 'owner' && (
+            <button className="danger-row" onClick={async () => { if (await askConfirm(t.infoExitNote, { danger: true })) removeMember(me.id); }}>
+              <Icon name="arrow-out" className="w-5 h-5 shrink-0 rtl:-scale-x-100" />{t.infoExit}
+            </button>
+          )}
+          {owner && (
+            <button className="danger-row" onClick={() => { setDeleting(true); setTyped(''); setDelError(''); }}>
+              <Icon name="trash" className="w-5 h-5 shrink-0" />{t.deleteCircle}
+            </button>
+          )}
         </section>
       )}
       {deleting && (
         <Dialog onClose={() => setDeleting(false)} label={t.deleteCircle}>
-          <h2 className="text-lg font-bold text-danger">{t.deleteCircle}</h2>
-          <p className="text-sm text-muted mt-2">{t.deleteCircleWarn}</p>
+          <h2 className="text-title font-bold text-danger">{t.deleteCircle}</h2>
+          <p className="text-body text-muted mt-2">{t.deleteCircleWarn}</p>
           <p className="font-bold my-2">{circle.name}</p>
           <input className="field" autoFocus value={typed} onChange={e => setTyped(e.target.value)} aria-label={circle.name} />
-          {delError && <p role="alert" className="text-sm text-danger mt-2">{delError}</p>}
+          {delError && <p role="alert" className="text-body text-danger mt-2">{delError}</p>}
           <div className="mt-4 flex gap-2">
             <button className="btn btn-ghost flex-1" onClick={() => setDeleting(false)}>{t.cancel}</button>
             <button className="btn !bg-red-700 flex-1" disabled={typed.trim() !== circle.name} onClick={deleteCircle}>{t.deleteForever}</button>
@@ -2656,16 +2859,11 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
         </Dialog>
       )}
 
-      {circle.kind !== 'direct' && circle.role !== 'owner' && (
-        <section className="card p-4 space-y-2">
-          <button className="text-danger font-bold" onClick={async () => { if (await askConfirm(t.infoExitNote, { danger: true })) removeMember(me.id); }}>{t.infoExit}</button>
-        </section>
-      )}
-      {circle.createdAt && <p className="text-xs text-muted text-center">{t.infoCreated} {toDate(circle.createdAt).toLocaleDateString(intlLocale(lang), { dateStyle: 'long' })}</p>}
+      {circle.createdAt && <p className="text-preview text-muted text-center">{t.infoCreated} {toDate(circle.createdAt).toLocaleDateString(intlLocale(lang), { dateStyle: 'long' })}</p>}
       </div>
       {muteOpen && (
         <Dialog onClose={() => setMuteOpen(false)} label={t.infoNotifications}>
-          <h2 className="text-lg font-bold">{t.infoNotifications}</h2>
+          <h2 className="text-title font-bold">{t.infoNotifications}</h2>
           <div className="mt-3 flex flex-col gap-2">
             {circle.muted && <button className="btn btn-ghost" onClick={() => setPref({ muted: false })}>{t.unmute}</button>}
             <button className="btn btn-ghost" onClick={() => setPref({ muted: true, muteHours: 8 })}>{t.mute8h}</button>
@@ -2675,7 +2873,7 @@ function Settings({ circle, me, reload, onLeft, openArchive }: { circle: CircleD
           </div>
         </Dialog>
       )}
-      {note && <p role="status" className="text-center text-sm text-green">{note}</p>}
+      {note && <p role="status" className="order-6 text-center text-body text-green">{note}</p>}
     </div>
   );
 }
@@ -2686,4 +2884,195 @@ function memberCount(n: number, lang: Lang, members: string): string {
   if (n === 2) return 'عضوان';
   const k = n % 100;
   return k >= 3 && k <= 10 ? `${n} أعضاء` : `${n} عضواً`;
+}
+
+/** The panel at the end of the chat that WhatsApp opens for Message info; Esc or ✕ closes it. */
+function MessageInfoPanel({ slot, label, closeLabel, onClose, children }: { slot: HTMLElement | null; label: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
+  if (!slot) return null;
+  return createPortal(<SidePanel label={label} closeLabel={closeLabel} onClose={onClose}>{children}</SidePanel>, slot);
+}
+
+/** WhatsApp Web's panel at the end of a chat: ✕ and its name in a bar, then what it holds. Esc closes it. */
+function SidePanel({ label, closeLabel, onClose, children }: { label: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="menu"]')) { e.preventDefault(); onClose(); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <aside aria-label={label} className="side-panel w-[380px] xl:w-[400px] shrink-0 flex flex-col min-h-0 border-s border-line bg-paper animate-slide-in [--slide-from:0.75rem]">
+      <div className="h-[60px] shrink-0 px-4 flex items-center gap-6 bg-[var(--color-rail)] border-b border-line">
+        <button onClick={onClose} aria-label={closeLabel} title={closeLabel}
+          className="w-9 h-9 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+          <Icon name="x" className="w-5 h-5" />
+        </button>
+        <b className="min-w-0 flex-1 truncate text-title font-medium text-ink">{label}</b>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto">{children}</div>
+    </aside>
+  );
+}
+
+/** A short date the way WhatsApp's search lists it: the time today, Yesterday, the weekday this week, else the date. */
+function shortDay(iso: string, lang: Lang, t: { yesterday: string }) {
+  const d = toDate(iso), now = new Date(), loc = intlLocale(lang);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86400000);
+  if (diff === 0) return d.toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' });
+  if (diff === 1) return t.yesterday;
+  if (diff < 7) return d.toLocaleDateString(loc, { weekday: 'long' });
+  return d.toLocaleDateString(loc, { day: 'numeric', month: 'numeric', year: 'numeric' });
+}
+
+/** The words that matched, in green, as WhatsApp marks them in its search results. */
+function marked(text: string, q: string) {
+  const n = q.trim();
+  if (n.length < 2) return text;
+  const i = text.toLocaleLowerCase().indexOf(n.toLocaleLowerCase());
+  if (i < 0) return text;
+  const from = Math.max(0, i - 40), lead = from > 0 ? '…' : '';
+  return <>{lead}{text.slice(from, i)}<b className="font-semibold text-[var(--color-brand)]">{text.slice(i, i + n.length)}</b>{text.slice(i + n.length)}</>;
+}
+
+/** Search messages, or this chat's starred messages: the box at the top (search only), then one row per message. */
+function MsgResults({ meId, kind, circleName, query, setQuery, results, lineOf, onJump }: {
+  meId: number; kind: 'search' | 'starred'; circleName: string; query: string; setQuery: (q: string) => void; results: Message[];
+  lineOf: (m: Message) => React.ReactNode; onJump: (id: number) => void;
+}) {
+  const { t, lang } = useI18n();
+  const short = kind === 'search' && query.trim().length < 2;
+  return (
+    <>
+      {kind === 'search' && (
+        <div className="sticky top-0 z-10 bg-paper px-3 py-2 border-b border-line">
+          <label className="flex items-center gap-3 h-10 px-4 rounded-lg bg-[var(--color-input)] border border-transparent focus-within:border-[var(--color-brand)]">
+            <Icon name="search" className="w-[18px] h-[18px] text-muted shrink-0" />
+            <input autoFocus type="search" value={query} placeholder={t.search} aria-label={t.searchMsgs} spellCheck={false} autoComplete="off"
+              onChange={e => setQuery(e.target.value)} className="bare-input flex-1 min-w-0 bg-transparent text-body text-ink placeholder:text-muted" />
+          </label>
+        </div>
+      )}
+      {short
+        ? <p className="px-10 pt-14 text-center text-body text-muted">{t.searchHint.replace('{name}', circleName)}</p>
+        : results.length === 0
+          ? kind === 'starred'
+            ? <div className="px-10 pt-14 flex flex-col items-center text-center gap-3">
+                <span className="w-16 h-16 rounded-full bg-green-soft text-green flex items-center justify-center"><Icon name="star" className="w-8 h-8" /></span>
+                <p className="text-body text-muted">{t.starredNone}</p>
+              </div>
+            : <p className="px-10 pt-14 text-center text-body text-muted">{t.noResults}</p>
+          : (
+            <ul>
+              {results.map(r => {
+                const line = lineOf(r);
+                return (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => onJump(r.id)}
+                      className="w-full text-start px-6 py-3 border-b border-line hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]">
+                      <span className="block text-preview text-muted tabular-nums" dir="auto">{shortDay(r.createdAt, lang, t)}</span>
+                      <span dir="auto" className="block text-body text-ink line-clamp-2 break-words">
+                        {(r.userId === meId || r.author) && <span className="text-muted"><bdi>{r.userId === meId ? t.youLabel : r.author}</bdi>: </span>}
+                        {typeof line === 'string' ? marked(line, kind === 'search' ? query : '') : line}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+    </>
+  );
+}
+
+/** "This month", then each earlier month by name, as WhatsApp heads its media. */
+function byMonth<T extends { createdAt: string }>(items: T[], lang: Lang, thisMonth: string) {
+  const now = new Date(), out: Array<{ title: string; items: T[] }> = [];
+  for (const it of items) {
+    const d = toDate(it.createdAt);
+    const title = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() ? thisMonth
+      : d.toLocaleDateString(intlLocale(lang), d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+    const last = out[out.length - 1];
+    if (last && last.title === title) last.items.push(it); else out.push({ title, items: [it] });
+  }
+  return out;
+}
+
+/** Media, links and docs: three tabs, each grouped by month, newest first. Picking one shows it in the chat. */
+function MediaPanel({ gallery, msgs, onJump }: { gallery: GalleryItem[]; msgs: Message[]; onJump: (id: number) => void }) {
+  const { t, lang } = useI18n();
+  const [tab, setTab] = useState<'media' | 'docs' | 'links'>('media');
+  const newest = <T extends { createdAt: string }>(a: T[]) => [...a].sort((x, y) => toDate(y.createdAt).getTime() - toDate(x.createdAt).getTime());
+  const media = newest(gallery.filter(g => g.kind !== 'file'));
+  const docs = newest(gallery.filter(g => g.kind === 'file'));
+  const links = useMemo(() => newest(msgs.flatMap(m => {
+    if (m.deleted || !m.body) return [];
+    const seen = new Set<string>();
+    return splitLinks(plainText(m.body)).filter(p => p.href && !seen.has(p.href) && seen.add(p.href))
+      .map(p => ({ id: `${m.id}-${p.href}`, href: p.href!, messageId: m.id, createdAt: m.createdAt,
+        title: m.card && typeof m.card === 'object' && m.card.type === 'link' && m.card.url.replace(/\/$/, '') === p.href!.replace(/\/$/, '') ? m.card.title : '' }));
+  })), [msgs]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const tabs = [['media', t.mediaTabs.media], ['docs', t.mediaTabs.docs], ['links', t.mediaTabs.links]] as const;
+  const head = (title: string) => <h3 className="px-6 pt-5 pb-3 text-preview font-medium text-muted">{title}</h3>;
+  const empty = (word: string) => <p className="px-10 pt-14 text-center text-body text-muted">{word}</p>;
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  return (
+    <>
+      <div role="tablist" aria-label={t.mediaTitle} className="sticky top-0 z-10 flex bg-paper border-b border-line">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`flex-1 h-12 text-body font-medium border-b-[3px] transition-colors duration-[var(--dur-instant)] ${tab === k ? 'border-[var(--color-brand)] text-[var(--color-brand)]' : 'border-transparent text-muted hover:text-ink'}`}>{label}</button>
+        ))}
+      </div>
+      {tab === 'media' && (media.length === 0 ? empty(t.noMedia) : byMonth(media, lang, t.facet.month).map(g => (
+        <section key={g.title}>
+          {head(g.title)}
+          <ul className="grid grid-cols-3 gap-1 px-4">
+            {g.items.map(it => (
+              <li key={it.id}>
+                <button type="button" title={it.name ?? ''} onClick={() => onJump(it.messageId)}
+                  className="relative block w-full aspect-square overflow-hidden rounded-md bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]">
+                  <img alt={it.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(it, '120px')} />
+                  {it.kind === 'video' && <span className="absolute bottom-1 start-1 w-6 h-6 rounded-full bg-black/50 text-white flex items-center justify-center"><Icon name="play" className="w-3 h-3" /></span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )))}
+      {tab === 'docs' && (docs.length === 0 ? empty(t.noDocs) : byMonth(docs, lang, t.facet.month).map(g => (
+        <section key={g.title}>
+          {head(g.title)}
+          <ul className="px-4 space-y-2">
+            {g.items.map(it => (
+              <li key={it.id} className="flex items-center gap-3 rounded-lg bg-[var(--color-input)] px-3 py-2.5">
+                <span className="w-10 h-10 shrink-0 rounded-md bg-paper text-muted flex items-center justify-center"><Icon name="file" className="w-5 h-5" /></span>
+                <button type="button" onClick={() => onJump(it.messageId)} className="min-w-0 flex-1 text-start">
+                  <span dir="auto" className="block truncate text-body text-ink">{it.name ?? t.fileWord}</span>
+                  <span className="block text-preview text-muted">{fmtSize(it.size)} · {toDate(it.createdAt).toLocaleDateString(intlLocale(lang))}</span>
+                </button>
+                <a href={`/api/media/${it.id}`} download={it.name ?? 'file'} aria-label={t.download} title={t.download}
+                  className="w-9 h-9 shrink-0 rounded-full text-muted hover:bg-[var(--color-selected)] flex items-center justify-center"><Icon name="down" className="w-5 h-5" /></a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )))}
+      {tab === 'links' && (links.length === 0 ? empty(t.noLinks) : byMonth(links, lang, t.facet.month).map(g => (
+        <section key={g.title}>
+          {head(g.title)}
+          <ul className="px-4 space-y-2">
+            {g.items.map(it => (
+              <li key={it.id} className="flex items-center gap-3 rounded-lg bg-[var(--color-input)] px-3 py-2.5">
+                <span className="w-10 h-10 shrink-0 rounded-md bg-paper text-muted flex items-center justify-center"><Icon name="link" className="w-5 h-5" /></span>
+                <button type="button" onClick={() => onJump(it.messageId)} className="min-w-0 flex-1 text-start">
+                  <span dir="auto" className="block truncate text-body text-ink">{it.title || host(it.href)}</span>
+                  <span dir="ltr" className="block truncate text-preview text-[var(--color-brand)]">{it.href}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )))}
+    </>
+  );
 }

@@ -1,26 +1,58 @@
+import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { Tabs as TabBar, type Tab } from '../../src/Tabs';
 import { useSession } from '../../src/session';
 import { usePalette } from '../../src/theme';
+import { t } from '../../src/i18n';
+
+// The chat list opens first, though Family sits before it on the iPhone's bar (WhatsApp's order).
+// The system sizes each tab to its label: room either side spreads three tabs across the bar as WhatsApp's five fill it.
+const wide = (label: string) => `\u2002${label}\u2002`;
+
+export const unstable_settings = { initialRouteName: 'index' };
 
 // Route name ↔ tab. The chat list is the index route, so tamtim:// opens on it.
-const tabOf: Record<string, Tab> = { index: 'chats', memory: 'memory', you: 'you' };
-const routeOf: Record<Tab, string> = { chats: 'index', memory: 'memory', you: 'you' };
+const tabOf: Record<string, Tab> = { index: 'chats', memory: 'family', you: 'settings' };
+const routeOf: Record<Tab, string> = { chats: 'index', family: 'memory', settings: 'you' };
 
-/** The three tabs, drawn with the app's own bar (the web's icons, labels and soft pill), with a quick cross-fade between them. */
+/** The three tabs, drawn with the app's own bar, with a quick cross-fade between them. */
 export default function TabsLayout() {
   const p = usePalette();
   const { unread } = useSession();
+  // The iPhone: the system's own tab bar, so it is the iOS 26 Liquid Glass bar WhatsApp has, with its glass lens that
+  // slides and bends the light between tabs (a drawn copy never moves like it).
+  if (Platform.OS === 'ios') {
+    return (
+      <NativeTabs tintColor={p.ink} iconColor={{ default: p.muted, selected: p.ink }} badgeBackgroundColor={p.brand}
+        labelStyle={{ default: { color: p.muted }, selected: { color: p.ink } }} minimizeBehavior="never">
+        <NativeTabs.Trigger name="memory">
+          <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
+          <NativeTabs.Trigger.Label>{wide(t.tabFamily)}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="index">
+          <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left.and.bubble.right', selected: 'bubble.left.and.bubble.right.fill' }} />
+          <NativeTabs.Trigger.Label>{wide(t.tabChats)}</NativeTabs.Trigger.Label>
+          {!!unread && <NativeTabs.Trigger.Badge>{unread > 99 ? '99+' : String(unread)}</NativeTabs.Trigger.Badge>}
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="you">
+          <NativeTabs.Trigger.Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
+          <NativeTabs.Trigger.Label>{wide(t.settingsTab)}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    );
+  }
   return (
     <Tabs
       screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: p.paper } }}
-      tabBar={({ state, navigateToTab }) => (
+      // On Android, Settings is a page behind the chat list's ⋮ (as in WhatsApp), so it has a back arrow and no bar.
+      tabBar={({ state, navigateToTab }) => Platform.OS === 'android' && state.routes[state.index].name === 'you' ? null : (
         <TabBar tab={tabOf[state.routes[state.index].name] ?? 'chats'} unread={unread}
           onPick={t => { const r = state.routes.find(x => x.name === routeOf[t]); if (r) navigateToTab(r.key); }} />
       )}>
       <Tabs.Screen name="index" />
-      <Tabs.Screen name="memory" />
-      <Tabs.Screen name="you" />
+      <Tabs.Screen name="memory" options={{ sceneStyle: { backgroundColor: p.inset } }} />
+      <Tabs.Screen name="you" options={{ sceneStyle: { backgroundColor: p.inset } }} />
     </Tabs>
   );
 }

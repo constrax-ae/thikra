@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Delete",
+ "linkedDevices": "Linked devices",
+ "blockedPeople": "Blocked",
+ "contactInfo": "Contact info",
+ "groupsInCommon": "Groups in common",
+ "groupPermissions": "Group permissions",
+ "messageBtn": "Message",
+ "searchInChat": "Search",
+ "tabFamily": "Family",
+ "muteChat": "Mute",
+ "moreActions": "More",
  "name": "Your name",
  "chats": "Chats",
  "noChats": "No chats yet",
@@ -134,5 +145,9 @@
  "languageTitle": "Language",
  "searchLanguage": "Search for a language",
  "restartForDirection": "Close and reopen the app to switch the layout direction for this language.",
- "opensLabel": "Opens"
+ "opensLabel": "Opens",
+ "starredSkipped": "Starred messages in {n} of your encrypted chats are not listed here, because the server cannot read them: open the chat, tap its name at the top and choose Starred messages.",
+ "storeLarge": "Larger than 5 MB",
+ "pushToggle": "Notifications on this phone",
+ "sendToTitle": "Send to"
 }

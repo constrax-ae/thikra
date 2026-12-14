@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Apagar",
+ "linkedDevices": "Aparelhos conectados",
+ "blockedPeople": "Bloqueados",
+ "contactInfo": "Dados do contato",
+ "groupsInCommon": "Grupos em comum",
+ "groupPermissions": "Permissões do grupo",
+ "messageBtn": "Mensagem",
+ "searchInChat": "Pesquisar",
+ "tabFamily": "Família",
+ "muteChat": "Silenciar",
+ "moreActions": "Mais",
  "name": "Seu nome",
  "chats": "Conversas",
  "noChats": "Nenhuma conversa ainda",
@@ -134,5 +145,9 @@
  "languageTitle": "Idioma",
  "searchLanguage": "Buscar um idioma",
  "restartForDirection": "Feche e abra o app de novo para mudar a direção do layout deste idioma.",
- "opensLabel": "Abre"
+ "opensLabel": "Abre",
+ "starredSkipped": "As mensagens favoritas de {n} das suas conversas encriptadas não aparecem aqui, porque o servidor não as consegue ler: abra a conversa, toque no nome em cima e escolha lá as mensagens favoritas.",
+ "storeLarge": "Maiores que 5 MB",
+ "pushToggle": "Notificações neste telefone",
+ "sendToTitle": "Enviar para"
 }

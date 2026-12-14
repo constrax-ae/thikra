@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, type CircleDetail } from './api';
 import { iso, t, ltr } from './i18n';
 import { Icon } from './icons';
-import { Badge, Button, Card, ListRow, Muted, Sheet, Txt } from './ui';
+import { Avatar, Badge, Button, Card, ListRow, Muted, Row, Sheet, Txt } from './ui';
 import { askConfirm } from './feedback';
 import { font, radius, space, usePalette } from './theme';
 import { fmtBytes, PlansScreen } from './Plans';
@@ -87,24 +87,19 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   }
   const years = (x: Person) => [x.birthDate?.slice(0, 4), x.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
-  const input = { height: 48, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper };
+  const input = { height: 48, borderRadius: 12, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill };
 
   return (
     <Card padded={false}>
-      <View style={{ padding: space.lg, paddingBottom: space.sm, gap: 4 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Txt weight="medium" style={{ flex: 1 }}>{t.peopleTitle}</Txt>
-          {people.length > 0 && <Badge tone="neutral">{people.length}</Badge>}
-        </View>
-        <Muted style={{ fontSize: 12, lineHeight: 18 }}>{t.peopleNote}</Muted>
+      {/* The page's own title already names it: here only what the record is for, as a group's note. */}
+      <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm }}>
+        <Muted style={{ fontSize: 13, lineHeight: 18 }}>{t.peopleNote}</Muted>
       </View>
       {people.map(x => (
         <Pressable key={x.id} disabled={!manager} onPress={() => open(x)} accessibilityRole={manager ? 'button' : undefined} accessibilityLabel={x.name}
           style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm + 2,
-            borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }, pressed && { backgroundColor: p.greenSoft }]}>
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: x.deathDate ? p.line : p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name={x.deathDate ? 'memory' : 'you'} size={17} color={x.deathDate ? p.muted : p.green} />
-          </View>
+            borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }, pressed && { backgroundColor: p.pressed }]}>
+          <View style={{ opacity: x.deathDate ? 0.55 : 1 }}><Avatar name={x.name} size={40} /></View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt weight="medium" numberOfLines={1}>{x.name}{x.deathDate ? <Text style={{ fontSize: 12, color: p.muted }}>{`  · ${t.personDeceased}`}</Text> : null}</Txt>
             {!!(x.relation || years(x) || x.userId) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[x.relation, years(x), x.userId ? t.linkedAccount : ''].filter(Boolean).join(' · ')}</Muted>}
@@ -113,8 +108,8 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
         </Pressable>
       ))}
       {manager && (
-        <View style={{ padding: space.md, borderTopWidth: people.length ? StyleSheet.hairlineWidth : 0, borderTopColor: p.line }}>
-          <Button label={t.addPerson} icon="plus" kind="ghost" onPress={() => open('new')} />
+        <View style={{ borderTopWidth: people.length ? StyleSheet.hairlineWidth : 0, borderTopColor: p.line }}>
+          <Row icon="plus-circle" action label={t.addPerson} onPress={() => open('new')} />
         </View>
       )}
 

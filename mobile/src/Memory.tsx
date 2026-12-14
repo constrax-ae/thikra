@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { live } from './live';
 import { Aurora, BRAND_DEEP } from './Aurora';
 import { Storage } from 'expo-sqlite/kv-store';
+import { TAB_SPACE } from './Tabs';
 
 const MEM_KEY = 'thekra.memory';
 import { alignOwn } from './textDir';
-import { Animated, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, type Chat } from './api';
+import { api, mediaSource, type Chat } from './api';
+import { openSealed } from './nav';
 import { locale, t } from './i18n';
-import { AppHeader, Avatar, Card, Eyebrow, FadeIn, HeroArt, IconTile, TimelineSkeleton, Muted, Press, Txt } from './ui';
+import { Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
 import { elevation, radius, space, usePalette, NATIVE_DRIVER } from './theme';
@@ -52,6 +56,24 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
     api<Chat[]>('/circles').then(l => setCircles(l.filter(c => c.kind === 'circle'))).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
+  // Up to date the moment it is looked at: again every time the tab is opened, and, while it is open, a moment after any
+  // new message in a family circle (the agent may just have documented it; it decides within a second or two).
+  // Back on the tab: refreshed after the tab bar has finished moving, so the switch stays smooth. The first time, at once.
+  const seen = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (!seen.current) { seen.current = true; void load(); return; }
+    const tm = setTimeout(() => { void load(); }, 450);
+    return () => clearTimeout(tm);
+  }, [load]));
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = live.on(f => {
+      if (f.t !== 'msg' && f.t !== 'changed' && f.t !== 'circle') return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { void load(); }, 1500);
+    });
+    return () => { off(); if (timer) clearTimeout(timer); };
+  }, [load]);
 
   // Grouped by month, newest first, as the server sends them.
   const groups = (list ?? []).reduce<Array<[string, Entry[]]>>((acc, e) => {
@@ -62,12 +84,44 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
   const open = (id: number) => { const c = circles.find(x => x.id === id); if (c) onOpenCircle?.({ ...c, openArchive: true }); };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: p.paper, marginTop: inset.top }}
-      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg }}
+    <ScrollView style={{ flex: 1, backgroundColor: p.inset, marginTop: inset.top }}
+      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl + TAB_SPACE, gap: space.lg }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
 
-      <AppHeader eyebrow={t.memEyebrow} title={t.memoryTitle} sub={t.memoryIntro} />
+      <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{t.tabFamily}</Txt>
       <Notices />
+
+      {/* The family's chats and letters first; the archive they build up is below. */}
+      <Card padded={false} style={{ overflow: 'hidden' }}>
+        {circles.map(c => (
+          <Pressable key={c.id} onPress={() => onOpenCircle?.(c)} accessibilityRole="button" accessibilityLabel={c.name}
+            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.md }, pressed && { backgroundColor: p.pressed }]}>
+            <Avatar name={c.name} kind="circle" round size={46} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.md, paddingEnd: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+              <View style={{ flex: 1 }}>
+                <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{c.name}</Txt>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <AgentDot on={!!c.agentActive} />
+                  <Muted>{c.agentActive ? t.memAgentOnShort : t.memoryAgentOff}</Muted>
+                </View>
+              </View>
+              <Pressable onPress={() => onOpenCircle?.({ ...c, openArchive: true })} accessibilityRole="button" accessibilityLabel={`${t.openArchive} ${c.name}`} hitSlop={10}
+                style={{ paddingVertical: space.sm }}><Txt size="small" weight="medium" color="green">{t.openArchive}</Txt></Pressable>
+            </View>
+          </Pressable>
+        ))}
+        <Pressable onPress={() => openSealed()} accessibilityRole="button" accessibilityLabel={t.sealedTitle}
+          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md }, pressed && { backgroundColor: p.pressed }]}>
+          <View style={{ width: 46, alignItems: 'center' }}><Icon name="envelope" size={24} color={p.muted} /></View>
+          <Txt weight="medium" style={{ flex: 1, fontSize: 17 }}>{t.sealedTitle}</Txt>
+          <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />
+        </Pressable>
+      </Card>
+
+      <View style={{ gap: 2 }}>
+        <Txt weight="bold" accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30 }}>{t.memoryTitle}</Txt>
+        <Muted>{t.memoryIntro}</Muted>
+      </View>
 
       {/* At a glance: how much the family has kept so far. */}
       {!!list?.length && (
@@ -95,29 +149,6 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
           ))}
         </View>
       ))}
-
-      {circles.length > 0 && (
-        <View style={{ gap: space.sm, marginTop: space.sm }}>
-          <Eyebrow>{t.memoryCircles}</Eyebrow>
-          {circles.map((c, i) => (
-            <FadeIn key={c.id} delay={i * 50}>
-              <Press onPress={() => onOpenCircle?.({ ...c, openArchive: true })} scaleTo={0.98} label={c.name}
-                style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg + 2, backgroundColor: p.card,
-                  borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }, elevation(p, 1)]}>
-                <Avatar name={c.name} kind="circle" size={42} />
-                <View style={{ flex: 1 }}>
-                  <Txt weight="medium" numberOfLines={1}>{c.name}</Txt>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                    <AgentDot on={!!c.agentActive} />
-                    <Muted>{c.agentActive ? t.memAgentOnShort : t.memoryAgentOff}</Muted>
-                  </View>
-                </View>
-                <Txt size="small" weight="medium" color="green">{t.openArchive}</Txt>
-              </Press>
-            </FadeIn>
-          ))}
-        </View>
-      )}
     </ScrollView>
   );
 }
@@ -152,7 +183,7 @@ function Moment({ e, first, last, onPress }: { e: Entry; first: boolean; last: b
           the card's category label (card padding 14 + half the 24pt label = 26, minus half the dot). */}
       <View style={{ width: 14 }}>
         <View style={{ position: 'absolute', left: 6, width: 2, backgroundColor: '#c79a3b59', top: first ? 26 : 0, ...(last ? { height: first ? 0 : 26 } : { bottom: -space.md }) }} />
-        <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.paper }} />
+        <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
       </View>
       <Press onPress={onPress} scaleTo={0.98} label={e.title}
         style={[{ flex: 1, padding: space.md + 2, borderRadius: radius.lg + 2, backgroundColor: p.card,
@@ -247,7 +278,7 @@ function MemoryEmpty({ noCircles }: { noCircles: boolean }) {
       <View style={{ alignSelf: 'stretch', gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, paddingTop: space.lg }}>
         <Eyebrow>{t.memHowTitle}</Eyebrow>
         {steps.map((s, i) => (
-          <FadeIn key={i} delay={140 + i * 70} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md + 2, backgroundColor: p.paper }}>
+          <FadeIn key={i} delay={140 + i * 70} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md + 2, backgroundColor: p.fill }}>
             <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
               <Txt size="small" weight="heavy" color="green">{i + 1}</Txt>
             </View>

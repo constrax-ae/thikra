@@ -4,7 +4,7 @@ import { alignOwn } from './textDir';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, type Chat, type CircleDetail, type Me, type Msg, mediaSource } from './api';
@@ -12,7 +12,8 @@ import { Bubble, DayDivider, SystemNote, toDate } from './Bubble';
 import { setVoiceOrder } from './Voice';
 import { ForwardSheet, InfoSheet, MessageActions } from './MessageActions';
 import { TodayBanner } from './CircleExtras';
-import { AttachMenu, AttachTray, type Picked, type UploadState } from './Attach';
+import { AttachPanel, AttachTray, usePick, type Picked, type UploadState } from './Attach';
+import { takeHandoff } from './nav';
 import { discard as discardUpload, retry as retryUpload, useUploads } from './uploads';
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
@@ -23,7 +24,7 @@ import { firstLink } from '../../core/links';
 import { beginShare } from './livelocation';
 import { Recorder, readVoiceDraft, type VoiceDraft } from './Recorder';
 import { Archive } from './Archive';
-import { CircleSettings } from './CircleSettings';
+import { ChatInfo, infoTitle, type InfoPage } from './ChatInfo';
 import { live } from './live';
 import { E2eeError, NetError, e2eeProblem, getE2ee, onChatChange, openDirect, useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
@@ -31,7 +32,6 @@ import { toast } from './feedback';
 import { typingLabel, useTyping } from './typing';
 import { getSending } from './sending';
 import { RequestBar } from './Requests';
-import { ChatOptions } from './ChatOptions';
 import { Wallpaper } from './Wallpaper';
 import { Viewer, type ViewerItem } from './Viewer';
 import { VideoPlayer } from './VideoPlayer';
@@ -39,11 +39,11 @@ import { mentionQuery, mentionedIds, pickMention } from '../../core/mentions';
 import { plainText } from '../../core/format';
 import { Storage } from 'expo-sqlite/kv-store';
 import { ChatSecuritySheet, NoticeLine, useNotices } from './Security';
-import { cardWord, systemText, t, locale, ltr, lang, isRtl } from './i18n';
+import { cardWord, iso, systemText, t, locale, ltr, lang, isRtl } from './i18n';
 import { usePresence } from './presence';
 import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
-import { Avatar, Badge, Button, IconButton, Muted, Sheet, Txt } from './ui';
+import { Avatar, Button, IconButton, Muted, Sheet, Txt, SheetRow } from './ui';
 import { dur, elevation, font, radius, space, useIsDark, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 type Tab = 'chat' | 'archive' | 'settings';
@@ -112,7 +112,6 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const removed = !e2ee && e2eeProblem() === 'device_revoked';
   const [encState, setEncState] = useState<'ok' | 'stuck' | 'waiting' | 'not_member'>('ok');
   const [security, setSecurity] = useState(false);
-  const [profile, setProfile] = useState(false);
   const [infoFor, setInfoFor] = useState<Msg | null>(null);
   const [viewing, setViewing] = useState(-1);
   const [playing, setPlaying] = useState<import('./api').Attachment | null>(null);
@@ -182,7 +181,25 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     const id = setTimeout(() => { try { if (text.trim() && !editing) Storage.setItemSync(draftKey, text); else Storage.removeItemSync(draftKey); } catch { /* no draft, the chat still works */ } }, 400);
     return () => clearTimeout(id);
   }, [text, editing, enc, draftKey]);
+  const [sharing, setSharing] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
+  // The panel takes the keyboard's place, and the keyboard takes it back.
+  const toggleAttach = () => { if (attachOpen) { setAttachOpen(false); composer.current?.focus(); } else { composer.current?.blur(); Keyboard.dismiss(); setSharing(false); setAttachOpen(true); } };
+  const openStickers = () => { if (sharing) { setSharing(false); composer.current?.focus(); return; } composer.current?.blur(); Keyboard.dismiss(); setAttachOpen(false); setSharing(true); };
+  const pickFrom = usePick(items => { setAttachOpen(false); setPicked(items); });
+  // Photos taken from the chat list's camera, for this chat: straight to the send screen, once the chat has drawn.
+  useEffect(() => {
+    const brought = takeHandoff<Picked>(chat.id);
+    if (!brought?.length) return;
+    const tm = setTimeout(() => setPicked(brought), 400);
+    return () => clearTimeout(tm);
+  }, [chat.id]);
+  // Android's back key closes the panel before it leaves the chat.
+  useEffect(() => {
+    if (!attachOpen && !sharing) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setAttachOpen(false); setSharing(false); return true; });
+    return () => sub.remove();
+  }, [attachOpen, sharing]);
   const [picked, setPicked] = useState<Picked[]>([]);
   const [polling, setPolling] = useState(false);
   // Chat lock: the gate before locking (or before showing a locked chat that is not open on this phone).
@@ -193,7 +210,6 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     try { await api(`/circles/${chat.id}/prefs`, { method: 'PATCH', body: { locked: lock } }); await loadDetail(); toast(lock ? t.priv.lockChat : t.priv.unlockChat); }
     catch { toast(t.failed); }
   }
-  const [sharing, setSharing] = useState(false);
   const [placing, setPlacing] = useState(false);   // the location sheet
   const [carding, setCarding] = useState(false);   // the contact sheet
   // A recording left unsent in this chat comes back, ready to listen to and send or delete (the web's voice drafts).
@@ -223,6 +239,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const [starredOnly, setStarredOnly] = useState(false);   // the search panel's "Starred" view
   // Scrolled up into the past: a round "jump to the latest" button, as on the web.
   const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [page, setPage] = useState<InfoPage>(chat.openInvite ? 'invite' : 'home');
   const [tab, setTab] = useState<Tab>(chat.openInvite ? 'settings' : chat.openArchive ? 'archive' : 'chat');
   const list = useRef<FlatList<Msg>>(null);
   const sending = useRef(false);
@@ -238,13 +255,16 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   useEffect(() => { void loadStars(); }, [loadStars]);
   // Roles and members change without a live event (a transfer, a promotion on another phone):
   // opening Settings always shows the circle as it is now.
+  // One step back inside the info pages, then to the chat.
+  const backOne = () => { if (tab === 'settings' && page !== 'home') setPage('home'); else setTab('chat'); };
+  const openInfo = (to: InfoPage = 'home') => { setOptions(false); setPage(to); setTab('settings'); };
   useEffect(() => { if (tab === 'settings') void loadDetail(); }, [tab]);
   // Android's back button / gesture: from group info or the archive it returns to the chat, as the arrow at the top does.
   useEffect(() => {
     if (tab === 'chat') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setTab('chat'); return true; });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { backOne(); return true; });
     return () => sub.remove();
-  }, [tab]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, page]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDetail = useCallback(() => api<CircleDetail>(`/circles/${chat.id}`).then(d => { detailCache.set(chat.id, d); setDetail(d); }).catch(() => {}), [chat.id]);
 
@@ -377,7 +397,6 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     try { await api(`/users/${other.id}/block`, { body: { on } }); } catch { setBlocked(!on); }
   }
   const toggleBlock = () => (blocked ? void setBlock(false) : void askConfirm({ title: t.block, body: t.req.blockConfirm.replace('{name}', other?.name ?? ''), ok: t.block, danger: true }).then(yes => { if (yes) void setBlock(true); }));
-  const tabs: Tab[] = kind === 'direct' ? ['chat'] : kind === 'group' ? ['chat', 'settings'] : ['chat', 'archive', 'settings'];
 
   // A group where only admins send: members see a notice instead of the message box.
   const adminsOnly = kind !== 'direct' && detail?.sendPolicy === 'admins' && detail.role !== 'owner' && detail.role !== 'admin';
@@ -388,7 +407,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   async function sendCard(card: { type: 'sticker'; pack: string; id: string } | { type: 'gif'; id: string } | { type: 'contact'; name: string; phones: string[] }
     | { type: 'location'; lat: number; lng: number; accuracy: number | null; label: string | null }) {
     const quote = replyTo;
-    setSharing(false); setReplyTo(null); setPlacing(false); setCarding(false);
+    setReplyTo(null); setPlacing(false); setCarding(false);
     try {
       if (enc) {
         if (card.type === 'gif') { toast(t.noGifEnc); return; }
@@ -454,25 +473,30 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // drawn are unmeasured, so the first scroll can land a screen away (#21). On a miss: move near it by the average
   // height, then aim again once those rows are drawn, a few times. The message then glows briefly so the eye finds it.
   const [flash, setFlash] = useState<number | null>(null);
-  const aim = useRef({ index: -1, tries: 0 });
-  const jumpTo = (id: number) => {
+  const aim = useRef({ index: -1, tries: 0, instant: false });
+  // Opened on one message (a star, a search hit): the list is placed there unseen and then shown, so it opens AT the
+  // message instead of scrolling to it.
+  const [aiming, setAiming] = useState(!!focusId);
+  useEffect(() => { if (!aiming) return; const tm = setTimeout(() => setAiming(false), 2500); return () => clearTimeout(tm); }, [aiming]);   // never left hidden
+  const jumpTo = (id: number, instant = false) => {
     setSearching(false); setQuery('');
     const index = rev.findIndex(m => m.id === id);
-    if (index < 0) return;
-    aim.current = { index, tries: 0 };
-    setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 }), 80);
+    if (index < 0) { setAiming(false); return; }
+    aim.current = { index, tries: 0, instant };
+    setTimeout(() => list.current?.scrollToIndex({ index, animated: !instant, viewPosition: 0.4 }), instant ? 0 : 80);
+    if (instant) setTimeout(() => setAiming(false), 260);
     setFlash(id); setTimeout(() => setFlash(f => (f === id ? null : f)), 2000);
   };
   const missed = (e: { index: number; averageItemLength: number }) => {
     list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false });
     if (aim.current.index !== e.index || aim.current.tries++ >= 5) return;
-    setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: true, viewPosition: 0.4 }), 220);
+    setTimeout(() => list.current?.scrollToIndex({ index: e.index, animated: !aim.current.instant, viewPosition: 0.4 }), aim.current.instant ? 60 : 220);
   };  // Opened for one message (a reminder rang): go to it once the messages are there.
   const focused = useRef(false);
   useEffect(() => {
     if (!focusId || focused.current || !loaded || !rev.some(m => m.id === focusId)) return;
     focused.current = true;
-    jumpTo(focusId);
+    jumpTo(focusId, true);
   }, [focusId, loaded, rev]);   // eslint-disable-line react-hooks/exhaustive-deps
 
 
@@ -502,7 +526,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     .map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))).reverse(), [shown]);
   const photos = useMemo<ViewerItem[]>(() => shown.flatMap(m => (m.attachments ?? []).filter(a => a.kind === 'image' && !a.localUri && a.id > 0).map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))), [shown]);
   const typingNow = typingLabel(typersOf(chat.id), t, kind !== 'direct');
-  const subtitle = kind === 'direct' ? '' : members.length === 1 ? t.oneMember : `${members.length || chat.members || 1} ${t.members}`;
+  // A group says who is in it, by first name, the way WhatsApp does; until that is loaded, how many.
+  const subtitle = kind === 'direct' ? '' : members.length > 1 ? [...members.filter(m => m.id !== me.id).map(m => iso(m.name.trim().split(/\s+/)[0] ?? m.name)), t.you].join(isRtl ? '، ' : ', ')
+    : (members.length || chat.members || 1) === 1 ? t.oneMember : `${chat.members} ${t.members}`;
   const sameBlock = (a?: Msg, b?: Msg) =>
     !!a && !!b && a.kind !== 'system' && b.kind !== 'system' && a.userId === b.userId &&
     Math.abs(toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime()) < 5 * 60_000;
@@ -527,39 +553,31 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           </View>
         ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
-          <IconButton name="arrow-back" label={t.back} onPress={tab === 'chat' ? onBack : () => setTab('chat')} />
+          <Pressable onPress={tab === 'chat' ? onBack : backOne} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10} style={{ width: 30, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+            {ios ? <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={30} color={p.ink} strokeWidth={2} /></View> : <Icon name="arrow-back" size={24} color={p.ink} />}
+          </Pressable>
           {/* Tapping the photo or name opens the group's info and settings (as in WhatsApp); back returns to the chat. */}
           {tab !== 'chat' ? (
             <Txt accessibilityRole="header" size="bodyLg" weight="heavy" numberOfLines={1} style={{ flex: 1 }}>
-              {tab === 'archive' ? t.archiveTab : kind === 'group' ? t.groupInfo : t.circleInfo}
+              {tab === 'archive' ? t.archiveTab : infoTitle(page, kind)}
             </Txt>
           ) : (
-          <Pressable disabled={tabs.length < 2 && !other} onPress={() => (other ? setProfile(true) : setTab('settings'))} accessibilityRole="button" accessibilityLabel={other ? detail?.name ?? chat.name : `${detail?.name ?? chat.name} · ${t.settingsTab}`}
+          <Pressable onPress={() => openInfo()} accessibilityRole="button" accessibilityLabel={other ? detail?.name ?? chat.name : `${detail?.name ?? chat.name} · ${t.settingsTab}`}
             style={({ pressed }) => ({ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: pressed ? 0.6 : 1 })}>
-          <Avatar name={detail?.name ?? chat.name} kind={kind} size={42} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
+          <Avatar name={detail?.name ?? chat.name} kind={kind} round size={38} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            {enc && other ? (
-              // One to one and encrypted: the lock sits by the name (it still opens the security panel), so the line under
-              // the name has its full width for "last seen today at 2:49 pm".
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Txt size="bodyLg" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{detail?.name ?? chat.name}</Txt>
-                <Pressable onPress={() => setSecurity(true)} accessibilityRole="button" accessibilityLabel={t.e2ee.headerMore} hitSlop={8}>
-                  <Icon name="lock" size={13} color={p.green} />
-                </Pressable>
-              </View>
-            ) : <Txt size="bodyLg" weight="medium" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{detail?.name ?? chat.name}</Txt>}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Txt weight="bold" numberOfLines={1} style={{ flexShrink: 1, fontSize: 17, lineHeight: 22 }}>{detail?.name ?? chat.name}</Txt>
+              {/* The memory keeper is on in this family chat: one small gold spark, so the name keeps its room. */}
+              {kind === 'circle' && !!detail?.agentActive && <Icon name="sparkle" size={14} color={p.gold} label={t.agentDocumenting} />}
+            </View>
             {typingNow ? (
-              <Txt size="caption" color="green" numberOfLines={1} accessibilityLiveRegion="polite">{typingNow}</Txt>
-            ) : enc && !other ? (
-              <Pressable onPress={() => setSecurity(true)} accessibilityRole="button" accessibilityLabel={t.e2ee.headerMore} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Icon name="lock" size={12} color={p.green} />
-                <Txt size="caption" color="green" numberOfLines={1} style={{ flexShrink: 1 }}>{subtitle ? `${t.encPrivate} · ${subtitle}` : t.encPrivate}</Txt>
-              </Pressable>
+              <Txt color="green" numberOfLines={1} accessibilityLiveRegion="polite" style={{ fontSize: 12.5, lineHeight: 16 }}>{typingNow}</Txt>
             ) : other ? (!!presenceLine && (
               // The column's full width, not the text's measured one: Android measures mixed Arabic and digits ("2:49 م") a
               // little short and cut the line although the space was there.
-              <Txt size="caption" color={presence?.online ? 'green' : 'muted'} numberOfLines={1} style={{ alignSelf: 'stretch' }}>{presenceLine}</Txt>))
-              : !!subtitle && <Muted numberOfLines={1}>{subtitle}</Muted>}
+              <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: 12.5, lineHeight: 16 }}>{presenceLine}</Txt>))
+              : !!subtitle && <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: 12.5, lineHeight: 16 }}>{subtitle}</Txt>}
             {!!detail?.disappearSeconds && !typingNow && (
               // Disappearing messages are on: said under the name, as the web's badge does.
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -570,22 +588,22 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           </View>
           </Pressable>
           )}
-          {kind === 'circle' && !!detail?.agentActive && <View style={{ marginEnd: tab === 'chat' ? 0 : space.sm }}><Badge tone="warn">{t.agentDocumenting}</Badge></View>}
-          {/* The tools sit close together (40 wide, no gap; still a 46-pt touch area with the hit slop) so the name keeps
-              room: with the gaps of 44-wide buttons a circle's name was cut to "QA Andr…" (#31). */}
-          {tab === 'chat' && (
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              {kind === 'circle' && <IconButton size={40} name="archive" label={t.archiveTab} onPress={() => setTab('archive')} />}
-              <IconButton size={40} name={searching ? 'x' : 'search'} label={t.searchChats} onPress={() => { setSearching(v => !v); setQuery(''); setStarredOnly(false); }} active={searching} />
-              {!isRequest && <IconButton size={40} name="more" label={t.priv.chatOptions} onPress={() => { if (!detail) void loadDetail(); setOptions(true); }} />}
-            </View>
-          )}
+          {tab === 'chat' && (searching
+            ? <IconButton size={40} name="x" label={t.clearSearch} onPress={() => { setSearching(false); setQuery(''); setStarredOnly(false); }} />
+            : !isRequest && (
+              <Pressable onPress={() => { if (!detail) void loadDetail(); setOptions(true); }} accessibilityRole="button" accessibilityLabel={t.priv.chatOptions} hitSlop={8} style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name={ios ? 'more' : 'more-v'} size={24} color={p.ink} />
+              </Pressable>
+            ))}
         </View>
         )}
       </View>
 
       {tab === 'settings' ? (
-        <CircleSettings chat={chat} detail={detail} me={me} reload={loadDetail} openInvite={chat.openInvite} onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} onOpenChat={onOpenChat} encMedia={chat.encrypted ? encMedia : undefined} />
+        <ChatInfo chat={chat} detail={detail} me={me} page={page} setPage={setPage} reload={() => { void loadDetail(); }} presenceLine={presenceLine} blocked={blocked} onBlock={other ? toggleBlock : undefined}
+          onLock={lock => { if (!lock || chatLock.isUnlocked()) void setLocked(lock); else setGate('lock'); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
+          onSecurity={() => setSecurity(true)} onStarred={() => { setTab('chat'); setStarredOnly(true); setSearching(true); }} onCleared={() => { setTab('chat'); void reload(); toast(t.priv.clearHistory); }}
+          onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} />
       ) : tab === 'archive' ? (
         <Archive chat={chat} detail={detail} />
       ) : (
@@ -594,7 +612,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             <View style={{ backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line, padding: space.md, gap: space.sm, maxHeight: 280 }}>
               <View style={s.searchBox}>
                 <Icon name="search" size={18} color={p.muted} />
-                <TextInput autoFocus={!starredOnly} value={query} onChangeText={v => { setQuery(v); if (v) setStarredOnly(false); }} placeholder={t.searchChats} placeholderTextColor={p.muted}
+                <TextInput autoFocus={!starredOnly} value={query} onChangeText={v => { setQuery(v); if (v) setStarredOnly(false); }} placeholder={t.searchInChat} placeholderTextColor={p.muted}
                   style={{ flex: 1, fontSize: 15, ...font.regular, color: p.ink, paddingVertical: 8 }} returnKeyType="search" />
               </View>
               {/* The web's "Starred" view: every message you starred in this chat. */}
@@ -608,7 +626,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 ListEmptyComponent={looking ? <ActivityIndicator color={p.green} style={{ padding: space.sm }} /> : starredOnly ? <Muted style={{ textAlign: 'center', padding: space.sm }}>{t.starredNone}</Muted>
                   : query.trim() ? <Muted style={{ textAlign: 'center', padding: space.sm }}>{t.chatNoMatch}</Muted> : undefined}
                 renderItem={({ item: m }) => (
-                  <Pressable onPress={() => jumpTo(m.id)} style={({ pressed }) => [{ padding: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.greenSoft }]}>
+                  <Pressable onPress={() => jumpTo(m.id)} style={({ pressed }) => [{ padding: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.pressed }]}>
                     <Muted>{m.author} · {ltr(toDate(m.createdAt).toLocaleDateString(locale()))}</Muted>
                     <Txt size="small" numberOfLines={2}>{m.body ? plainText(m.body) : m.transcript}</Txt>
                   </Pressable>
@@ -623,11 +641,11 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             return (
               <Pressable onPress={() => { jumpTo(pm.id); setPinIdx(i => (i + 1) % visiblePins.length); }} accessibilityRole="button" accessibilityLabel={t.pinnedLabel}
                 style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm,
-                  backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }, pressed && { backgroundColor: p.greenSoft }]}>
-                <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: p.gold }} />
-                <Icon name="pin" size={16} color={p.goldDark} />
+                  backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }, pressed && { backgroundColor: p.pressed }]}>
+                <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: p.brand }} />
+                <Icon name="pin" size={16} color={p.green} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Txt size="caption" weight="heavy" style={{ color: p.goldDark }}>{t.pinnedLabel}{visiblePins.length > 1 ? ` ${Math.min(pinIdx, visiblePins.length - 1) + 1}/${visiblePins.length}` : ''}</Txt>
+                  <Txt size="caption" weight="heavy" style={{ color: p.green }}>{t.pinnedLabel}{visiblePins.length > 1 ? ` ${Math.min(pinIdx, visiblePins.length - 1) + 1}/${visiblePins.length}` : ''}</Txt>
                   <Txt size="small" numberOfLines={1}>{pm.waiting ? t.encWaiting : pm.undecryptable ? t.encCantRead : pm.kind === 'voice' ? t.voice : pm.body || pm.transcript || cardWord(pm.card?.type) || '📎'}</Txt>
                 </View>
               </Pressable>
@@ -653,7 +671,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             {/* Not loaded and nothing kept: the plain wall for the moment it takes (no placeholder bars), never "no messages". */}
             {!loaded && shown.length === 0 ? <View style={{ flex: 1 }} /> : (
               <FlatList
-                ref={list} data={rev} keyExtractor={m => m.cid ?? String(m.id)} inverted
+                ref={list} data={rev} keyExtractor={m => m.cid ?? String(m.id)} inverted style={aiming ? { opacity: 0 } : undefined}
                 onScroll={e => { const away = e.nativeEvent.contentOffset.y > 600; if (away !== awayFromLatest) setAwayFromLatest(away); }} scrollEventThrottle={100}
                 onScrollToIndexFailed={missed} extraData={flash}
                 contentContainerStyle={{ padding: space.md, paddingTop: space.lg, flexGrow: 1 }}
@@ -661,6 +679,13 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 // The phone's own notices for this chat (keys changed, a device waiting), at the newest end where they are seen.
                 ListHeaderComponent={notices.length ? (
                   <View>{notices.slice(-3).map(n => <NoticeLine key={n.id} n={n} me={me.id} circle={chat.id} names={new Map(members.map(x => [x.id, x.name]))} onCompare={() => setSecurity(true)} />)}</View>
+                ) : undefined}
+                // The oldest end: that nobody else can read this, in WhatsApp's yellow note. It opens the safety number.
+                ListFooterComponent={enc && shown.length > 0 ? (
+                  <Pressable onPress={() => setSecurity(true)} accessibilityRole="button" accessibilityHint={t.e2ee.headerMore}
+                    style={{ alignSelf: 'center', maxWidth: '88%', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: p.note, marginBottom: space.sm }}>
+                    <Text style={{ fontSize: 12.5, lineHeight: 17, ...font.regular, color: p.noteInk, textAlign: 'center' }}>{other ? t.e2ee.headerDirect : t.e2ee.headerGroup}</Text>
+                  </Pressable>
                 ) : undefined}
                 ListEmptyComponent={
                   <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingVertical: 80 }}>
@@ -682,10 +707,10 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                       <View>
                         {newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}
                         <View style={{ alignSelf: mineDel ? 'flex-end' : 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
-                          paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: p.line, maxWidth: '80%', backgroundColor: p.card }}>
-                          <Icon name="ban" size={14} color={p.muted} />
+                          paddingHorizontal: 10, paddingVertical: 7, borderRadius: ios ? 16 : 12, maxWidth: '80%', backgroundColor: mineDel ? p.mine : p.other }}>
+                          <Icon name="ban" size={15} color={mineDel ? p.mineMuted : p.muted} />
                           {/* No italic on Android: Tajawal has none, the slant is faked and Android then measures the line short. */}
-                          <Txt size="small" color="muted" style={{ flexShrink: 1, fontStyle: Platform.OS === 'ios' ? 'italic' : 'normal' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
+                          <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: Platform.OS === 'ios' ? 'italic' : 'normal' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
                         </View>
                       </View>
                     );
@@ -696,8 +721,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                     <View>
                       {newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}
                       {/* The glow of a message jumped to sits on the message only, not on the day label above it. */}
-                      <View style={m.id === flash ? { backgroundColor: p.greenSoft, borderRadius: radius.md } : undefined}>
-                      <Bubble
+                      <View>
+                      <Bubble glow={m.id === flash}
                         msg={m} mine={m.userId === me.id} dark={dark} p={p} meId={me.id} members={members}
                         showAuthor={newDay || !sameBlock(prev, m)} lastOfBlock={!sameBlock(m, next) || dayKey(next) !== dayKey(m)}
                         isGroup={kind !== 'direct'} onLongPress={openActions}
@@ -734,7 +759,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             <View accessibilityRole="menu" style={[s.context, { flexDirection: 'column', alignItems: 'stretch', gap: 0, paddingVertical: 4 }]}>
               {candidates.map(m => (
                 <Pressable key={m.id} accessibilityRole="menuitem" onPress={() => pick(m.name)}
-                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.greenSoft }]}>
+                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.sm, borderRadius: radius.md }, pressed && { backgroundColor: p.pressed }]}>
                   <Avatar name={m.name} size={32} photo={avatarSource(m.id, m.avatarAt)} />
                   <Txt weight="medium" numberOfLines={1} style={{ flex: 1 }}>{m.name}</Txt>
                 </Pressable>
@@ -789,43 +814,58 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 image={linkPreview.found.image ? `/api/link-preview/image/${linkPreview.found.image}` : null} p={p} onRemove={linkPreview.dismiss} />
             </View>
           )}
-          <Reanimated.View style={[s.bar, barPad]}>
+          <Reanimated.View style={[s.bar, attachOpen || sharing ? { paddingBottom: space.sm } : barPad]}>
             {recording ? (
               <Recorder enc={enc} circleId={chat.id} draft={voiceDraft} holding={holding} end={recEnd}
                 onSent={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); void reload(); }} onCancel={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); }} />
             ) : (
               <>
-                {/* One pill holding attach, the text and the mic, with a round send button
-                    beside it: the shape people already know from every chat app. */}
+                {/* iPhone: + · the box with stickers · camera · microphone. Android: one pill holding them, the round microphone beside it. */}
+                {ios && (
+                  <Pressable onPress={() => toggleAttach()} accessibilityRole="button" accessibilityLabel={t.attach} accessibilityState={{ expanded: attachOpen }} hitSlop={6} style={s.tool}>
+                    <View style={{ transform: [{ rotate: attachOpen ? '45deg' : '0deg' }] }}><Icon name="plus" size={30} color={p.ink} /></View>
+                  </Pressable>
+                )}
                 <View style={s.pill}>
-                  <IconButton name="attach" label={t.attach} size={40} onPress={() => { composer.current?.blur(); setAttachOpen(true); }} />
-                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round(16 * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed} placeholder={t.write} placeholderTextColor={p.muted} multiline maxLength={4000}
+                  {!ios && <IconButton name="smile" label={t.stickersAndGifs} size={44} onPress={openStickers} />}
+                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round((ios ? 17 : 16) * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed}
+                    placeholder={ios ? '' : t.write} accessibilityLabel={t.write} placeholderTextColor={p.muted} selectionColor={p.brand} multiline maxLength={4000} onFocus={() => { setAttachOpen(false); setSharing(false); }}
                     selection={place} onSelectionChange={e => { setCaret(e.nativeEvent.selection.end); if (place) setPlace(undefined); }} />
-                  <IconButton name="sticker" label={t.stickersAndGifs} size={40} onPress={() => { composer.current?.blur(); setSharing(true); }} />
+                  {ios ? (
+                    <Pressable onPress={openStickers} accessibilityRole="button" accessibilityLabel={t.stickersAndGifs} hitSlop={6} style={{ width: 40, height: 42, alignItems: 'center', justifyContent: 'center' }}><Icon name="sticker" size={25} color={p.ink} /></Pressable>
+                  ) : <>
+                    <IconButton name="attach" label={t.attach} size={44} onPress={() => toggleAttach()} />
+                    {!text.trim() && <IconButton name="camera" label={t.attachCamera} size={44} onPress={() => { void pickFrom('camera'); }} />}
+                  </>}
                 </View>
+                {ios && !text.trim() && (
+                  <Pressable onPress={() => { void pickFrom('camera'); }} accessibilityRole="button" accessibilityLabel={t.attachCamera} hitSlop={4} style={s.tool}><Icon name="camera" size={28} color={p.ink} /></Pressable>
+                )}
               </>
             )}
             {/* Outside the switch on purpose: the held mic must stay the same view while the recorder takes the bar, or the gesture is lost. */}
             {(!recording || holding) && (
-              <SendButton active={!recording && !!text.trim()} onPress={() => { if (text.trim()) send(); else { setRecEnd(null); setRecording(true); } }}
+              <SendButton flat={ios && !holding} active={!recording && !!text.trim()} onPress={() => { if (text.trim()) send(); else { setRecEnd(null); setRecording(true); } }}
                 onHoldStart={() => { setRecEnd(null); setHolding(true); setRecording(true); }}
                 onHoldEnd={kind => { if (kind === 'lock') setHolding(false); else setRecEnd(e => ({ kind, n: (e?.n ?? 0) + 1 })); }} />
             )}
           </Reanimated.View>
+          {sharing && !recording && (
+            <SharePanel height={restPad + 300} enc={enc} onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }} onEmoji={e => setText(v => v + e)} />
+          )}
+          {attachOpen && !recording && (
+            <AttachPanel height={restPad + 226} onChoose={k => { void pickFrom(k); }} onPoll={kind !== 'direct' ? () => { setAttachOpen(false); setPolling(true); } : undefined}
+              onLocation={() => { setAttachOpen(false); setPlacing(true); }} onContact={() => { setAttachOpen(false); setCarding(true); }} />
+          )}
           </View>
           )}
         </>
       )}
 
-      <AttachMenu open={attachOpen} onClose={() => setAttachOpen(false)} onPick={setPicked} chatName={detail?.name ?? chat.name}
-        onPoll={kind !== 'direct' ? () => setPolling(true) : undefined} onLocation={() => setPlacing(true)} onContact={() => setCarding(true)} />
       <LocationSheet open={placing} onClose={() => setPlacing(false)}
         onSend={(fix, label) => { void sendCard({ type: 'location', lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, label: label || null }); }}
         onSendLive={enc ? undefined : (fix, minutes) => { void sendLive(fix, minutes); }} />
       <ContactSheet open={carding} onClose={() => setCarding(false)} onSend={(name, phones) => { void sendCard({ type: 'contact', name, phones }); }} />
-      <SharePanel open={sharing} enc={enc} onClose={() => setSharing(false)}
-        onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }}
-        onEmoji={e => setText(v => v + e)} />
       <PollComposer open={polling} circleId={chat.id} enc={enc} onClose={() => setPolling(false)} onSent={() => { void reload(); }} />
       <AttachTray onUploading={setUploading} enc={enc} circleId={chat.id} items={picked} replyTo={replyTo?.id} chatName={detail?.name ?? chat.name}
         onAdd={more => setPicked(cur => [...cur, ...more].slice(0, 10))}
@@ -833,51 +873,45 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       <MessageActions onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} onInfo={setInfoFor}
         msg={acting} mine={acting?.userId === me.id} meId={me.id} kind={kind} pinned={!!acting && pins.some(x => x.id === acting.id)}
         onClose={() => setActing(null)} onReply={setReplyTo} onEdit={m => { setEditing(m); setText(m.body); }} onChanged={() => { void reload(); void loadStars(); }}
-        onForward={setForwarding} onPinsChanged={() => { void loadPins(); }}
-      />
+        onForward={setForwarding} onPinsChanged={() => { void loadPins(); }}>
+        {acting && <Bubble msg={acting} mine={acting.userId === me.id} dark={dark} p={p} meId={me.id} members={members} showAuthor={kind !== 'direct'} lastOfBlock isGroup={kind !== 'direct'} circleId={chat.id} onLongPress={() => {}} />}
+      </MessageActions>
       <ForwardSheet msg={forwarding} enc={enc} onClose={() => setForwarding(null)} />
       <InfoSheet msg={infoFor} onClose={() => setInfoFor(null)} />
       <ChatSecuritySheet open={security} onClose={() => setSecurity(false)} circle={detail} meId={me.id} encrypted={enc} />
-      {/* The other person's card (the web's): their picture, name, online or last seen, and what they wrote About themselves. */}
-      {!!other && (
-        <Sheet open={profile} onClose={() => setProfile(false)}>
-          <View style={{ alignItems: 'center', gap: space.xs, paddingTop: space.xs }}>
-            <Avatar name={detail?.name ?? chat.name} size={96} photo={avatarSource(other.id, other.avatarAt)} />
-            <Txt size="title" weight="heavy" style={{ marginTop: space.sm, textAlign: 'center' }}>{detail?.name ?? chat.name}</Txt>
-            {!!presenceLine && <Txt size="small" color={presence?.online ? 'green' : 'muted'}>{presenceLine}</Txt>}
-          </View>
-          {!!other.about && (
-            <View style={{ marginTop: space.lg, padding: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper, gap: 2 }}>
-              <Muted style={{ fontSize: 12 }}>{t.aboutLabel}</Muted>
-              {/* Aligned by what they wrote, as the web's dir="auto": Arabic on the right even in an English layout. */}
-              <Txt style={!isRtl && /^[^A-Za-z]*[\u0590-\u08FF]/.test(other.about) ? { textAlign: 'right', writingDirection: 'rtl' } : undefined}>{other.about}</Txt>
-            </View>
-          )}
-          <Button label={t.close} kind="ghost" onPress={() => setProfile(false)} style={{ marginTop: space.lg, marginBottom: space.sm }} />
-        </Sheet>
-      )}
-      <ChatOptions meId={me.id} open={options} onClose={() => setOptions(false)} circle={detail} reload={() => { void loadDetail(); }} onCleared={() => { void reload(); toast(t.priv.clearHistory); }}
-        onLock={lock => { if (!lock || chatLock.isUnlocked()) void setLocked(lock); else setTimeout(() => setGate('lock'), 450); }}
-        blocked={blocked} onBlock={other ? toggleBlock : undefined} />
+      {/* ⋯: the few things wanted often, each a shortcut into the info pages. */}
+      <Sheet open={options} onClose={() => setOptions(false)}>
+        <View style={{ paddingBottom: space.sm }}>
+          <SheetRow icon="you" label={infoTitle('home', kind)} onPress={() => openInfo()} />
+          <SheetRow icon="search" label={t.searchInChat} onPress={() => { setOptions(false); setTimeout(() => setSearching(true), 420); }} />
+          {kind === 'circle' && <SheetRow icon="archive" label={t.archiveTab} onPress={() => { setOptions(false); setTab('archive'); }} />}
+          <SheetRow icon="image" label={t.infoMedia} onPress={() => openInfo('media')} />
+          <SheetRow icon="bell" label={t.infoNotifications} onPress={() => openInfo('notify')} />
+          {kind !== 'circle' && <SheetRow icon="clock" label={t.priv.disappearing} onPress={() => openInfo('timer')} />}
+          <SheetRow icon="palette" label={t.priv.wallpaper} onPress={() => openInfo('wallpaper')} />
+        </View>
+      </Sheet>
       <LockGate open={gate !== null} onClose={() => { if (gate === 'open') onBack(); setGate(null); }}
         onDone={() => { const g = gate; setGate(null); if (g === 'lock') void setLocked(true); }} />
       {/* A locked chat that is not unlocked on this phone (opened from a link or a notification): nothing shows until Face ID / the PIN. */}
       {lockedHere && !unlockedNow && gate === null && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl }}>
-          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={28} color="#fff" /></View>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={28} color={p.onBrand} /></View>
           <Txt size="title" weight="medium">{t.priv.lockedChats}</Txt>
           <Button label={t.priv.pinOpen} onPress={() => setGate('open')} style={{ alignSelf: 'stretch' }} />
           <Button label={t.back} kind="ghost" onPress={onBack} style={{ alignSelf: 'stretch' }} />
         </View>
       )}
-      {viewing >= 0 && <Viewer items={photos} start={viewing} onClose={() => setViewing(-1)} onShowInChat={id => { setTimeout(() => jumpTo(id), 300); }} />}
-      <VideoPlayer att={playing} onClose={() => setPlaying(null)} />
+      {viewing >= 0 && <Viewer items={photos} start={viewing} onClose={() => setViewing(-1)} onShowInChat={id => { setTimeout(() => jumpTo(id), 300); }}
+        onReply={id => { const m = msgs.find(x => x.id === id); if (m) { setEditing(null); setReplyTo(m); } }} starred={starredIds}
+        onStar={(id, on) => { void api(`/messages/${id}/star`, { body: { on } }).then(loadStars).catch(() => toast(t.failed)); }} />}
+      <VideoPlayer att={playing} from={playing ? msgs.find(m => m.attachments?.some(a => a.id === playing.id)) : undefined} onClose={() => setPlaying(null)} />
     </KeyboardAvoidingView>
   );
 }
 
 /** Round send button that fills with the brand colour once there is something to send. */
-function SendButton({ active, onPress, onHoldStart, onHoldEnd }: { active: boolean; onPress: () => void; onHoldStart?: () => void; onHoldEnd?: (kind: 'send' | 'cancel' | 'lock') => void }) {
+function SendButton({ active, flat, onPress, onHoldStart, onHoldEnd }: { active: boolean; /** The iPhone's: a plain microphone, which turns into the green arrow once there is something to send. */ flat?: boolean; onPress: () => void; onHoldStart?: () => void; onHoldEnd?: (kind: 'send' | 'cancel' | 'lock') => void }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(active ? 1 : 0)).current;
   // When the send arrow has just turned back into the mic (the message went), a second tap meant for "send" must not
@@ -922,27 +956,31 @@ function SendButton({ active, onPress, onHoldStart, onHoldEnd }: { active: boole
   return (
     <View {...pan.panHandlers} accessible accessibilityRole="button" accessibilityLabel={active ? t.send : t.voice} accessibilityHint={active ? undefined : t.holdToRecord}
       onAccessibilityTap={onPress}
-      style={[{ width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand },
-        elevation(p, 2), pressed && { transform: [{ scale: held.current === 'holding' ? 1.15 : 0.94 }] }]}>
+      style={[flat ? { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? p.brand : 'transparent' }
+        : { width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }, pressed && { transform: [{ scale: held.current === 'holding' ? 1.15 : 0.94 }] }]}>
       <Animated.View style={{ transform: [{ scale: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.7, 1] }) }] }}>
-        <Icon name={active ? 'send' : 'mic'} size={21} color={p.onBrand} />
+        <Icon name={active ? 'send' : 'mic'} size={flat ? (active ? 20 : 28) : 22} color={flat && !active ? p.ink : p.onBrand} />
       </Animated.View>
     </View>
   );
 }
 
+const ios = Platform.OS !== 'android';   // the header, the box and the bubbles follow WhatsApp on each phone
 const styles = (p: Palette) => StyleSheet.create({
   wrap: { flex: 1, backgroundColor: p.card },
-  head: { backgroundColor: p.card, zIndex: 2, ...elevation(p, 2) },
-  searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper },
+  head: { backgroundColor: ios ? p.tray : p.card, zIndex: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: p.line, backgroundColor: p.fill },
   context: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
-  // The message box floats on the conversation's own wall: a white pill with a soft shadow, the round button beside it.
-  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingHorizontal: space.sm + 2, paddingTop: space.sm, backgroundColor: p.wall },
-  pill: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', minHeight: 48, borderRadius: 24, backgroundColor: p.card, paddingHorizontal: 4, paddingVertical: 4, ...elevation(p, 2) },
+  // iPhone: a thin outlined box on a quiet strip. Android: a pill floating on the conversation's own wall.
+  // iPhone sizes from WhatsApp's own bar: a 42pt box, 28–30pt tools, the same 42pt row for every button so they line up with the box.
+  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: ios ? 6 : 6, paddingHorizontal: ios ? 8 : 8, paddingTop: ios ? 8 : 6, backgroundColor: ios ? p.tray : p.wall },
+  tool: { width: ios ? 42 : 36, height: ios ? 42 : 36, alignItems: 'center', justifyContent: 'center' },
+  pill: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', minHeight: ios ? 42 : 48, borderRadius: ios ? 21 : 24, backgroundColor: p.composer, paddingStart: ios ? 10 : 2, paddingEnd: 2, paddingVertical: ios ? 0 : 2,
+    ...(ios ? { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line } : {}) },
   // outlineStyle: the web build's browser focus ring; phones draw none.
   // A fixed line height and the same space above and below: without them the first line (and the placeholder) sat high,
   // most of all in Arabic, whose letters reach far above and below the Latin ones.
-  input: { flex: 1, maxHeight: 120, minHeight: 40, ...({ outlineStyle: 'none' } as object), paddingHorizontal: 6, paddingTop: 9, paddingBottom: 9,
+  input: { flex: 1, maxHeight: 120, minHeight: ios ? 41 : 44, ...({ outlineStyle: 'none' } as object), paddingHorizontal: 6, paddingTop: ios ? 9 : 11, paddingBottom: ios ? 9 : 11,
     fontSize: 16, lineHeight: 22, textAlignVertical: 'center', ...font.regular, color: p.ink },
 });
 

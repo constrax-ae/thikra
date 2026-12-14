@@ -2,7 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { setAppNightMode } from '../modules/tamtim-night';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useEffect, useState } from 'react';
-import { Appearance, Image, View } from 'react-native';
+import { Appearance, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -18,10 +18,9 @@ import { FeedbackHost } from '../src/feedback';
 import { useIsDark, usePalette } from '../src/theme';
 import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
-import { AnimatedSplash, SPLASH_IMAGE, SPLASH_H, SPLASH_W } from '../src/AnimatedSplash';
-import { BRAND_DEEP } from '../src/Aurora';
+import { AnimatedSplash, SplashPage } from '../src/AnimatedSplash';
 
-// Keep the native splash (the cream logo on the brand's deep green) up until the session and the language are known, so the
+// Keep the native splash (the logo on a plain page) up until the session and the language are known, so the
 // app never flashes a blank frame before its first screen.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: true, duration: 350 });
@@ -78,13 +77,8 @@ function Shell() {
   // contrast scrim takes its light or dark shade from this style; iPhone has no navigation bar, so it does nothing there.
   const bar = <><StatusBar style={dark ? 'light' : 'dark'} /><NavigationBar style={dark ? 'light' : 'dark'} /></>;
   if (!ready) {
-    // Behind the native splash; matches it exactly in case the splash lifts first.
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: BRAND_DEEP }}>
-        <StatusBar style="light" />
-        <Image source={SPLASH_IMAGE} style={{ width: SPLASH_W, height: SPLASH_H }} resizeMode="contain" />
-      </View>
-    );
+    // Behind the native splash; the same picture, in case the splash lifts first.
+    return <View style={{ flex: 1 }}><SplashPage /></View>;
   }
 
   // Keyed on the language: a change redraws every screen in the new language (and direction) at once.
@@ -97,6 +91,7 @@ function Shell() {
           {/* In a chat, a sideways drag on a message is "reply" (as in WhatsApp): iOS 26's whole-screen swipe-back is turned
               off here, and going back is the edge swipe or the back button. */}
           <Stack.Screen name="chat/[id]" options={{ fullScreenGestureEnabled: false }} />
+          <Stack.Screen name="contacts" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="sealed" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="devices" />
         </Stack.Protected>

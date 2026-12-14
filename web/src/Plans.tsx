@@ -25,7 +25,7 @@ const roughPhotos = (bytes: number) => {
   return String(n);
 };
 
-export function Plans({ circleId, onBack }: { circleId: number; onBack: () => void }) {
+export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: () => void; /** Beside the chat list: a header bar of its own, as every WhatsApp pane has. */ docked?: boolean }) {
   const { t } = useI18n();
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [bill, setBill] = useState<BillingSummary | null>(null);
@@ -66,33 +66,40 @@ export function Plans({ circleId, onBack }: { circleId: number; onBack: () => vo
   // Each block enters a beat after the one above it, so the page reads in order instead of landing all at once.
   const step = (i: number) => ({ animationDelay: `${i * 70}ms` });
 
+  // WhatsApp's settings look: a bar with a back arrow and the page's name, then one calm column. Headings are words, not
+  // colour; green is for the plan in force (a check) and for the one action that matters.
+  const headBar = (
+    <div className={docked ? 'sticky top-0 z-10 h-16 px-4 flex items-center gap-5 bg-[var(--color-rail)] border-b border-line' : 'flex items-center gap-4 py-2'}>
+      <button onClick={onBack} aria-label={t.back} title={t.back}
+        className="w-10 h-10 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+        <Icon name="arrow-start" className="w-5 h-5" />
+      </button>
+      <h1 className="text-title font-medium text-ink truncate">{t.storage}</h1>
+    </div>
+  );
   return (
     <div className="pb-16">
-      <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-green transition-colors duration-[var(--dur-instant)] py-2">
-        <Icon name="chevron" className="w-4 h-4 rotate-90 rtl:-rotate-90" />{t.back}
-      </button>
+      {headBar}
+      <div className={docked ? 'mx-auto w-full max-w-[1100px] px-8 pt-7' : 'pt-2'}>
 
       {/* the promise */}
-      <header className="mt-2 text-center animate-slide-up" style={step(0)}>
-        <p className="text-xs font-bold tracking-[0.12em] uppercase text-green">{t.plansEyebrow}</p>
-        <h1 className="mt-2 text-3xl sm:text-4xl font-bold text-ink leading-tight text-balance">{t.plansTitle}</h1>
-        <p className="mt-3 mx-auto max-w-xl text-muted leading-relaxed">{t.storPlansLead}</p>
+      <header className="animate-slide-up" style={step(0)}>
+        <h2 className="text-[1.625rem] leading-tight font-bold !text-ink text-balance">{t.plansTitle}</h2>
+        <p className="mt-2 max-w-xl text-body text-muted leading-relaxed">{t.storPlansLead}</p>
       </header>
 
-      {/* where they are now */}
-      <section aria-label={t.storage} className="mt-7 mx-auto max-w-md rounded-2xl border border-line bg-card p-4 elevated-1 animate-slide-up" style={step(1)}>
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="text-muted">{t.plan}</span>
-          <b className="text-ink">{t.plans[bill.plan]} · <bdi dir="ltr">{fmtBytes(bill.quotaBytes)}</bdi></b>
+      {/* where they are now: WhatsApp's "Manage storage" figure and bar */}
+      <section aria-label={t.storage} className="mt-6 rounded-2xl bg-card border border-line px-5 py-4 animate-slide-up" style={step(1)}>
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-body text-ink"><bdi dir="ltr" className="text-title font-bold">{fmtBytes(bill.archivedBytes)}</bdi> <span className="text-muted">/ <bdi dir="ltr">{fmtBytes(bill.quotaBytes)}</bdi></span></span>
+          <span className="text-preview text-muted">{t.plans[bill.plan]}</span>
         </div>
-        <div className="mt-2.5 h-2 rounded-full bg-line overflow-hidden" role="progressbar" aria-valuenow={bill.archivedBytes} aria-valuemax={bill.quotaBytes}>
-          <div className="h-full bg-brand rounded-full transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-standard)]" style={{ width: `${used}%` }} />
+        <div className="mt-3 h-1.5 rounded-full bg-line overflow-hidden" role="progressbar" aria-valuenow={bill.archivedBytes} aria-valuemax={bill.quotaBytes}>
+          <div className="h-full bg-brand rounded-full transition-[width] duration-[var(--dur-slow)] ease-[var(--ease-standard)]" style={{ width: `${Math.max(used, bill.archivedBytes > 0 ? 1 : 0)}%` }} />
         </div>
-        <p className="mt-2 text-xs text-muted">{fill(t.storUsedOf, { used: fmtBytes(bill.archivedBytes), total: fmtBytes(bill.quotaBytes) })}</p>
         {/* Without this, a family that can SEE photos in its chat reads a used figure of zero and concludes the
             number is broken. The photos are real; they simply are not archived, and only the archive is charged for. */}
-        <p className="mt-1.5 text-xs text-muted">{t.chatUsed}: <bdi dir="ltr">{fmtBytes(bill.chatBytes)}</bdi></p>
-        <p className="mt-1 text-xs text-muted">{t.storageNote}</p>
+        <p className="mt-3 text-preview text-muted">{t.chatUsed}: <bdi dir="ltr">{fmtBytes(bill.chatBytes)}</bdi> · {t.storageNote}</p>
       </section>
 
       {/* the billing choice, before any price it changes */}
@@ -185,32 +192,30 @@ export function Plans({ circleId, onBack }: { circleId: number; onBack: () => vo
         })}
       </ul>
 
-      {err && <p role="alert" className="mt-4 text-center text-sm text-danger">{err}</p>}
+      {err && <p role="alert" className="mt-4 text-body text-danger">{err}</p>}
 
-      {/* what every plan gives, said once rather than repeated in each card as if it were a difference */}
-      <section className="mt-10 rounded-2xl border border-line bg-card p-5 animate-slide-up" style={step(7)}>
-        <h2 className="text-center text-sm font-bold tracking-wide uppercase text-muted">{t.plansIncluded}</h2>
-        <ul className="mt-4 grid gap-3 sm:grid-cols-3">
-          {([['memory', t.plansInc1], ['envelope', t.plansInc2], ['group', t.plansInc3]] as const).map(([icon, label]) => (
-            <li key={label} className="flex items-start gap-2.5 text-sm text-ink">
-              <span className="w-8 h-8 shrink-0 rounded-lg bg-green-soft text-green flex items-center justify-center"><Icon name={icon} className="w-4 h-4" /></span>
-              <span className="leading-snug pt-1.5">{label}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {/* what every plan gives, said once rather than repeated in each plan as if it were a difference */}
+      <h3 className="mt-8 mb-3 text-preview font-medium text-muted">{t.plansIncluded}</h3>
+      <ul className="rounded-2xl bg-card border border-line overflow-hidden divide-y divide-line animate-slide-up" style={step(7)}>
+        {([['memory', t.plansInc1], ['envelope', t.plansInc2], ['group', t.plansInc3]] as const).map(([icon, label]) => (
+          <li key={label} className="px-5 py-3.5 flex items-center gap-4 text-body text-ink">
+            <Icon name={icon} className="w-5 h-5 shrink-0 text-muted" />{label}
+          </li>
+        ))}
+      </ul>
 
       {/* the three worries someone has at exactly this moment */}
-      <ul className="mt-5 grid gap-2 sm:grid-cols-3 animate-slide-up" style={step(8)}>
+      <ul className="mt-5 space-y-2 animate-slide-up" style={step(8)}>
         {[t.plansSafe1, t.plansSafe2, t.plansSafe3].map(line => (
-          <li key={line} className="flex items-center gap-2 text-xs text-muted">
+          <li key={line} className="flex items-center gap-2 text-preview text-muted">
             <Icon name="check" className="w-4 h-4 text-green shrink-0" />{line}
           </li>
         ))}
       </ul>
 
-      {live === 'test' && <p className="mt-6 text-xs text-gold-dark bg-gold/15 rounded-xl p-3 leading-relaxed">{t.payTest}</p>}
-      {!live && <p className="mt-6 text-xs text-muted leading-relaxed text-center">{t.storNoPayments}</p>}
+      {live === 'test' && <p className="mt-6 text-preview text-ink bg-[var(--color-input)] rounded-xl p-3 leading-relaxed">{t.payTest}</p>}
+      {!live && <p className="mt-6 text-preview text-muted leading-relaxed">{t.storNoPayments}</p>}
+      </div>
     </div>
   );
 }

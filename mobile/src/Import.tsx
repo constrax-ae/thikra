@@ -10,7 +10,7 @@ import { ApiError, api, apiForm, type CircleDetail } from './api';
 import { lang, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { openZip, type Zip } from './zip';
-import { Button, IconButton, Muted, Txt } from './ui';
+import { Button, Muted, PageBar, Txt } from './ui';
 import { font, radius, space, usePalette } from './theme';
 
 // Importing a family's history from a WhatsApp export, on the phone. As on the web, the file is
@@ -134,14 +134,10 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
 
   return (
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
-      <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
-          <IconButton name="arrow-back" label={t.back} onPress={close} />
-          <Txt size="bodyLg" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{t.importButton}</Txt>
-        </View>
+      <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
+        <PageBar title={t.importButton} onBack={close} />
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: inset.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
-          <View style={{ flexDirection: 'row', gap: space.md }}>
-            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="upload" size={22} color={p.green} /></View>
+          <View style={{ flexDirection: 'row', gap: space.md, paddingHorizontal: space.xs }}>
             <View style={{ flex: 1, gap: 4 }}>
               <Txt weight="medium">{t.importWhatsapp}</Txt>
               <Muted style={{ lineHeight: 19 }}>{t.importPrivacy}</Muted>
@@ -151,8 +147,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
 
           {/* The export to read: a .txt (events only) or a .zip with media (album and events). */}
           <Pressable onPress={busy ? undefined : () => { void pick(); }} accessibilityRole="button" accessibilityLabel={t.importPick}
-            style={({ pressed }) => [{ alignItems: 'center', gap: space.sm, paddingVertical: space.xl, borderRadius: radius.lg + 4, borderWidth: 2, borderStyle: 'dashed',
-              borderColor: pressed ? p.green : p.line, backgroundColor: pressed ? p.greenSoft : p.card, opacity: busy ? 0.6 : 1 }]}>
+            style={({ pressed }) => [{ alignItems: 'center', gap: space.sm, paddingVertical: space.xl, borderRadius: 14, backgroundColor: pressed ? p.pressed : p.card, opacity: busy ? 0.6 : 1 }]}>
             <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="file" size={24} color={p.green} /></View>
             <Txt weight="heavy" color="green" numberOfLines={1} style={{ paddingHorizontal: space.lg }}>{fileName || t.importPick}</Txt>
             <Muted style={{ fontSize: 12 }}>.txt · .zip</Muted>

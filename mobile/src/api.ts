@@ -56,6 +56,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 }
 
 export interface Chat { id: number; kind: 'circle' | 'group' | 'direct'; name: string; members?: number; agentActive?: number; unread: number; muted: boolean; pinned: boolean; lastText: string; lastKind: string | null; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
+  /** My own last message: how far it got (null when the last message is not mine). */
+  lastTick?: 'sent' | 'delivered' | 'read' | null;
+  /** My name was written in something I have not read. */
+  mentioned?: boolean;
+  /** A one-to-one chat: who it is with, and their picture if they let me see it. */
+  peerId?: number | null; peerAvatarAt?: string | null;
   favourite?: boolean; archived?: boolean; markedUnread?: boolean; mutedUntil?: string | null;
   /** A group's own photo (a media id), when it has one. */
   photo?: number | null;
@@ -122,6 +128,8 @@ export interface CircleDetail {
   /** A message request, or an invitation into this group, waiting for MY answer, and who sent it. */
   request?: boolean; requestFrom?: string | null;
 }
+/** Who may see something of yours, or do something to you. */
+export type Audience = 'everyone' | 'family' | 'nobody';
 export interface Me {
   id: number; name: string; phone?: string; lang?: string;
   /** Preferences that belong to the account, because they change what others see. */
@@ -131,7 +139,7 @@ export interface Me {
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's own. */
   wallpaper?: string | null;
   is_admin?: number; has_pin?: number; email?: string | null;
-  about?: string | null; last_seen_privacy?: 'everyone' | 'family' | 'nobody'; keep_archived?: number;
+  about?: string | null; last_seen_privacy?: Audience; photo_privacy?: Audience; about_privacy?: Audience; group_add_privacy?: Audience; keep_archived?: number;
   /** Set when there is a profile picture; changes with each new one (so a cached old one is not shown). */
   avatar_at?: string | null;
   created_at?: string;

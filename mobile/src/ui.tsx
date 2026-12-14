@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
 import { useMotion } from './prefs';
-import { dur, elevation, font, move, radius, space, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
+import { dur, elevation, font, move, radius, space, useIsDark, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 /**
  * The controls every screen shares — the phone's copy of the web's design system
@@ -67,7 +68,6 @@ export function PageHeader({ eyebrow, title, action, sub }: { eyebrow?: string; 
  * never drift apart.
  */
 export function AppHeader({ eyebrow, title, action, sub }: { eyebrow: string; title: string; action?: ReactNode; sub?: string }) {
-  const p = usePalette();
   return (
     <View style={{ gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -145,14 +145,12 @@ export function Button(
   const p = usePalette();
   const off = disabled || busy;
   const fill = kind === 'primary' ? p.brand : kind === 'danger' ? p.dangerFill : kind === 'soft' ? p.greenSoft : p.card;
-  const ink = kind === 'ghost' || kind === 'soft' ? p.green : p.onBrand;
+  const ink = kind === 'soft' ? p.onSoft : kind === 'ghost' ? p.green : p.onBrand;
   return (
     <Press onPress={onPress} disabled={off} label={label}
       style={[
-        { minHeight: 54, borderRadius: 16, paddingHorizontal: space.lg, flexDirection: 'row',
-          alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: kind === 'ghost' ? p.paper : fill },
-        kind === 'ghost' && { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line },
-        (kind === 'primary' || kind === 'danger') && elevation(p, 2),
+        { minHeight: 50, borderRadius: 25, paddingHorizontal: space.lg, flexDirection: 'row',
+          alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: kind === 'ghost' ? p.fill : fill },
         style,
       ]}>
       {busy ? <ActivityIndicator size="small" color={ink} /> : icon ? <Icon name={icon} size={19} color={ink} /> : null}
@@ -168,12 +166,15 @@ export function IconButton(
 ) {
   const p = usePalette();
   const bg = tone === 'brand' ? p.brand : tone === 'soft' || active ? p.greenSoft : 'transparent';
-  const fg = tone === 'brand' ? p.onBrand : active ? p.green : tone === 'soft' ? p.green : p.muted;
+  const fg = tone === 'brand' ? p.onBrand : active || tone === 'soft' ? p.onSoft : p.muted;
   return (
     <Press onPress={onPress} label={label} hitSlop={6} scaleTo={0.92}
       style={[{ width: size, height: size, borderRadius: size * 0.32, alignItems: 'center', justifyContent: 'center', backgroundColor: bg },
         tone === 'brand' && elevation(p, 2), style]}>
-      <Icon name={name} size={Math.round(size * 0.48)} color={fg} />
+      {/* A way back on the iPhone is its chevron, in ink, as every iPhone page has it (the arrow is Android's). */}
+      {name === 'arrow-back' && Platform.OS !== 'android'
+        ? <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={Math.round(size * 0.66)} color={p.ink} strokeWidth={2} /></View>
+        : <Icon name={name} size={Math.round(size * 0.48)} color={fg} />}
     </Press>
   );
 }
@@ -182,7 +183,7 @@ export function IconButton(
 export function IconTile({ name, size = 40, tone = 'soft' }: { name: IconName; size?: number; tone?: 'soft' | 'brand' | 'danger' | 'gold' }) {
   const p = usePalette();
   const bg = tone === 'brand' ? p.brand : tone === 'danger' ? p.dangerSoft : tone === 'gold' ? '#c79a3b22' : p.greenSoft;
-  const fg = tone === 'brand' ? p.onBrand : tone === 'danger' ? p.danger : tone === 'gold' ? p.goldDark : p.green;
+  const fg = tone === 'brand' ? p.onBrand : tone === 'danger' ? p.danger : tone === 'gold' ? p.goldDark : p.onSoft;
   return (
     <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name={name} size={Math.round(size * 0.5)} color={fg} />
@@ -193,26 +194,29 @@ export function IconTile({ name, size = 40, tone = 'soft' }: { name: IconName; s
 // ---- input ---------------------------------------------------------------------------
 
 export function Field(
-  { value, onChange, placeholder, label, invalid, icon, clearable, ...rest }:
-  { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; invalid?: boolean; icon?: IconName; clearable?: boolean }
+  { value, onChange, placeholder, label, invalid, icon, clearable, onCard, ...rest }:
+  { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; invalid?: boolean; icon?: IconName; clearable?: boolean;
+    /** On a grey grouped page the grey box would vanish: there it is white (dark grey in dark mode), as WhatsApp's are. */ onCard?: boolean }
   & Omit<React.ComponentProps<typeof TextInput>, 'value' | 'onChangeText' | 'onChange' | 'style'>,
 ) {
   const p = usePalette();
   const type = useText();
-  const [focus, setFocus] = useState(false);
   return (
     <View style={{ gap: 6 }}>
       {!!label && <Txt size="small" weight="medium" style={{ color: p.muted }}>{label}</Txt>}
       <View style={[
-        { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: focus || invalid ? 2 : 1, borderRadius: 14,
-          paddingHorizontal: focus || invalid ? space.md + 1 : space.md + 2, backgroundColor: p.card, borderColor: invalid ? p.danger : focus ? p.focus : p.line },
+        // As WhatsApp draws a text box: plain grey, no outline (a search box is the shorter one of the chat list). Only a
+        // wrong answer gets a red edge.
+        icon === 'search' ? { height: 40, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: 12, paddingHorizontal: space.md, backgroundColor: onCard ? p.card : p.fill }
+        : { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: invalid ? 1.5 : 0, borderRadius: 12,
+          paddingHorizontal: space.md, backgroundColor: onCard ? p.card : p.fill, borderColor: p.danger },
       ]}>
-        {icon && <Icon name={icon} size={19} color={p.muted} />}
+        {icon && <Icon name={icon} size={18} color={p.muted} />}
         <TextInput
           value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted}
           accessibilityLabel={label ?? placeholder} aria-invalid={invalid}
-          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-          style={{ flex: 1, minHeight: 48, fontSize: type.body, ...font.regular, color: p.ink, paddingVertical: 10, ...({ outlineStyle: 'none' } as object) }}
+
+          style={{ flex: 1, minHeight: icon === 'search' ? 40 : 48, fontSize: type.body, ...font.regular, color: p.ink, paddingVertical: icon === 'search' ? 0 : 10, ...({ outlineStyle: 'none' } as object) }}
           {...rest}
         />
         {clearable && !!value && (
@@ -231,7 +235,7 @@ export function Field(
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'brand' }) {
   const p = usePalette();
   const bg = tone === 'good' ? p.greenSoft : tone === 'warn' ? '#c79a3b2e' : tone === 'bad' ? p.dangerSoft : tone === 'brand' ? p.brand : p.line;
-  const fg = tone === 'bad' ? p.danger : tone === 'warn' ? p.goldDark : tone === 'brand' ? p.onBrand : tone === 'neutral' ? p.muted : p.green;
+  const fg = tone === 'bad' ? p.danger : tone === 'warn' ? p.goldDark : tone === 'brand' ? p.onBrand : tone === 'neutral' ? p.muted : p.onSoft;
   return (
     <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: bg }}>
       <Text style={{ fontSize: 11, ...font.heavy, color: fg }}>{children}</Text>
@@ -243,12 +247,12 @@ export function Toggle({ value, onChange, label, note }: { value: boolean; onCha
   const p = usePalette();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingVertical: space.xs }}>
-      <View style={{ flex: 1 }}>
-        <Txt weight="medium">{label}</Txt>
-        {!!note && <Muted style={{ marginTop: 2 }}>{note}</Muted>}
+      <View style={{ flex: 1, paddingVertical: 5 }}>
+        <Txt style={{ fontSize: 17, lineHeight: 22 }}>{label}</Txt>
+        {!!note && <Muted style={{ marginTop: 1, fontSize: 13.5, lineHeight: 18 }}>{note}</Muted>}
       </View>
-      <Switch value={value} onValueChange={onChange} accessibilityLabel={label}
-        trackColor={{ true: p.green, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line}
+      <Switch value={value} onValueChange={onChange} accessibilityLabel={label} style={{ alignSelf: 'center' }}
+        trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line}
         {...({ activeThumbColor: '#ffffff' } as object)} />
     </View>
   );
@@ -256,45 +260,140 @@ export function Toggle({ value, onChange, label, note }: { value: boolean; onCha
 
 /**
  * The avatar, with the web's meaning: a family circle is the brand fill with a gold ring
- * (it is the heart of the product), a group is a rounded square with the group glyph, a
+ * (shown by its shape), a group is a rounded square with the group glyph, a
  * person is a circle with their initial.
  */
-export function Avatar({ name, size = 48, kind = 'direct', photo }: { name: string; size?: number; kind?: 'circle' | 'group' | 'direct';
-  /** A person's picture (avatarSource): shown instead of the initial, with the initial behind it while it loads. */
+export function Avatar({ name, size = 48, kind = 'direct', photo, round: _round }: { name: string; size?: number; kind?: 'circle' | 'group' | 'direct';
+  /** Kept for callers: every picture is round now, as in WhatsApp. */ round?: boolean;
+  /** A person's or a group's picture: shown over the grey outline, which stays behind it while it loads. */
   photo?: { uri: string; headers?: Record<string, string> } }) {
-  const p = usePalette();
-  const round = kind === 'direct' ? size / 2 : size * 0.3;
-  // A picture (a person's, or a group's own photo): shown instead of the initial, with the initial behind it while it loads.
-  const pic = photo && (
-    <View style={{ width: size, height: size, borderRadius: round, overflow: 'hidden', backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ position: 'absolute', color: p.green, fontSize: size * 0.4, ...font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>
-      <Image source={photo} style={{ width: size, height: size }} resizeMode="cover" accessibilityIgnoresInvertColors />
-    </View>
-  );
-  if (pic && kind !== 'circle') return pic;
-  if (pic) return <View style={{ padding: 2, borderRadius: round + 4, borderWidth: 2, borderColor: '#c79a3b80' }}>{pic}</View>;
-  const core = (
-    <View style={{ width: size, height: size, borderRadius: round, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: kind === 'circle' ? p.brand : p.greenSoft }}>
-      {kind === 'group'
-        ? <Icon name="group" size={size * 0.5} color={p.green} />
-        : <Text style={{ color: kind === 'circle' ? p.onBrand : p.green, fontSize: size * 0.4, ...font.medium }}>{(name || '?').slice(0, 1).toUpperCase()}</Text>}
-    </View>
-  );
-  if (kind !== 'circle') return core;
   return (
-    <View style={{ padding: 2, borderRadius: round + 4, borderWidth: 2, borderColor: '#c79a3b80' }}>{core}</View>
+    <View accessibilityLabel={name || undefined} style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }}>
+      <Silhouette size={size} many={kind !== 'direct'} />
+      {photo && <Image source={photo} style={[StyleSheet.absoluteFill, { width: size, height: size }]} resizeMode="cover" accessibilityIgnoresInvertColors />}
+    </View>
+  );
+}
+
+/** WhatsApp's picture for someone with none: a grey circle with a person (or two, for a group) in a paler grey. */
+export function Silhouette({ size, many }: { size: number; many?: boolean }) {
+  const dark = useIsDark();
+  // Quiet, as WhatsApp's are: a picture still to come, not a face that shouts.
+  const bg = dark ? '#2c2e2e' : '#dfe5e7', fig = dark ? '#5d6262' : '#ffffff';
+  // A group: the plain outline of people, the same drawing as WhatsApp's own people icon, on the same grey.
+  if (many) return <View style={{ width: size, height: size, backgroundColor: bg, alignItems: 'center', justifyContent: 'center' }}><Icon name="group" size={size * 0.62} color={dark ? "#8a8f8f" : "#ffffff"} strokeWidth={1.6} /></View>;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 100 100">
+      <Rect width="100" height="100" fill={bg} />
+      <Circle cx="50" cy="40" r="17" fill={fig} />
+      <Path d="M17 102 C17 79 31 67 50 67 C69 67 83 79 83 102 Z" fill={fig} />
+    </Svg>
   );
 }
 
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; padded?: boolean }) {
   const p = usePalette();
-  return <View style={[{ backgroundColor: p.card, borderRadius: 18 }, padded && { padding: space.lg }, elevation(p, 1), style]}>{children}</View>;
+  return <View style={[{ backgroundColor: p.card, borderRadius: 14 }, padded && { padding: space.lg }, style]}>{children}</View>;
 }
 
 /** A small uppercase heading over a group of rows ("MY FAMILY"). */
 export function SectionLabel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[{ paddingHorizontal: space.xs, marginBottom: space.sm }, style]}><Eyebrow>{children}</Eyebrow></View>;
+}
+
+/**
+ * A block of plain rows, the way each phone's own settings (and WhatsApp's) draw them: on the iPhone a rounded white card
+ * with thin lines between its rows; on Android the rows run the full width with space between blocks.
+ */
+export function Group({ children, title, note, style }: { children: ReactNode; title?: string; note?: string; style?: StyleProp<ViewStyle> }) {
+  const p = usePalette();
+  const ios = Platform.OS !== 'android';
+  const rows = Children.toArray(children);
+  return (
+    <View style={style}>
+      {!!title && <Txt style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: ios ? space.lg : space.xs, paddingBottom: 7 }}>{title}</Txt>}
+      <View style={{ backgroundColor: p.card, borderRadius: ios ? 14 : 0, overflow: 'hidden', marginHorizontal: ios ? 0 : -space.lg }}>
+        {rows.map((r, i) => <View key={i}>{r}{ios && i < rows.length - 1 && <View style={{ height: StyleSheet.hairlineWidth, marginStart: isValidElement<{ icon?: unknown }>(r) && r.props.icon ? 54 : space.lg, backgroundColor: p.line }} />}</View>)}
+      </View>
+      {!!note && <Muted style={{ fontSize: 13, lineHeight: 18, paddingHorizontal: ios ? space.lg : 0, paddingTop: 7 }}>{note}</Muted>}
+    </View>
+  );
+}
+
+/** One plain row: a line icon (none for a red action without one), the label, what it is set to, and a chevron when it opens something. */
+export function Row({ icon, label, sub, value, onPress, danger, action, right }: { icon?: IconName; label: string; sub?: string; value?: string; onPress?: () => void; danger?: boolean;
+  /** Does something rather than opens something: green words, no chevron. */ action?: boolean; right?: ReactNode }) {
+  const p = usePalette();
+  const ink = danger ? p.danger : action ? p.green : p.ink;
+  const inner = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg, paddingVertical: 9 }}>
+      {icon && <View style={{ width: 26, alignItems: 'center' }}><Icon name={icon} size={23} color={danger || action ? ink : p.muted} /></View>}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Txt style={{ fontSize: 17, lineHeight: 22, color: ink }}>{label}</Txt>
+        {!!sub && <Muted style={{ fontSize: 13.5, lineHeight: 18 }}>{sub}</Muted>}
+      </View>
+      {!!value && <Txt numberOfLines={1} style={{ fontSize: 16, color: p.muted, maxWidth: '45%' }}>{value}</Txt>}
+      {right ?? (onPress && !danger && !action ? <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} /> : null)}
+    </View>
+  );
+  if (!onPress) return inner;
+  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}: ${value}` : label} style={({ pressed }) => pressed && { backgroundColor: p.pressed }}>{inner}</Pressable>;
+}
+
+/** The bar over an inner page: back, and what the page is. */
+export function PageBar({ title, onBack }: { title: string; onBack: () => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 50, paddingHorizontal: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10} style={{ width: 34, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        {Platform.OS === 'android' ? <Icon name="arrow-back" size={24} color={p.ink} /> : <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={30} color={p.ink} strokeWidth={2} /></View>}
+      </Pressable>
+      <Txt weight="bold" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 18 }}>{title}</Txt>
+    </View>
+  );
+}
+
+/** A page that slides up over the screen to make something: Cancel, what it is, and the word that does it. */
+export function Page({ open, onClose, title, action, onAction, off, busy, children }: { open: boolean; onClose: () => void; title: string; action: string; onAction: () => void; off?: boolean; busy?: boolean; children: ReactNode }) {
+  const p = usePalette();
+  const inset = useSafeAreaInsets();
+  const ios = Platform.OS !== 'android';
+  return (
+    <Modal visible={open} animationType="slide" presentationStyle={ios ? 'pageSheet' : 'fullScreen'} onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: ios ? 0 : inset.top }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
+          <Pressable onPress={onClose} accessibilityRole="button" hitSlop={10} style={{ flex: 1 }}><Txt color="green" style={{ fontSize: 17 }}>{t.cancel}</Txt></Pressable>
+          <Txt weight="bold" accessibilityRole="header" numberOfLines={1} style={{ fontSize: 17 }}>{title}</Txt>
+          <Pressable onPress={onAction} disabled={off || busy} accessibilityRole="button" accessibilityState={{ disabled: !!(off || busy) }} hitSlop={10} style={{ flex: 1, alignItems: 'flex-end' }}>
+            {busy ? <ActivityIndicator size="small" color={p.green} /> : <Txt weight="bold" style={{ fontSize: 17, color: off ? p.muted : p.green }}>{action}</Txt>}
+          </Pressable>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: inset.bottom + space.xxl }}>{children}</ScrollView>
+      </View>
+      {sheetExtras?.(open)}
+    </Modal>
+  );
+}
+
+/** A switch as one row of a Group. */
+export function ToggleRow({ label, note, value, onChange }: { label: string; note?: string; value: boolean; onChange: (v: boolean) => void }) {
+  return <View style={{ paddingHorizontal: space.lg }}><Toggle label={label} note={note} value={value} onChange={onChange} /></View>;
+}
+
+/** Choices where one is on, as rows with a tick. */
+export function ChoiceRows<T extends string | number | null>({ options, value, onPick, disabled, title, note }: { title?: string; note?: string; options: Array<[T, string]>; value: T; onPick: (v: T) => void; disabled?: boolean }) {
+  const p = usePalette();
+  return (
+    <Group title={title} note={note}>
+      {options.map(([v, label]) => (
+        <Pressable key={String(v)} onPress={() => onPick(v)} disabled={disabled} accessibilityRole="radio" accessibilityState={{ checked: v === value, disabled }}
+          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', minHeight: 50, paddingHorizontal: space.lg, opacity: disabled ? 0.5 : 1 }, pressed && { backgroundColor: p.pressed }]}>
+          <Txt style={{ flex: 1, fontSize: 17 }}>{label}</Txt>
+          {v === value && <Icon name="check" size={21} color={p.green} />}
+        </Pressable>
+      ))}
+    </Group>
+  );
 }
 
 /** One row of a settings list: icon tile, label (and a note), an optional value, a chevron. */
@@ -318,7 +417,7 @@ export function ListRow(
   if (!onPress) return inner;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => pressed && { backgroundColor: p.greenSoft }}>{inner}</Pressable>
+      style={({ pressed }) => pressed && { backgroundColor: p.pressed }}>{inner}</Pressable>
   );
 }
 
@@ -346,11 +445,11 @@ export function Chip({ label, on, count, onPress, onLayout }: { label: string; o
   return (
     <Pressable onPress={onPress} onLayout={onLayout} accessibilityRole="button" accessibilityState={{ selected: on }}
       style={({ pressed }) => [{ height: 34, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6,
-        backgroundColor: on ? p.brand : p.card, borderWidth: on ? 0 : StyleSheet.hairlineWidth, borderColor: p.line, opacity: pressed ? 0.8 : 1 }]}>
-      <Txt size="small" weight={on ? 'heavy' : 'medium'} style={{ color: on ? p.onBrand : p.ink }}>{label}</Txt>
+        backgroundColor: on ? p.greenSoft : p.fill, opacity: pressed ? 0.8 : 1 }]}>
+      <Txt size="small" weight={on ? 'heavy' : 'medium'} style={{ color: on ? p.onSoft : p.muted }}>{label}</Txt>
       {!!count && (
-        <View style={{ minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? '#ffffff33' : p.paper }}>
-          <Text style={{ fontSize: 11, ...font.heavy, color: on ? p.onBrand : p.muted }}>{count > 99 ? '99+' : count}</Text>
+        <View style={{ minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? '#ffffff33' : p.fill }}>
+          <Text style={{ fontSize: 11, ...font.heavy, color: on ? p.onSoft : p.muted }}>{count > 99 ? '99+' : count}</Text>
         </View>
       )}
     </Pressable>
@@ -543,18 +642,14 @@ export function HeroArt({ icon = 'group', size = 1 }: { icon?: IconName; size?: 
   }, [pulse, moving]);
   const k = size;
   return (
-    <FadeIn from={12} style={{ width: 168 * k, height: 132 * k }}>
-      <View style={{ position: 'absolute', right: 8 * k, top: 0, width: 104 * k, height: 104 * k, borderRadius: 30 * k, backgroundColor: p.line,
-        borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, transform: [{ rotate: '6deg' }], alignItems: 'center', justifyContent: 'center', opacity: 0.85 }}>
-        <View style={{ width: 44 * k, height: 44 * k, borderRadius: 22 * k, borderWidth: 5 * k, borderColor: p.green, opacity: 0.45 }} />
+    // The welcome page's drawing, small: a pale green round with the thing itself, and two marks beside it.
+    <View style={{ width: 168 * k, height: 132 * k, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 120 * k, height: 120 * k, borderRadius: 60 * k, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={52 * k} color={p.green} strokeWidth={1.4} />
       </View>
-      <View style={[{ position: 'absolute', left: 16 * k, bottom: 0, width: 82 * k, height: 82 * k, borderRadius: 24 * k, backgroundColor: p.brand,
-        alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: p.paper }, elevation(p, 3)]}>
-        <Icon name={icon} size={40 * k} color={p.onBrand} />
-      </View>
-      <Animated.View style={{ position: 'absolute', left: 0, top: 6 * k, opacity: pulse }}><Icon name="sparkle" size={20} color={p.goldDark} /></Animated.View>
-      <Animated.View style={{ position: 'absolute', right: 0, bottom: 12 * k, opacity: pulse }}><Icon name="sparkle" size={16} color={p.goldDark} /></Animated.View>
-    </FadeIn>
+      <Animated.View style={{ position: 'absolute', left: 8 * k, top: 14 * k, opacity: pulse }}><Icon name="heart" size={22 * k} color={p.green} /></Animated.View>
+      <Animated.View style={{ position: 'absolute', right: 6 * k, bottom: 14 * k, opacity: pulse }}><Icon name="sparkle" size={20 * k} color={p.gold} /></Animated.View>
+    </View>
   );
 }
 
@@ -664,7 +759,7 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingStart: space.lg + 2, paddingEnd: space.md, paddingTop: space.md, paddingBottom: space.md }}>
                 <Txt weight="heavy" accessibilityRole="header" numberOfLines={2} style={{ flex: 1, fontSize: 21, lineHeight: 28, letterSpacing: -0.2 }}>{title}</Txt>
                 <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={8}
-                  style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.line : p.paper })}>
+                  style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.line : p.fill })}>
                   <Icon name="x" size={17} color={p.muted} />
                 </Pressable>
               </View>
@@ -678,16 +773,15 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
   );
 }
 
-/** One row in a sheet: an icon tile and a label, the phone's menu item. */
+/** One row in a sheet: a line icon and a label, the phone's menu item. */
 export function SheetRow({ icon, label, onPress, danger, chevron, selected }: { icon?: IconName; label: string; onPress: () => void; danger?: boolean; chevron?: boolean; selected?: boolean }) {
   const p = usePalette();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected }}
-      style={({ pressed }) => [{ minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.sm, borderRadius: 16 },
-        selected && { backgroundColor: p.greenSoft }, pressed && { backgroundColor: p.greenSoft, transform: [{ scale: 0.99 }] }]}>
-      {icon && <IconTile name={icon} size={42} tone={danger ? 'danger' : 'soft'} />}
-      <Txt color={danger ? 'danger' : 'ink'} style={{ flex: 1, fontSize: 16.5, ...(selected ? font.bold : font.medium) }}>{label}</Txt>
-      {selected && <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}><Icon name="check" size={15} color={p.onBrand} /></View>}
+      style={({ pressed }) => [{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.sm, borderRadius: 12 }, pressed && { backgroundColor: p.pressed }]}>
+      {icon && <View style={{ width: 28, alignItems: 'center' }}><Icon name={icon} size={23} color={danger ? p.danger : p.muted} /></View>}
+      <Txt color={danger ? 'danger' : 'ink'} style={{ flex: 1, fontSize: 17, ...(selected ? font.medium : font.regular) }}>{label}</Txt>
+      {selected && <Icon name="check" size={21} color={p.green} />}
       {chevron && <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} />}
     </Pressable>
   );
@@ -708,7 +802,7 @@ export function Picker<T extends string | number>(
             return (
               <Pressable key={String(o.value)} onPress={() => { onPick(o.value); onClose(); }} accessibilityRole="button" accessibilityState={{ selected: on }}
                 style={({ pressed }) => [{ width: `${100 / columns - 3}%`, height: 50, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
-                  on ? { backgroundColor: p.brand } : pressed && { backgroundColor: p.greenSoft }]}>
+                  on ? { backgroundColor: p.brand } : pressed && { backgroundColor: p.pressed }]}>
                 <Txt size="bodyLg" weight={on ? 'heavy' : 'regular'} color={on ? 'onBrand' : 'ink'}>{o.label}</Txt>
               </Pressable>
             );

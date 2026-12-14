@@ -1,3 +1,4 @@
+import { Picker } from './Picker';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type CircleDetail } from './api';
 import { useI18n } from './i18n';
@@ -10,7 +11,7 @@ export const MEMBER_COLOURS = ['#b0235a', '#00796b', '#5b3fc4', '#c2410c', '#156
 export const personColour = (userId: number) => MEMBER_COLOURS[Math.abs(userId) % MEMBER_COLOURS.length];
 
 /** A person's face: their profile picture, or their initial on their own colour when they have none (or it cannot be loaded). */
-export function PersonAvatar({ id, name, avatarAt, className = 'w-8 h-8 text-sm' }: { id: number; name: string; avatarAt?: string | null; className?: string }) {
+export function PersonAvatar({ id, name, avatarAt, className = 'w-8 h-8 text-body' }: { id: number; name: string; avatarAt?: string | null; className?: string }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [avatarAt]);
   if (avatarAt && !broken) {
@@ -25,7 +26,7 @@ export function PersonAvatar({ id, name, avatarAt, className = 'w-8 h-8 text-sm'
 }
 
 /** A chat's picture: the group's photo if it has one, otherwise its first letter (or the people sign for a plain group). */
-export function Avatar({ name, kind, photo, person, className = 'w-12 h-12 text-lg' }: { name: string; kind: string; photo?: number | null; /** A private chat: the other person (their face stands for the chat). */ person?: { id: number; avatarAt?: string | null } | null; className?: string }) {
+export function Avatar({ name, kind, photo, person, className = 'w-12 h-12 text-title' }: { name: string; kind: string; photo?: number | null; /** A private chat: the other person (their face stands for the chat). */ person?: { id: number; avatarAt?: string | null } | null; className?: string }) {
   if (kind === 'direct' && person) return <PersonAvatar id={person.id} name={name} avatarAt={person.avatarAt} className={className} />;
   // A family circle is the heart of the product, so it is the one avatar that carries the brand
   // fill and a gold ring. Groups are rounded squares with the group glyph, a person is a circle.
@@ -71,7 +72,7 @@ export function GroupFace({ circle, canEdit, reload, onError, title }: { circle:
     <>
       {/* The photo, with its camera badge on the corner (as in every messenger) rather than a button laid over it. */}
       <div className="relative">
-        <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} className="w-20 h-20 text-3xl" />
+        <Avatar name={circle.name} kind={circle.kind} photo={circle.photo} className="w-20 h-20 text-panel" />
         {canEdit && (
           <>
             <input ref={file} type="file" hidden accept="image/*" onChange={e => setPhoto(e.target.files)} />
@@ -83,7 +84,7 @@ export function GroupFace({ circle, canEdit, reload, onError, title }: { circle:
         )}
       </div>
       {canEdit && circle.photo && (
-        <button type="button" className="mt-2 text-xs text-danger inline-flex items-center gap-1 hover:underline" disabled={busy}
+        <button type="button" className="mt-2 text-preview text-danger inline-flex items-center gap-1 hover:underline" disabled={busy}
           onClick={() => api(`/circles/${circle.id}/photo`, { method: 'DELETE' }).then(reload).catch(fail)}><Icon name="trash" className="w-3.5 h-3.5" />{t.removePhoto}</button>
       )}
       {title}
@@ -93,8 +94,8 @@ export function GroupFace({ circle, canEdit, reload, onError, title }: { circle:
           <div className="flex gap-2"><button className="btn flex-1">{t.save}</button><button type="button" className="btn btn-ghost" onClick={() => { setEditing(false); setText(circle.description ?? ''); }}>{t.cancel}</button></div>
         </form>
       ) : circle.description ? (
-        <p className="mt-3 max-w-md text-sm text-ink whitespace-pre-wrap break-words">{circle.description}{canEdit && <button className="ms-2 text-xs text-green font-bold inline-flex items-center gap-1 align-middle" onClick={() => setEditing(true)}><Icon name="pen" className="w-3.5 h-3.5" />{t.edit}</button>}</p>
-      ) : canEdit && <button className="mt-3 btn btn-ghost !py-1 mx-auto inline-flex items-center gap-1.5 text-sm" onClick={() => setEditing(true)}><Icon name="plus" className="w-4 h-4" />{t.addDescription}</button>}
+        <p className="mt-3 max-w-md text-body text-ink whitespace-pre-wrap break-words">{circle.description}{canEdit && <button className="ms-2 text-preview text-green font-bold inline-flex items-center gap-1 align-middle" onClick={() => setEditing(true)}><Icon name="pen" className="w-3.5 h-3.5" />{t.edit}</button>}</p>
+      ) : canEdit && <button className="mt-3 btn btn-ghost !py-1 mx-auto inline-flex items-center gap-1.5 text-body" onClick={() => setEditing(true)}><Icon name="plus" className="w-4 h-4" />{t.addDescription}</button>}
     </>
   );
 }
@@ -111,13 +112,12 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
   }, [circle]);
   const decide = (uid: number, approve: boolean) => api(`/circles/${circle.id}/join-requests/${uid}`, { body: { approve } }).then(reload).catch(reload);
   const who = (value: string, key: 'sendPolicy' | 'editPolicy', label: string) => (
-    <label className="block">
-      <span className="block text-sm font-bold text-ink mb-1">{label}</span>
-      <select className="field" value={value} onChange={e => patch({ [key]: e.target.value })}>
-        <option value="all">{t.optAllMembers}</option>
-        <option value="admins">{t.optOnlyAdmins}</option>
-      </select>
-    </label>
+    <div>
+      <span className="block text-body font-bold text-ink mb-1">{label}</span>
+      {/* Tamtim's own list, opening under the field: the system one opens over it and ignores the theme. */}
+      <Picker label={label} value={value} onChange={v => patch({ [key]: v })}
+        options={[{ value: 'all', label: t.optAllMembers }, { value: 'admins', label: t.optOnlyAdmins }]} />
+    </div>
   );
   return (
     <section className="rounded-2xl bg-card border border-line elevated-1 p-4 space-y-3">
@@ -128,8 +128,8 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
             {waiting.map(p => (
               <li key={p.id} className="py-2 flex items-center gap-2 animate-fade-in">
                 <span className="flex-1 min-w-0 truncate font-medium text-ink">{p.name}</span>
-                <button className="btn !py-1 text-sm" onClick={() => decide(p.id, true)}>{t.approve}</button>
-                <button className="btn btn-ghost !py-1 text-sm !text-danger" onClick={() => decide(p.id, false)}>{t.reject}</button>
+                <button className="btn !py-1 text-body" onClick={() => decide(p.id, true)}>{t.approve}</button>
+                <button className="btn btn-ghost !py-1 text-body !text-danger" onClick={() => decide(p.id, false)}>{t.reject}</button>
               </li>
             ))}
           </ul>
@@ -137,7 +137,7 @@ export function GroupRules({ circle, patch, reload }: { circle: CircleDetail; pa
       )}
       {who(circle.sendPolicy, 'sendPolicy', t.setSendWho)}
       {who(circle.editPolicy, 'editPolicy', t.setEditWho)}
-      <Toggle checked={circle.joinApproval} onChange={v => patch({ joinApproval: v })} label={<b>{t.joinApproval}</b>} note={<span className="text-sm">{t.joinApprovalNote}</span>} />
+      <Toggle checked={circle.joinApproval} onChange={v => patch({ joinApproval: v })} label={<b>{t.joinApproval}</b>} note={<span className="text-body">{t.joinApprovalNote}</span>} />
     </section>
   );
 }

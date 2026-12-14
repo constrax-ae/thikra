@@ -116,26 +116,26 @@ export function VideoTrim({ src, onDone, onCancel }: { src: File; onDone: (file:
           onLoadedMetadata={e => { const d = e.currentTarget.duration || 0; setDuration(d); setRange({ start: 0, end: d }); }} />}
       </div>
       <div className="mt-3 space-y-2">
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-body">
           <span className="w-16 text-muted">{t.videoEdit.start}</span>
           <input type="range" min={0} max={Math.max(0, duration)} step={0.1} value={range.start} disabled={busy} onChange={e => set('start')(Number(e.target.value))} className="flex-1" aria-label={t.videoEdit.start} />
           <span className="tabular-nums w-12 text-end" dir="ltr">{secs(range.start)}</span>
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-body">
           <span className="w-16 text-muted">{t.videoEdit.end}</span>
           <input type="range" min={0} max={Math.max(0, duration)} step={0.1} value={range.end} disabled={busy} onChange={e => set('end')(Number(e.target.value))} className="flex-1" aria-label={t.videoEdit.end} />
           <span className="tabular-nums w-12 text-end" dir="ltr">{secs(range.end)}</span>
         </label>
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-sm text-muted">{t.videoEdit.length}: <span className="tabular-nums" dir="ltr">{secs(length)}</span></span>
+          <span className="text-body text-muted">{t.videoEdit.length}: <span className="tabular-nums" dir="ltr">{secs(length)}</span></span>
           <button type="button" aria-pressed={mute} disabled={busy} onClick={() => setMute(v => !v)}
-            className={`h-9 px-3.5 rounded-full border text-sm inline-flex items-center gap-1.5 transition-colors duration-[var(--dur-instant)] ${mute ? 'bg-green-soft border-green text-green font-bold' : 'border-line text-muted hover:text-ink'}`}>
+            className={`h-9 px-3.5 rounded-full border text-body inline-flex items-center gap-1.5 transition-colors duration-[var(--dur-instant)] ${mute ? 'bg-green-soft border-green text-green font-bold' : 'border-line text-muted hover:text-ink'}`}>
             <Icon name={mute ? 'mic-off' : 'mic'} className="w-4 h-4" />{t.videoEdit.mute}
           </button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted">{t.videoEdit.note}</p>
-      {error && <p role="alert" className="text-sm text-danger mt-1">{error}</p>}
+      <p className="mt-2 text-preview text-muted">{t.videoEdit.note}</p>
+      {error && <p role="alert" className="text-body text-danger mt-1">{error}</p>}
       {busy && (
         <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label={t.videoEdit.working} className="mt-2 h-1.5 rounded-full bg-line overflow-hidden" dir="ltr">
           <div className="h-full bg-brand transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />

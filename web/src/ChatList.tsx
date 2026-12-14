@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { api, ApiError, toDate, type Across, type CircleSummary, type Kind, type MessageHit } from './api';
 import { useI18n, intlLocale, systemText } from './i18n';
+import { withCountry } from './country';
 import { Dialog } from './Dialog';
 import { live } from './live';
 import { ChatListSkeleton, ErrorState } from './States';
@@ -11,13 +13,14 @@ import { BroadcastLists } from './Broadcast';
 import { PinGate, useLock } from './Privacy';
 import { deviceLock } from './lock';
 import { ListsDialog, load as loadLists, type ChatListRow } from './Lists';
+import { Menu } from './Menu';
 import { onChatChange, openDirect, useE2ee } from './e2ee';
 import { JUMP_KEY } from './reminders';
 import { ChatTypeBadge } from './E2eeUi';
 import { plainText } from '../../core/format';
 
 interface Person { id: number; name: string; via: string; chatId: number | null; avatarAt?: string | null }
-type Filter = 'all' | 'unread' | 'favourites' | 'groups' | 'archived';
+type Filter = 'all' | 'unread' | 'favourites' | 'groups' | 'family' | 'archived';
 
 /** WhatsApp-style list time: time today, "Yesterday", weekday within the week, otherwise the date. */
 function listTime(iso: string, lang: string, t: { today: string; yesterday: string }) {
@@ -46,7 +49,9 @@ const RANGES: Array<[Exclude<Range, ''>, (t: { facet: { today: string; week: str
   ['today', t => t.facet.today], ['week', t => t.facet.week], ['month', t => t.facet.month], ['custom', t => t.facet.custom],
 ];
 
-export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) => void; activeId?: number; onCount?: (n: number) => void }) {
+export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: number) => void; activeId?: number; onCount?: (n: number) => void;
+  /** In the desktop layout the list is a pane of its own: it carries its header and scrolls inside itself. */
+  docked?: boolean }) {
   const { t, lang } = useI18n();
   const [list, setList] = useState<CircleSummary[] | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
@@ -85,8 +90,10 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
     try { sessionStorage.setItem(JUMP_KEY, String(m.id)); } catch { /* the chat still opens, without the jump */ }
     onOpen(m.circleId);
   };
-  const [menu, setMenu] = useState<CircleSummary | null>(null);
+  const [menu, setMenu] = useState<{ c: CircleSummary; x: number; y: number } | null>(null);
+  const [hubMenu, setHubMenu] = useState<HTMLElement | null>(null);
   const [sheet, setSheet] = useState<null | 'new' | 'chat' | 'group' | 'circle' | 'join'>(null);
+  const sheetRef = useRef(sheet); sheetRef.current = sheet;
   const [broadcast, setBroadcast] = useState(false);
   const [folder, setFolder] = useState(false);                         // the locked chats
   const [asking, setAsking] = useState(false);                         // the message requests
@@ -95,6 +102,7 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
   const [field, setField] = useState('');
   const [error, setError] = useState('');
   const [people, setPeople] = useState<Person[]>([]);
+  const [newQ, setNewQ] = useState('');   // the search on the "new chat" pane
   const pressTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { on: e2on, e2ee } = useE2ee();
   const [devicePreview, setDevicePreview] = useState<Record<number, { text: string; kind: string; userId: number | null }>>({});
@@ -159,6 +167,7 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
     unread: visible.filter(c => c.unread > 0 || c.markedUnread).length,
     favourites: visible.filter(c => c.favourite).length,
     groups: visible.filter(c => c.kind !== 'direct').length,
+    family: visible.filter(c => c.kind === 'circle').length,
     archived: all.filter(c => c.archived).length,
   };
 
@@ -169,14 +178,15 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
       if (filter === 'unread' && !(c.unread > 0 || c.markedUnread)) return false;
       if (filter === 'favourites' && !c.favourite) return false;
       if (filter === 'groups' && c.kind === 'direct') return false;
+      if (filter === 'family' && c.kind !== 'circle') return false;
       if (listId !== null && !(lists.find(l => l.id === listId)?.circleIds ?? []).includes(c.id)) return false;
       return !q || c.name.toLowerCase().includes(q) || c.lastText.toLowerCase().includes(q);
     });
-    // Family circles stay at the top of the main list (only those: groups and people keep their order by time). A search or a filter shows plain results.
-    return filter === 'all' && !q ? [...rows.filter(c => c.kind === 'circle'), ...rows.filter(c => c.kind !== 'circle')] : rows;
+    // One list by last message, as WhatsApp keeps it (owner decision, 14 Dec): family circles are found with the Family chip.
+    return rows;
   }, [all, filter, query, listId, lists]);
 
-  const sectioned = filter === 'all' && !query.trim();
+  const sectioned = false;
   const fam = shown.filter(c => c.kind === 'circle');
   const others = shown.filter(c => c.kind !== 'circle');
   // People from your circles you have no chat with yet: offered under the chats, and found by search.
@@ -199,7 +209,7 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
     e.preventDefault(); setError('');
     try {
       let r: { id: number };
-      if (sheet === 'chat') r = await openDirect({ phone: field.trim() });
+      if (sheet === 'chat') r = await openDirect({ phone: withCountry(field, lang) });
       else if (sheet === 'join') r = await api('/circles/join', { body: { code: field.trim() } });
       else {
         // With encryption on, a group is private (encrypted) and a family circle is readable by the server: chosen here, once, never changed.
@@ -229,7 +239,7 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
         <>
           {p.userId === me_id.current && <span className="shrink-0">{t.youLabel}:</span>}
           {ic && <Icon name={ic} className="w-3.5 h-3.5 shrink-0" />}
-          <span className="truncate">{(p.text && plainText(p.text)) || KIND_WORD(p.kind)}</span>
+          <span className="truncate" dir="auto">{(p.text && plainText(p.text)) || KIND_WORD(p.kind)}</span>
         </>
       );
     }
@@ -244,7 +254,8 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
             otherwise drags the colon and the following text to the wrong side. */}
         {who && <span className="shrink-0"><bdi>{who}</bdi>:</span>}
         {ic && <Icon name={ic} className="w-3.5 h-3.5 shrink-0" />}
-        <span className="truncate">{body}</span>
+        {/* its own direction, so an English line in the Arabic list is cut at its end ("…"), not at its start */}
+        <span className="truncate" dir="auto">{body}</span>
       </>
     );
   };
@@ -259,6 +270,8 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); searchRef.current?.focus(); return; }
       if (e.key === 'Escape' && document.activeElement === searchRef.current && query) { e.preventDefault(); setQuery(''); return; }
+      // Esc leaves the New chat pane, as in WhatsApp Web (a dialog open above it closes first: it stops the key).
+      if (e.key === 'Escape' && docked && sheetRef.current === 'new' && !document.querySelector('[role="dialog"]')) { e.preventDefault(); setSheet(null); setNewQ(''); return; }
       if (!mod || !e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'n') { e.preventDefault(); openSheet('new'); return; }
@@ -274,26 +287,41 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
   }, [list, activeId, query]);   // eslint-disable-line react-hooks/exhaustive-deps
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
+  // Whether an archived chat stays archived when a message comes (You > Chats): said at the top of the archive.
+  const [keepArchived, setKeepArchived] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (filter !== 'archived') return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="menu"]')) setFilter('all'); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [filter]);
+  useEffect(() => { if (filter === 'archived') api<{ keep_archived?: number }>('/me').then(m => setKeepArchived(m.keep_archived !== 0)).catch(() => {}); }, [filter]);
   const openSheet = (s: NonNullable<typeof sheet>) => { setSheet(s); setError(''); setField(''); };
 
+  // The rail's "Archived" opens this list on the archived chats (they are a filter here, not a screen of their own).
+  useEffect(() => {
+    const on = (e: Event) => { const f = (e as CustomEvent<string>).detail; if (f === 'archived') { sessionStorage.removeItem('thikra:filter'); setFilter('archived'); setListId(null); setQuery(''); } };
+    // The rail can ask before this list is on screen (it was closing a panel): the wish waits here.
+    if (sessionStorage.getItem('thikra:filter') === 'archived') { sessionStorage.removeItem('thikra:filter'); setFilter('archived'); setListId(null); setQuery(''); }
+    window.addEventListener('thikra:filter', on);
+    return () => window.removeEventListener('thikra:filter', on);
+  }, []);
   const chip = (k: Filter, label: string, n?: number) => {
     // "All" means everything: it also lets go of a personal list, and is only lit when no list is narrowing the chats.
     const on = filter === k && !(k === 'all' && listId !== null);
     return (
       <button key={k} onClick={() => { setFilter(k); if (k === 'all') setListId(null); }} aria-pressed={on}
-        className={`shrink-0 h-9 px-3.5 rounded-xl text-sm inline-flex items-center gap-1.5
-          transition-[background-color,color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
-          ${on ? 'bg-green-soft text-green font-bold elevated-1' : 'text-muted hover:text-ink hover:bg-green-soft/50'}`}>
+        className={`shrink-0 h-8 px-3 rounded-full text-[0.8333rem] inline-flex items-center gap-1.5 border
+          transition-[background-color,color,border-color] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
+          ${on ? 'bg-green-soft text-on-soft font-medium' : 'text-muted hover:text-ink hover:bg-[var(--color-selected)]/60'} border-line`}>
         {label}
-        {!!n && <span className={`min-w-5 h-5 px-1.5 rounded-full text-caption font-bold inline-flex items-center justify-center
-          ${on ? 'bg-brand text-white' : 'bg-line text-muted'}`}>{n > 99 ? '99+' : n}</span>}
+        {/* WhatsApp's chips carry no count. */}{n === -1 && null}
       </button>
     );
   };
 
   const sheetTitle = { new: t.newChatTitle, chat: t.newChat, group: t.newGroup, circle: t.newFamilyCircle, join: t.joinWithInvite }[sheet ?? 'new'];
 
-  const qa = 'p-2 rounded-lg text-muted hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]';
   const row = (c: CircleSummary, i: number) => {
     const unread = c.unread > 0 || c.markedUnread;
     const active = activeId === c.id;
@@ -303,20 +331,22 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
       <li key={c.id} className="group/row relative animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
         <button
           data-selected={active || undefined} aria-current={active ? 'true' : undefined}
-          className="row-interactive w-full min-w-0 px-3 py-3 rounded-2xl text-start flex items-center gap-3.5"
+          className={`row-interactive w-full min-w-0 text-start flex items-center relative ${docked ? 'wa-row' : 'px-3 py-3 rounded-2xl gap-3.5'}`}
           onClick={() => onOpen(c.id)}
-          onContextMenu={e => { e.preventDefault(); setMenu(c); }}
-          onTouchStart={() => { pressTimer.current = setTimeout(() => setMenu(c), 500); }}
+          onContextMenu={e => { e.preventDefault(); setMenu({ c, x: e.clientX, y: e.clientY }); }}
+          onTouchStart={e => { const t0 = e.touches[0]; pressTimer.current = setTimeout(() => setMenu({ c, x: t0.clientX, y: t0.clientY }), 500); }}
           onTouchEnd={() => clearTimeout(pressTimer.current)} onTouchMove={() => clearTimeout(pressTimer.current)}>
-          <Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.kind === 'direct' && c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} />
+          <Avatar name={c.name} kind={c.kind} photo={c.photo} className={docked ? 'w-[49px] h-[49px] text-title' : undefined} person={c.kind === 'direct' && c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} />
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
-              <span className={`truncate flex-1 text-[0.95rem] font-bold text-ink`}><bdi>{c.name}</bdi></span>
-              {e2on && <ChatTypeBadge encrypted={c.encrypted} kind={c.kind} />}
-              <span className={`text-caption shrink-0 tabular-nums ${unread && !c.muted ? 'text-green font-bold' : 'text-muted'}`}>{listTime(c.lastAt, lang, t)}</span>
+              <span className="truncate flex-1 text-title text-ink"><bdi>{c.name}</bdi></span>
+              <span className={`text-meta shrink-0 tabular-nums ${unread && !c.muted ? 'text-green font-bold' : 'text-muted'}`}>{listTime(c.lastAt, lang, t)}</span>
+              {/* The heart or lock at the very end, in a slot of one width kept even when empty: the marks line up row under
+                  row, and so do the dates, whatever "12:08 PM" or "Wednesday" takes. */}
+              {e2on && <span className="w-3.5 shrink-0 flex justify-center"><ChatTypeBadge encrypted={c.encrypted} kind={c.kind} /></span>}
             </span>
             <span className="flex items-center gap-2 mt-1">
-              <span className={`flex items-center gap-1.5 min-w-0 flex-1 text-sm ${unread ? 'text-ink' : 'text-muted'}`}>
+              <span className={`flex items-center gap-1.5 min-w-0 flex-1 text-preview ${unread ? 'text-ink' : 'text-muted'}`}>
                 <Preview c={c} />
               </span>
               {c.mentioned && <span role="img" aria-label={t.mentionedYou} title={t.mentionedYou} className="shrink-0 w-5 h-5 rounded-full bg-brand text-white text-caption font-bold flex items-center justify-center">@</span>}
@@ -328,23 +358,21 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
                   {c.unread > 0 ? (c.unread > 99 ? '99+' : c.unread) : ''}
                 </span>
               )}
+              {/* Room for the hover ⌄: the badges slide aside for it, as in WhatsApp, rather than sitting under it. */}
+              <span aria-hidden className="hidden sm:block shrink-0 w-0 -ms-2 group-hover/row:w-6 group-hover/row:ms-0 group-focus-within/row:w-6 group-focus-within/row:ms-0 transition-[width,margin] duration-[var(--dur-fast)] ease-[var(--ease-standard)]" />
             </span>
           </span>
         </button>
-        {/* Quick actions float over the end of the row on hover (pointer) or focus (keyboard),
-            so the row never reflows and the name never re-truncates under the cursor.
-            Touch has no hover: it keeps the long-press, which opens the same menu. */}
-        <span className="hidden sm:flex absolute end-2 top-1/2 -translate-y-1/2 items-center gap-0.5 p-1 rounded-xl bg-card border border-line elevated-2
-          opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto
-          transition-opacity duration-[var(--dur-fast)] ease-[var(--ease-standard)]">
-          <button className={qa} aria-label={c.pinned ? t.unpin : t.pin} title={c.pinned ? t.unpin : t.pin}
-            onClick={() => pref(c, { pinned: !c.pinned })}><Icon name="pin" className="w-4 h-4" /></button>
-          <button className={qa} aria-label={c.muted ? t.unmute : t.mute} title={c.muted ? t.unmute : t.mute}
-            onClick={() => pref(c, { muted: !c.muted })}><Icon name="mute" className="w-4 h-4" /></button>
-          <button className={qa} aria-label={c.archived ? t.unarchiveChat : t.archiveChat} title={c.archived ? t.unarchiveChat : t.archiveChat}
-            onClick={() => pref(c, { archived: !c.archived })}><Icon name="archive" className="w-4 h-4" /></button>
-          <button className={qa} aria-label={t.chatOptions} title={t.chatOptions} onClick={() => setMenu(c)}><Icon name="more" className="w-4 h-4" /></button>
-        </span>
+        {/* WhatsApp puts one chevron at the end of the row on hover, and everything the row can do
+            is behind it. A toolbar of loose icons made people guess at four glyphs instead of
+            reading a list, and it sat over the end of the name. Touch keeps the long-press. */}
+        <button type="button" aria-label={t.chatOptions} aria-haspopup="menu"
+          onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu({ c, x: r.left, y: r.bottom + 4 }); }}
+          className={`hidden sm:flex absolute ${docked ? 'end-[15px]' : 'end-[7px]'} bottom-3 w-6 h-6 items-center justify-center rounded-full text-muted hover:text-ink
+            opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto
+            transition-opacity duration-[var(--dur-fast)] ease-[var(--ease-standard)]`}>
+          <Icon name="chevron" className="w-5 h-5 shrink-0" />
+        </button>
       </li>
     );
   };
@@ -354,108 +382,243 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
   const goInvite = () => {
     const f = all.find(c => c.kind === 'circle');
     if (!f) { openSheet('circle'); return; }
+    try { sessionStorage.setItem('thikra_invite', String(f.id)); } catch { /* the event below still does it if the panel is open */ }
     location.hash = `/circle/${f.id}/settings`;
     window.dispatchEvent(new CustomEvent('thikra:invite', { detail: f.id }));
   };
 
-  return (
-    <div className="flex flex-col min-h-full gap-4">
-      {/* Page title: a quiet eyebrow over a confident heading, with the one primary action beside it. */}
-      <div className="flex items-end justify-between gap-3 pt-2">
-        <div className="min-w-0">
-          <p className="text-caption font-bold uppercase tracking-[0.14em] text-muted">{t.hubEyebrow}</p>
-          <h1 className="text-3xl font-bold text-ink tracking-tight leading-tight mt-1">{t.hubTitle}</h1>
+  // WhatsApp's "New chat" is a pane that takes the list's place, not a card over it: a back arrow,
+  // a search, the few things you can start, then everyone you know. On a phone there is only one
+  // column, so there it stays the sheet it already was.
+  if (docked && sheet === 'new') {
+    const needle = newQ.trim().toLowerCase();
+    const found = needle ? people.filter(p => p.name.toLowerCase().includes(needle) || p.via.toLowerCase().includes(needle)) : people;
+    const start = (icon: IconName, label: string, go: () => void) => (
+      <li key={label}>
+        <button className="wa-row row-interactive w-full text-start flex items-center" onClick={go}>
+          <span className="w-[49px] h-[49px] rounded-full bg-brand text-white flex items-center justify-center shrink-0">
+            <Icon name={icon} className="w-6 h-6" />
+          </span>
+          <span className="min-w-0 flex-1 text-title text-ink truncate">{label}</span>
+        </button>
+      </li>
+    );
+    return (
+      <div className="flex flex-col min-h-0 flex-1">
+        <div className="px-4 h-[60px] shrink-0 flex items-center gap-5">
+          <button type="button" aria-label={t.back} title={t.back} onClick={() => { setSheet(null); setNewQ(''); }}
+            className="w-9 h-9 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+            <Icon name="arrow-start" className="w-5 h-5" />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-title font-medium text-ink">{t.newChatTitle}</h1>
         </div>
-        <button
-          className="w-12 h-12 shrink-0 rounded-2xl bg-brand text-white flex items-center justify-center elevated-2
-            transition-transform duration-[var(--dur-fast)] ease-[var(--ease-emphasis)] hover:scale-105 active:scale-95"
+
+        {/* Ringed in green while it is the only thing on the pane that takes typing. */}
+        <label className="mx-4 shrink-0 flex items-center gap-2.5 h-11 px-4 rounded-full bg-[var(--color-input)]
+          border border-green focus-within:shadow-[inset_0_0_0_1px_var(--color-green)]">
+          <Icon name="search" className="w-5 h-5 text-muted shrink-0" />
+          <input className="bare-input flex-1 min-w-0 bg-transparent text-body text-ink placeholder:text-muted"
+            autoFocus type="search" spellCheck={false} autoComplete="off" value={newQ}
+            placeholder={t.newChatSearch} aria-label={t.newChatSearch} onChange={e => setNewQ(e.target.value)} />
+        </label>
+
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2 mt-2">
+          {!needle && (
+            <ul className="wa-list">
+              {start('group', t.newGroup, () => setSheet('group'))}
+              {start('heart', t.newFamilyCircle, () => setSheet('circle'))}
+              {start('link', t.joinWithInvite, () => setSheet('join'))}
+              {start('megaphone', t.priv.broadcast, () => { setSheet(null); setNewQ(''); window.dispatchEvent(new CustomEvent('thikra:panel', { detail: 'broadcast' })); })}
+              {/* The invite that sat at the foot of the chat list lives here now, as WhatsApp has no card on its list. */}
+              {start('arrow-out', t.inviteToTamtim, () => { setSheet(null); goInvite(); })}
+            </ul>
+          )}
+          {/* People in name order under a letter each, as WhatsApp lists contacts; a name that does not start with a letter goes under "#". */}
+          {found.length === 0
+            ? <p className="px-4 py-6 text-preview text-muted text-center">{t.noResults}</p>
+            : letterGroups(found, lang).map(([letter, list]) => (
+                <section key={letter} aria-label={letter}>
+                  <h3 className="ps-8 pe-4 pt-7 pb-3.5 text-body text-[var(--color-green)]" aria-hidden><bdi>{letter}</bdi></h3>
+                  <ul className="wa-list">
+                    {list.map(p => (
+                      <li key={p.id}>
+                        <button className="wa-row row-interactive w-full text-start flex items-center" onClick={() => { setSheet(null); setNewQ(''); openPerson(p); }}>
+                          <Avatar name={p.name} kind="direct" photo={null} person={{ id: p.id, avatarAt: p.avatarAt ?? null }} className="w-[49px] h-[49px] text-title" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-title text-ink"><bdi>{p.name}</bdi></span>
+                            {p.via && <span className="block truncate text-preview text-muted"><bdi>{p.via}</bdi></span>}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Locked chats (once the PIN is in) and message requests are pages of the list pane in WhatsApp, as Archived is:
+  // "← Locked chats", then the chats as ordinary rows. Not boxes over the screen.
+  const paneOf = folder && lock.unlocked ? 'locked' : asking ? 'requests' : null;
+  if (docked && paneOf) {
+    const close = () => { setFolder(false); setAsking(false); };
+    const items = paneOf === 'locked' ? lockedChats : requests;
+    return (
+      <div className="flex flex-col min-h-0 flex-1 animate-slide-in [--slide-from:-0.75rem]" onKeyDown={e => { if (e.key === 'Escape') close(); }}>
+        <div className="flex items-center gap-5 px-4 h-[60px] shrink-0">
+          <button type="button" onClick={close} aria-label={t.back} title={t.back} autoFocus
+            className="w-10 h-10 -ms-1 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+            <Icon name="arrow-start" className="w-5 h-5" />
+          </button>
+          <h1 className="flex-1 min-w-0 truncate text-title font-medium text-ink">{paneOf === 'locked' ? t.priv.lockedChats : t.req.title}</h1>
+        </div>
+        {paneOf === 'requests' && <p className="px-8 py-3 text-center text-preview text-muted border-b border-line">{t.req.help}</p>}
+        <ul className="flex-1 min-h-0 overflow-y-auto">
+          {items.length === 0 && <li className="p-6 text-body text-muted text-center">{paneOf === 'requests' ? t.req.none : ''}</li>}
+          {items.map(c => (
+            <li key={c.id}>
+              <button className="w-full px-4 py-3 flex items-center gap-3.5 text-start hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]" onClick={() => { close(); onOpen(c.id); }}>
+                <Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} className="w-12 h-12 text-title" />
+                <span className="min-w-0 flex-1 border-b border-line pb-3 -mb-3">
+                  <b className="block truncate font-medium text-ink"><bdi>{c.name}</bdi></b>
+                  <span className="flex items-center gap-1 text-body text-muted min-w-0"><Preview c={c} /></span>
+                </span>
+                {c.unread > 0 && <span className="w-2.5 h-2.5 rounded-full bg-brand shrink-0" aria-label={t.unreadCount} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {paneOf === 'locked' && (
+          <div className="px-4 py-3 border-t border-line">
+            <button className="danger-row !text-ink !px-2 rounded-lg" onClick={() => { deviceLock.lock(); close(); }}><Icon name="lock" className="w-5 h-5 shrink-0" />{t.priv.lockNow}</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+
+  return (
+    <div className={docked ? 'flex flex-col min-h-0 flex-1' : 'flex flex-col min-h-full gap-4'}>
+      {/* The pane names itself, with the one thing you start from here beside it: a new chat. A desktop
+          messenger puts the title and that button on one line, and everything else below it. */}
+      {/* Archived is a page of its own in WhatsApp: "← Archived", a line about how it behaves, then only those chats. */}
+      {filter === 'archived' ? (
+        <div className={`flex items-center gap-5 ${docked ? 'px-4 h-[60px] shrink-0' : 'pt-2 pb-1'}`}>
+          <button type="button" onClick={() => setFilter('all')} aria-label={t.back} title={t.back}
+            className="w-10 h-10 -ms-1 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+            <Icon name="arrow-start" className="w-5 h-5" />
+          </button>
+          <h1 className="flex-1 min-w-0 truncate text-title font-medium text-ink">{t.archivedChats}</h1>
+        </div>
+      ) : <>
+      <div className={`flex items-center gap-1 ${docked ? 'px-4 h-[60px] shrink-0' : 'pt-2 pb-1'}`}>
+        <h1 className="flex-1 min-w-0 truncate text-panel font-semibold text-ink">{t.tabChats}</h1>
+        {/* WhatsApp Web: two plain 40px icons, New chat then ⋮. */}
+        <button className="w-10 h-10 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]"
           aria-label={t.newChatTitle} title={t.newChatTitle} onClick={() => openSheet('new')}>
-          <Icon name="plus-circle" className="w-6 h-6" />
+          <Icon name="chat-plus" className="w-6 h-6" />
+        </button>
+        <button type="button" aria-label={t.chatOptions} title={t.chatOptions} aria-haspopup="menu"
+          onClick={e => setHubMenu(hubMenu ? null : e.currentTarget)}
+          className="w-10 h-10 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+          <Icon name="more" className="w-6 h-6" />
         </button>
       </div>
 
-      <label className="group/search flex items-center gap-2.5 h-12 px-4 rounded-2xl bg-card border border-line elevated-1
-        transition-[border-color,box-shadow] duration-[var(--dur-fast)]
-        focus-within:border-green focus-within:shadow-[inset_0_0_0_1px_var(--color-green)]">
+      <label className={`group/search flex items-center gap-2.5 h-10 px-4 rounded-full bg-[var(--color-input)] border border-transparent
+        transition-[border-color,box-shadow] duration-[var(--dur-fast)] ${docked ? 'mx-4 shrink-0' : 'elevated-1'}
+        focus-within:border-green focus-within:shadow-[inset_0_0_0_1px_var(--color-green)]`}>
         <Icon name="search" className="w-5 h-5 text-muted shrink-0" />
         {/* A search term is not prose: no spellcheck squiggle, no capitalising, no autocorrect fighting an Arabic name. */}
-        <input ref={searchRef} type="search" value={query} placeholder={t.searchChats} aria-label={t.searchChats}
+        <input ref={searchRef} type="search" value={query} placeholder={t.searchOrStart} aria-label={t.searchOrStart}
           spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off"
           onChange={e => setQuery(e.target.value)}
-          className="bare-input flex-1 min-w-0 bg-transparent text-ink placeholder:text-muted" />
-        <kbd className="hidden md:inline-flex items-center gap-1 h-6 px-1.5 rounded-md border border-line bg-paper text-caption text-muted font-sans shrink-0" aria-hidden>
-          {isMac ? '⌘' : 'Ctrl'} K
-        </kbd>
+          className="bare-input flex-1 min-w-0 bg-transparent text-body text-ink placeholder:text-muted" />
+        {/* The browser's own clear button goes with `appearance: none` (which the field needs, so a selection or an
+            autofill tint is not clipped into a pill), so the field carries its own. */}
+        {query ? (
+          <button type="button" aria-label={t.clearSearch} title={t.clearSearch}
+            onClick={() => { setQuery(''); searchRef.current?.focus(); }}
+            className="shrink-0 w-6 h-6 rounded-full text-muted hover:text-ink hover:bg-line flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+            <Icon name="x" className="w-3.5 h-3.5" />
+          </button>
+        ) : null}
       </label>
 
-      {all.length > 0 && (
-        <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-0.5" role="group">
+      {all.length > 0 && query.trim().length < 2 && (
+        <div className={`flex gap-2 overflow-x-auto no-scrollbar ${docked ? 'px-4 py-2 shrink-0' : '-mx-1 px-1 pb-0.5'}`} role="group">
           {chip('all', t.filterAll)}
           {chip('unread', t.filterUnread, counts.unread)}
           {chip('favourites', t.filterFavourites, counts.favourites)}
           {chip('groups', t.filterGroups, counts.groups)}
-          {counts.archived > 0 && chip('archived', t.archivedChats, counts.archived)}
+          {counts.family > 0 && chip('family', t.filterFamily, counts.family)}
           {lists.map(l => {
             const on = listId === l.id;
             return (
               <button key={`list-${l.id}`} onClick={() => setListId(on ? null : l.id)} aria-pressed={on}
-                className={`shrink-0 h-9 px-3.5 rounded-xl text-sm inline-flex items-center gap-1.5 transition-[background-color,color,box-shadow] duration-[var(--dur-fast)]
-                  ${on ? 'bg-green-soft text-green font-bold elevated-1' : 'text-muted hover:text-ink hover:bg-green-soft/50'}`}><bdi>{l.name}</bdi></button>
+                className={`shrink-0 h-[33px] px-3.5 rounded-full text-body inline-flex items-center gap-1.5 transition-[background-color,color,box-shadow] duration-[var(--dur-fast)]
+                  ${on ? 'bg-green-soft text-on-soft font-medium' : 'text-muted hover:text-ink hover:bg-[var(--color-selected)]/60'}`}><bdi>{l.name}</bdi></button>
             );
           })}
-          <button onClick={() => setListsOpen(true)} aria-label={t.lists.manage} title={t.lists.manage}
-            className="shrink-0 w-9 h-9 rounded-xl inline-flex items-center justify-center text-muted hover:text-green hover:bg-green-soft/50"><Icon name="list" className="w-4 h-4" /></button>
+          <button onClick={() => setListsOpen(true)} aria-label={t.lists.manage}
+            className="shrink-0 w-8 h-8 rounded-full inline-flex items-center justify-center border border-line text-muted
+              transition-[background-color,color,border-color] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
+              hover:text-ink hover:bg-[var(--color-selected)]/60">
+            <Icon name="plus" className="w-[18px] h-[18px]" />
+          </button>
         </div>
       )}
+      </>}
 
       {listsOpen && <ListsDialog lists={lists} chats={all} onChange={next => { setLists(next); if (listId !== null && !next.some(l => l.id === listId)) setListId(null); }} onClose={() => setListsOpen(false)} />}
 
-      {lockedChats.length > 0 && (
-        <button className="row-interactive w-full px-3 py-3 rounded-2xl text-start flex items-center gap-3.5 bg-card border border-line elevated-1" onClick={() => setFolder(true)}>
-          <span aria-hidden className="w-12 h-12 rounded-2xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="lock" className="w-6 h-6" /></span>
-          <span className="min-w-0 flex-1"><b className="block">{t.priv.lockedChats}</b><span className="block text-sm text-muted">{t.priv.lockedCount.replace('{n}', String(lockedChats.length))}</span></span>
-          <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90" />
-        </button>
-      )}
-      {requests.length > 0 && (
-        <button className="row-interactive w-full px-3 py-3 rounded-2xl text-start flex items-center gap-3.5 bg-card border border-line elevated-1" onClick={() => setAsking(true)}>
-          <span aria-hidden className="w-12 h-12 rounded-2xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="envelope" className="w-6 h-6" /></span>
-          <span className="min-w-0 flex-1"><b className="block">{t.req.title}</b><span className="block text-sm text-muted">{t.req.count.replace('{n}', String(requests.length))}</span></span>
-          <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90" />
-        </button>
-      )}
-      {error && !sheet && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {/* WhatsApp Web's rows above the chats: an icon where the avatar goes, the name, a count at the end. No card. */}
+      {filter === 'archived' ? (
+        keepArchived !== false && <p className="px-8 py-4 text-center text-preview text-muted border-b border-line">{t.keepArchivedNote}</p>
+      ) : !query.trim() && <>
+        {counts.archived > 0 && (
+          <button className={`wa-top-row ${docked ? '' : '-mx-2'}`} onClick={() => { setFilter('archived'); setListId(null); }}>
+            <span aria-hidden className="wa-top-icon"><Icon name="archive" className="w-6 h-6" /></span>
+            <span className="min-w-0 flex-1 text-title text-ink">{t.archivedChats}</span>
+            <span className="text-caption font-medium text-green">{counts.archived}</span>
+          </button>
+        )}
+        {lockedChats.length > 0 && (
+          <button className={`wa-top-row ${docked ? '' : '-mx-2'}`} onClick={() => setFolder(true)}>
+            <span aria-hidden className="wa-top-icon"><Icon name="lock" className="w-6 h-6" /></span>
+            <span className="min-w-0 flex-1 text-title text-ink">{t.priv.lockedChats}</span>
+            <span className="text-caption font-medium text-green">{lockedChats.length}</span>
+          </button>
+        )}
+        {requests.length > 0 && (
+          <button className={`wa-top-row ${docked ? '' : '-mx-2'}`} onClick={() => setAsking(true)}>
+            <span aria-hidden className="wa-top-icon"><Icon name="envelope" className="w-6 h-6" /></span>
+            <span className="min-w-0 flex-1 text-title text-ink">{t.req.title}</span>
+            <span className="text-caption font-medium text-green">{requests.length}</span>
+          </button>
+        )}
+      </>}
+      {error && !sheet && <p role="alert" className="text-body text-danger">{error}</p>}
 
-      {list === null ? (loadFailed ? <ErrorState onRetry={load} /> : <ChatListSkeleton />) : (
-        <div className="space-y-5">
-          {shown.length === 0 && peopleShown.length === 0 && (all.length === 0 ? (
-            <Onboarding onCreate={() => openSheet('circle')} onJoin={() => openSheet('join')} />
-          ) : (
-            <div className="py-14 flex flex-col items-center text-center gap-3 animate-fade-in">
-              <span className="w-14 h-14 rounded-2xl bg-green-soft text-green flex items-center justify-center"><Icon name="search" className="w-7 h-7" /></span>
-              <p className="font-bold text-ink">{t.chatNoMatch}</p>
-            </div>
-          ))}
-          {sectioned ? (
-            <>
-              {fam.length > 0 && <Section title={t.sectionFamily}>{fam.map(row)}</Section>}
-              {others.length > 0 && <Section title={t.sectionChats}>{others.map(row)}</Section>}
-            </>
-          ) : shown.length > 0 && <ul className="space-y-0.5">{shown.map(row)}</ul>}
+      {list === null ? <div className={docked ? 'flex-1 min-h-0 overflow-y-auto' : ''}>{loadFailed ? <ErrorState onRetry={load} /> : <ChatListSkeleton />}</div> : (
+        <div className={docked ? 'flex-1 min-h-0 overflow-y-auto pb-2 space-y-4' : 'space-y-5'}>
           {query.trim().length >= 2 && (
             <div className="space-y-1.5">
               {/* One scrolling line of facets, as the filter chips above do: on a phone these wrapped into three
                   ragged rows and pushed the results off the screen. */}
-              <div className="flex gap-1 overflow-x-auto -mx-1 px-1 pb-0.5" role="group" aria-label={t.searchMessages}>
+              <div className={`flex gap-2 overflow-x-auto no-scrollbar ${docked ? 'px-4 py-1' : '-mx-1 px-1 pb-0.5'}`} role="group" aria-label={t.searchMessages}>
                 {([['', t.filterAll], ['text', t.facet.text], ['photo', t.photoWord], ['video', t.videoWord], ['voice', t.voiceWord], ['file', t.fileWord], ['link', t.facet.link]] as const).map(([k, label]) => (
                   <button key={k || 'any'} type="button" aria-pressed={kind === k} onClick={() => setKind(k as typeof kind)}
-                    className={`shrink-0 h-8 px-3 rounded-xl text-sm transition-colors duration-[var(--dur-fast)] ${kind === k ? 'bg-green-soft text-green font-bold' : 'text-muted hover:text-ink hover:bg-green-soft/50'}`}>{label}</button>
+                    className={`shrink-0 h-8 px-3 rounded-full border border-line text-[0.8333rem] transition-colors duration-[var(--dur-fast)] ${kind === k ? 'bg-green-soft text-on-soft font-medium' : 'text-muted hover:text-ink hover:bg-[var(--color-selected)]/60'}`}>{label}</button>
                 ))}
                 <span aria-hidden className="shrink-0 self-center w-px h-5 bg-line mx-0.5" />
                 {/* When, said the way people say it. A raw pair of date boxes was the first try and it looked like a form. */}
                 {RANGES.map(([k, label]) => (
                   <button key={k} type="button" aria-pressed={range === k} onClick={() => setRange(range === k ? '' : k)}
-                    className={`shrink-0 h-8 px-3 rounded-xl text-sm inline-flex items-center gap-1.5 transition-colors duration-[var(--dur-fast)] ${range === k ? 'bg-green-soft text-green font-bold' : 'text-muted hover:text-ink hover:bg-green-soft/50'}`}>
+                    className={`shrink-0 h-8 px-3 rounded-full border border-line text-[0.8333rem] inline-flex items-center gap-1.5 transition-colors duration-[var(--dur-fast)] ${range === k ? 'bg-green-soft text-on-soft font-medium' : 'text-muted hover:text-ink hover:bg-[var(--color-selected)]/60'}`}>
                     {k === 'custom' && <Icon name="clock" className="w-4 h-4" />}{label(t)}
                   </button>
                 ))}
@@ -464,12 +627,12 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
                 <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-card border border-line elevated-1 px-3 py-1.5 animate-slide-up">
                   <label className="inline-flex items-center gap-1.5">
                     <span className="text-caption text-muted">{t.facet.from}</span>
-                    <input type="date" dir="ltr" className="bare-input bg-transparent text-sm text-ink w-[8.5rem]" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} />
+                    <input type="date" dir="ltr" className="bare-input bg-transparent text-body text-ink w-[8.5rem]" value={from} max={to || undefined} onChange={e => setFrom(e.target.value)} />
                   </label>
                   <span aria-hidden className="text-muted">–</span>
                   <label className="inline-flex items-center gap-1.5">
                     <span className="text-caption text-muted">{t.facet.to}</span>
-                    <input type="date" dir="ltr" className="bare-input bg-transparent text-sm text-ink w-[8.5rem]" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} />
+                    <input type="date" dir="ltr" className="bare-input bg-transparent text-body text-ink w-[8.5rem]" value={to} min={from || undefined} onChange={e => setTo(e.target.value)} />
                   </label>
                   {(from || to) && (
                     <button type="button" className="text-caption text-muted hover:text-ink underline underline-offset-2" onClick={() => { setFrom(''); setTo(''); }}>{t.facet.clear}</button>
@@ -478,17 +641,32 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
               )}
             </div>
           )}
-          {query.trim().length >= 2 && (hits.length > 0 || skipped > 0) && (
-            <Section title={t.searchMessages}>
+          {query.trim().length >= 2 && shown.length === 0 && peopleShown.length === 0 && hits.length === 0 && (
+            <p className="px-6 py-5 text-center text-body text-muted">{t.noResults}</p>
+          )}
+          {shown.length === 0 && peopleShown.length === 0 && query.trim().length < 2 && (all.length === 0 ? (
+            <Onboarding onCreate={() => openSheet('circle')} onJoin={() => openSheet('join')} />
+          ) : (
+            <EmptyFilter t={t} filter={query.trim() ? null : filter}
+              onAll={() => { setFilter('all'); setListId(null); }} onGroup={() => openSheet('group')} />
+          ))}
+          {sectioned ? (
+            <>
+              {fam.length > 0 && <Section docked={docked} title={t.sectionFamily}>{fam.map(row)}</Section>}
+              {others.length > 0 && <Section docked={docked} title={t.sectionChats}>{others.map(row)}</Section>}
+            </>
+          ) : shown.length > 0 && <ul className={docked ? 'wa-list' : 'space-y-0.5'}>{shown.map(row)}</ul>}
+          {query.trim().length >= 2 && hits.length > 0 && (
+            <Section docked={docked} title={t.searchMessages}>
               {hits.map((m, i) => (
                 <li key={m.id} className="animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
-                  <button className="row-interactive w-full px-3 py-2.5 rounded-2xl text-start" onClick={() => openHit(m)}>
+                  <button className={`w-full text-start ${docked ? 'px-4 py-3 hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]' : 'row-interactive px-3 py-2.5 rounded-2xl'}`} onClick={() => openHit(m)}>
                     <span className="flex items-baseline gap-2">
                       <b className="min-w-0 flex-1 truncate"><bdi>{m.circleName}</bdi></b>
                       <span className="text-caption text-muted shrink-0">{listTime(m.createdAt, lang, t)}</span>
                     </span>
-                    <span className="block text-sm text-muted truncate">
-                      {m.author ? <span className="text-ink">{m.author}: </span> : null}
+                    <span className="block text-body text-muted truncate">
+                      {m.userId !== null && m.userId === me_id.current ? <span>{t.youLabel}: </span> : m.author ? <span className="text-ink"><bdi>{m.author}</bdi>: </span> : null}
                       {m.kind === 'voice' ? (m.transcript || t.voiceWord)
                         : m.body ? plainText(m.body)
                         : m.attachment === 'image' ? t.photoWord : m.attachment === 'video' ? t.videoWord : t.fileWord}
@@ -496,16 +674,18 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
                   </button>
                 </li>
               ))}
-              {skipped > 0 && <li className="px-3 py-2 text-caption text-muted">{t.searchSkipped.replace('{n}', String(skipped))}</li>}
             </Section>
           )}
+          {query.trim().length >= 2 && skipped > 0 && (
+            <p className={`text-preview text-muted flex items-start gap-2 ${docked ? 'px-4' : 'px-3'}`}><Icon name="lock" className="w-3.5 h-3.5 mt-0.5 shrink-0" /><span>{t.searchSkipped.replace('{n}', String(skipped))}</span></p>
+          )}
           {peopleShown.length > 0 && (
-            <Section title={t.sectionPeople} note={t.sectionPeopleNote}>
+            <Section docked={docked} title={t.sectionPeople} note={t.sectionPeopleNote}>
               {peopleShown.map((p, i) => (
                 <li key={p.id} className="animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
                   <button className="row-interactive w-full px-3 py-3 rounded-2xl text-start flex items-center gap-3.5" onClick={() => openPerson(p)}>
-                    <PersonAvatar id={p.id} name={p.name} avatarAt={p.avatarAt} className="w-12 h-12 text-lg" />
-                    <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="block text-sm text-muted truncate">{p.via}</span></span>
+                    <PersonAvatar id={p.id} name={p.name} avatarAt={p.avatarAt} className="w-12 h-12 text-title" />
+                    <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="block text-body text-muted truncate">{p.via}</span></span>
                     <Icon name="chats" className="w-5 h-5 text-muted shrink-0" />
                   </button>
                 </li>
@@ -517,67 +697,87 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
 
       {/* Sits at the foot of the list (and of the sidebar on desktop): the nudge that turns a quiet
           app into a busy one. When nobody else has joined yet it says so, in words. */}
-      {list !== null && all.length > 0 && (
+      {list !== null && all.length > 0 && !docked && (
         <div className="mt-auto pt-2">
           <button onClick={goInvite}
-            className="group/closer w-full text-start flex items-center gap-3.5 p-3.5 rounded-2xl bg-card border border-line elevated-1
-              transition-[box-shadow,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
-              hover:shadow-[var(--shadow-e2)] hover:border-green/40 hover:-translate-y-0.5">
-            <span className="w-11 h-11 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="group" className="w-6 h-6" /></span>
+            className={`group/closer w-full text-start flex items-center transition-[box-shadow,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
+              ${docked ? 'row-interactive gap-[0.9375rem] px-[0.875rem] py-3' : `gap-3.5 p-3.5 rounded-2xl bg-card border border-line elevated-1
+                hover:shadow-[var(--shadow-e2)] hover:border-green/40 hover:-translate-y-0.5`}`}>
+            <span className={`rounded-xl bg-green-soft text-[var(--color-on-soft)] flex items-center justify-center shrink-0 ${docked ? 'w-10 h-10' : 'w-11 h-11'}`}>
+              <Icon name="group" className={docked ? 'w-5 h-5' : 'w-6 h-6'} />
+            </span>
             <span className="min-w-0 flex-1">
-              <b className="block text-ink">{t.closerTitle}</b>
-              <span className="block text-sm text-muted">{people.length === 0 && fam.length > 0 ? t.lonelyAction : t.closerBody}</span>
+              <b className={`block text-ink ${docked ? 'text-title font-normal' : ''}`}>{t.closerTitle}</b>
+              <span className={`block text-muted ${docked ? 'text-preview truncate' : 'text-body'}`}>{people.length === 0 && fam.length > 0 ? t.lonelyAction : t.closerBody}</span>
             </span>
             <Icon name="arrow-out" className="w-5 h-5 text-muted shrink-0 transition-transform duration-[var(--dur-fast)] group-hover/closer:translate-x-0.5 group-hover/closer:-translate-y-0.5 group-hover/closer:text-green rtl:-scale-x-100" />
           </button>
         </div>
       )}
 
+      {/* WhatsApp's row menu: a list anchored where you opened it, not a card in the middle of the
+          screen. Icon, then label, with the ones that take something away kept below a line. */}
       {menu && (
-        <Dialog onClose={() => setMenu(null)} label={t.chatOptions}>
-          <div className="flex items-center gap-3">
-            <Avatar name={menu.name} kind={menu.kind} photo={menu.photo} person={menu.kind === 'direct' && menu.peerId ? { id: menu.peerId, avatarAt: menu.peerAvatarAt } : null} />
-            <h2 className="text-lg font-bold truncate">{menu.name}</h2>
-          </div>
-          <div className="mt-4 flex flex-col gap-2">
-            <button className="btn btn-ghost" onClick={() => pref(menu, { pinned: !menu.pinned })}>{menu.pinned ? t.unpin : t.pin}</button>
-            {menu.muted
-              ? <button className="btn btn-ghost" onClick={() => pref(menu, { muted: false })}>{t.unmute}{menu.mutedUntil ? ` (${t.mutedUntilWord} ${toDate(menu.mutedUntil).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' })})` : ''}</button>
-              : <>
-                  <button className="btn btn-ghost" onClick={() => pref(menu, { muted: true, muteHours: 8 })}>{t.mute8h}</button>
-                  <button className="btn btn-ghost" onClick={() => pref(menu, { muted: true, muteHours: 168 })}>{t.mute1w}</button>
-                  <button className="btn btn-ghost" onClick={() => pref(menu, { muted: true })}>{t.muteAlways}</button>
-                </>}
-            <button className="btn btn-ghost" onClick={() => pref(menu, { favourite: !menu.favourite })}>{menu.favourite ? t.removeFavourite : t.addFavourite}</button>
-            <button className="btn btn-ghost" onClick={() => pref(menu, { archived: !menu.archived })}>{menu.archived ? t.unarchiveChat : t.archiveChat}</button>
-            {menu.unread === 0 && !menu.markedUnread && <button className="btn btn-ghost" onClick={() => pref(menu, { markedUnread: true })}>{t.markUnread}</button>}
-            <button className="btn btn-ghost" onClick={() => { const c = menu; setMenu(null); if (lock.unlocked) pref(c, { locked: true }); else setLocking(c); }}>{t.priv.lockChat}</button>
-            <button className="btn btn-ghost" onClick={() => setMenu(null)}>{t.cancel}</button>
-          </div>
-        </Dialog>
+        // WhatsApp Web's chat-row menu, in its order: Archive, Mute ▸, Pin, Mark as unread, Add to favourites, Add to list ▸, Lock.
+        <Menu at={{ x: menu.x, y: menu.y }} onClose={() => setMenu(null)} label={t.chatOptions} items={[
+          { icon: 'archive', label: menu.c.archived ? t.unarchiveChat : t.archiveChat, onSelect: () => pref(menu.c, { archived: !menu.c.archived }) },
+          menu.c.muted
+            ? { icon: 'mute', label: `${t.unmute}${menu.c.mutedUntil ? ` (${t.mutedUntilWord} ${toDate(menu.c.mutedUntil).toLocaleString(intlLocale(lang), { hour: 'numeric', minute: '2-digit' })})` : ''}`, onSelect: () => pref(menu.c, { muted: false }) }
+            : { icon: 'mute', label: t.muteNotifs, sub: [
+                { label: t.mute8h, onSelect: () => pref(menu.c, { muted: true, muteHours: 8 }) },
+                { label: t.mute1w, onSelect: () => pref(menu.c, { muted: true, muteHours: 168 }) },
+                { label: t.muteAlways, onSelect: () => pref(menu.c, { muted: true }) },
+              ] },
+          { icon: 'pin', label: menu.c.pinned ? t.unpin : t.pin, onSelect: () => pref(menu.c, { pinned: !menu.c.pinned }) },
+          ...(menu.c.unread === 0 && !menu.c.markedUnread ? [{ icon: 'check-double' as const, label: t.markUnread, onSelect: () => pref(menu.c, { markedUnread: true }) }] : []),
+          { icon: menu.c.favourite ? 'star-fill' : 'star', label: menu.c.favourite ? t.removeFavourite : t.addFavourite, onSelect: () => pref(menu.c, { favourite: !menu.c.favourite }) },
+          { icon: 'filter', label: t.addToList, sub: [
+            ...lists.map(l => {
+              const inIt = l.circleIds.includes(menu.c.id), c = menu.c;
+              return { label: l.name, checked: inIt, onSelect: () => { setMenu(null); api(`/lists/${l.id}`, { method: 'PATCH', body: { circleIds: inIt ? l.circleIds.filter(x => x !== c.id) : [...l.circleIds, c.id] } }).then(() => loadLists().then(setLists)).catch(fail); } };
+            }),
+            ...(lists.length ? ['sep' as const] : []),
+            { icon: 'plus' as const, label: t.lists.manage, onSelect: () => { setMenu(null); setListsOpen(true); } },
+          ] },
+          'sep',
+          { icon: 'lock', label: t.priv.lockChat, onSelect: () => { const c = menu.c; setMenu(null); if (lock.unlocked) pref(c, { locked: true }); else setLocking(c); } },
+        ]} />
+      )}
+      {/* The header's overflow: the places the rail also reaches, for anyone who looks here first. */}
+      {hubMenu && (
+        <Menu at={hubMenu} align="end" onClose={() => setHubMenu(null)} label={t.chatOptions} items={[
+          { icon: 'group', label: t.newGroup, onSelect: () => openSheet('group') },
+          { icon: 'heart', label: t.newFamilyCircle, onSelect: () => openSheet('circle') },
+          { icon: 'star', label: t.rowStarred, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:panel', { detail: 'starred' })) },
+          { icon: 'megaphone', label: t.priv.broadcast, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:panel', { detail: 'broadcast' })) },
+          { icon: 'archive', label: t.archivedChats, onSelect: () => setFilter('archived') },
+          { icon: 'lock', label: t.priv.lockedChats, onSelect: () => setFolder(true) },
+          'sep',
+          { icon: 'key', label: t.logout, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:logout')) },
+        ]} />
       )}
       {locking && <PinGate onClose={() => setLocking(null)} onDone={() => { const c = locking; setLocking(null); pref(c, { locked: true }); }} />}
-      {folder && (lock.unlocked ? (
+      {folder && (lock.unlocked ? (!docked &&
         <Dialog onClose={() => setFolder(false)} label={t.priv.lockedChats}>
-          <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="lock" className="w-5 h-5 text-green" />{t.priv.lockedChats}</h2>
+          <h2 className="text-title font-bold flex items-center gap-2"><Icon name="lock" className="w-5 h-5 text-green" />{t.priv.lockedChats}</h2>
           <ul className="mt-3 space-y-0.5 max-h-72 overflow-y-auto">
-            {lockedChats.map(c => <li key={c.id}><button className="row-interactive w-full p-2 rounded-xl text-start flex items-center gap-3" onClick={() => { setFolder(false); onOpen(c.id); }}><Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.kind === 'direct' && c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} className="w-9 h-9 text-base" /><b className="truncate flex-1">{c.name}</b>
+            {lockedChats.map(c => <li key={c.id}><button className="row-interactive w-full p-2 rounded-xl text-start flex items-center gap-3" onClick={() => { setFolder(false); onOpen(c.id); }}><Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.kind === 'direct' && c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} className="w-9 h-9 text-header" /><b className="truncate flex-1">{c.name}</b>
                     {e2on && <ChatTypeBadge encrypted={c.encrypted} kind={c.kind} />}{c.unread > 0 && <span className="w-2.5 h-2.5 rounded-full bg-brand" aria-label={t.unreadCount} />}</button></li>)}
           </ul>
           <div className="mt-4 flex gap-2"><button className="btn btn-primary flex-1" onClick={() => { deviceLock.lock(); setFolder(false); }}>{t.priv.lockNow}</button><button className="btn btn-ghost" onClick={() => setFolder(false)}>{t.close}</button></div>
         </Dialog>
       ) : <PinGate onClose={() => setFolder(false)} onDone={() => {}} otherDevice={!lock.hasPin} />)}
-      {asking && (
+      {asking && !docked && (
         <Dialog onClose={() => setAsking(false)} label={t.req.title}>
-          <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="envelope" className="w-5 h-5 text-gold-dark" />{t.req.title}</h2>
-          <p className="mt-1 text-sm text-muted">{t.req.help}</p>
+          <h2 className="text-title font-bold flex items-center gap-2"><Icon name="envelope" className="w-5 h-5 text-gold-dark" />{t.req.title}</h2>
+          <p className="mt-1 text-body text-muted">{t.req.help}</p>
           <ul className="mt-3 space-y-0.5 max-h-80 overflow-y-auto">
-            {requests.length === 0 && <li className="p-3 text-sm text-muted text-center">{t.req.none}</li>}
+            {requests.length === 0 && <li className="p-3 text-body text-muted text-center">{t.req.none}</li>}
             {requests.map(c => (
               <li key={c.id}>
                 <button className="row-interactive w-full p-2 rounded-xl text-start flex items-center gap-3" onClick={() => { setAsking(false); onOpen(c.id); }}>
-                  <Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} className="w-10 h-10 text-base" />
-                  <span className="min-w-0 flex-1"><b className="block truncate">{c.name}</b><span className="flex items-center gap-1 text-sm text-muted min-w-0"><Preview c={c} /></span></span>
+                  <Avatar name={c.name} kind={c.kind} photo={c.photo} person={c.peerId ? { id: c.peerId, avatarAt: c.peerAvatarAt } : null} className="w-10 h-10 text-header" />
+                  <span className="min-w-0 flex-1"><b className="block truncate">{c.name}</b><span className="flex items-center gap-1 text-body text-muted min-w-0"><Preview c={c} /></span></span>
                   <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90 shrink-0" />
                 </button>
               </li>
@@ -590,10 +790,10 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
 
       {sheet && (
         <Dialog onClose={() => { setSheet(null); setError(''); }} label={sheetTitle}>
-          <h2 className="text-lg font-bold">{sheetTitle}</h2>
+          <h2 className="text-title font-bold">{sheetTitle}</h2>
           {sheet === 'new' ? (
             <div className="mt-3 flex flex-col gap-1">
-              {e2on && <p className="text-xs text-muted px-1 pb-1">{t.e2ee.chooseFixed}</p>}
+              {e2on && <p className="text-preview text-muted px-1 pb-1">{t.e2ee.chooseFixed}</p>}
               {([
                 ['chat', 'chats', e2on ? t.e2ee.optDirect : t.newChat, e2on ? t.e2ee.optDirectHelp : '', e2on],
                 ['group', 'group', e2on ? t.e2ee.optGroup : t.newGroup, e2on ? t.e2ee.optGroupHelp : '', e2on],
@@ -606,7 +806,7 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
                   <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name={ic} className="w-5 h-5" /></span>
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-1.5 font-bold">{label}{locked && <Icon name="lock" className="w-3.5 h-3.5 text-green" />}</span>
-                    {help && <span className="block text-xs text-muted">{help}</span>}
+                    {help && <span className="block text-preview text-muted">{help}</span>}
                   </span>
                   <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90" />
                 </button>
@@ -618,14 +818,15 @@ export function ChatList({ onOpen, activeId, onCount }: { onOpen: (id: number) =
                 inputMode={sheet === 'chat' ? 'tel' : undefined} maxLength={60}
                 placeholder={sheet === 'chat' ? t.phoneNumber : sheet === 'join' ? t.inviteCode : sheet === 'group' ? t.groupNameHint : t.circleName}
                 value={field} onChange={e => setField(e.target.value)} />
-              {sheet === 'circle' && <p className="text-xs text-muted">{t.kindCircle}</p>}
-              {e2on && sheet === 'circle' && <p className="text-xs text-gold-dark">{t.e2ee.optCircleHelp}</p>}
-              {e2on && sheet === 'group' && <><p className="text-xs text-green flex items-center gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.optGroupHelp}</p><p className="text-xs text-gold-dark">{t.e2ee.notAudited}</p><p className="text-xs text-gold-dark">{t.e2ee.lostWarn}</p></>}
-              {e2on && sheet === 'chat' && <><p className="text-xs text-green flex items-center gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.optDirectHelp}</p><p className="text-xs text-gold-dark">{t.e2ee.notAudited}</p><p className="text-xs text-gold-dark">{t.e2ee.lostWarn}</p></>}
-              {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-              <div className="flex gap-2">
-                <button className="btn flex-1">{sheet === 'chat' ? t.startChat : sheet === 'join' ? t.join : t.create}</button>
-                <button type="button" className="btn btn-ghost" onClick={() => setSheet('new')}>{t.back}</button>
+              {sheet === 'circle' && <p className="text-preview text-muted">{t.kindCircle}</p>}
+              {e2on && sheet === 'circle' && <p className="text-preview text-muted">{t.e2ee.optCircleHelp}</p>}
+              {e2on && sheet === 'group' && <><p className="text-preview text-muted flex items-start gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 mt-0.5 shrink-0" />{t.e2ee.optGroupHelp}</p><p className="text-preview text-muted">{t.e2ee.notAudited}</p><p className="text-preview text-muted">{t.e2ee.lostWarn}</p></>}
+              {e2on && sheet === 'chat' && <><p className="text-preview text-muted flex items-start gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 mt-0.5 shrink-0" />{t.e2ee.optDirectHelp}</p><p className="text-preview text-muted">{t.e2ee.notAudited}</p><p className="text-preview text-muted">{t.e2ee.lostWarn}</p></>}
+              {error && <p role="alert" className="text-body text-danger">{error}</p>}
+              {/* WhatsApp's dialog buttons: at the bottom on the end side, the way out first and the action last. */}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" className="btn btn-ghost !px-5" onClick={() => setSheet('new')}>{t.back}</button>
+                <button className="btn !px-6">{sheet === 'chat' ? t.startChat : sheet === 'join' ? t.join : t.create}</button>
               </div>
             </form>
           )}
@@ -668,8 +869,8 @@ export function FeatureList({ layout = 'stack' }: { layout?: 'stack' | 'row' }) 
           style={{ animationDelay: `${120 + i * 70}ms` }}>
           <span className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name={ic} className="w-5 h-5" /></span>
           <span className="min-w-0">
-            <b className="block text-sm text-ink">{title}</b>
-            <span className="block text-sm text-muted leading-snug mt-0.5">{body}</span>
+            <b className="block text-body text-ink">{title}</b>
+            <span className="block text-body text-muted leading-snug mt-0.5">{body}</span>
           </span>
         </li>
       ))}
@@ -685,8 +886,8 @@ function Onboarding({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => 
       <HeroArt />
       <div className="space-y-2 max-w-sm animate-slide-up">
         <p className="text-caption font-bold uppercase tracking-[0.16em] text-green">{t.hubWelcomeEyebrow}</p>
-        <h2 className="text-2xl font-bold !text-ink tracking-tight">{t.onbTitle}</h2>
-        <p className="text-sm text-muted leading-relaxed">{t.onbText}</p>
+        <h2 className="text-panel font-bold !text-ink tracking-tight">{t.onbTitle}</h2>
+        <p className="text-body text-muted leading-relaxed">{t.onbText}</p>
       </div>
       <div className="flex flex-col sm:flex-row gap-2 w-full max-w-sm animate-slide-up [animation-delay:80ms]">
         <button className="btn flex-1 h-12 !rounded-2xl inline-flex items-center justify-center gap-2" onClick={onCreate}><Icon name="plus" className="w-5 h-5" />{t.newFamilyCircle}</button>
@@ -704,35 +905,85 @@ function Onboarding({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => 
 export function ChatWelcome({ empty }: { empty?: boolean } = {}) {
   const { t } = useI18n();
   return (
-    <div className="h-full flex flex-col">
-      <header className="h-20 shrink-0 px-8 flex items-center gap-4 border-b border-line">
-        <span className="w-12 h-12 rounded-2xl bg-green-soft text-green flex items-center justify-center"><Icon name="chats" className="w-6 h-6" /></span>
-        <span className="min-w-0">
-          <b className="block text-lg text-ink">{t.hubPaneTitle}</b>
-          <span className="block text-sm text-muted">{t.hubPaneSub}</span>
-        </span>
-      </header>
+    <div className="h-full flex flex-col bg-paper">
       <div className="flex-1 overflow-y-auto flex items-center justify-center px-8 py-10">
         <div className="max-w-xl w-full flex flex-col items-center text-center gap-6">
           <HeroArt size="lg" />
           <div className="space-y-3 animate-slide-up">
             <p className="text-caption font-bold uppercase tracking-[0.16em] text-green">{t.hubWelcomeEyebrow}</p>
             <h2 className="text-4xl font-bold !text-ink tracking-tight">{empty ? t.onbTitle : t.hubWelcomeTitle}</h2>
-            <p className="text-muted text-lg leading-relaxed max-w-lg mx-auto text-balance">{empty ? t.onbText : t.hubWelcomeBody}</p>
+            <p className="text-muted text-title leading-relaxed max-w-lg mx-auto text-balance">{empty ? t.onbText : t.hubWelcomeBody}</p>
           </div>
           <div className="w-full pt-4"><FeatureList layout="row" /></div>
         </div>
       </div>
+      {/* The promise that belongs at the foot of an empty conversation pane, where this kind of app keeps it. */}
+      <p className="shrink-0 pb-6 flex items-center justify-center gap-2 text-caption text-muted">
+        <Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.whatPrivate}
+      </p>
     </div>
   );
 }
 
-function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+function Section({ title, note, children, docked }: { title: string; note?: string; children: React.ReactNode; docked?: boolean }) {
   return (
     <section>
-      <h3 className="text-caption font-bold uppercase tracking-[0.12em] text-muted px-3 mb-1.5">{title}</h3>
-      <ul className="space-y-0.5">{children}</ul>
-      {note && <p className="text-xs text-muted px-3 mt-1.5">{note}</p>}
+      <h3 className={`text-preview font-medium text-muted mb-1.5 ${docked ? 'px-4 pt-3' : 'px-3'}`}>{title}</h3>
+      <ul className={docked ? 'wa-list' : 'space-y-0.5'}>{children}</ul>
+      {note && <p className={`text-preview text-muted mt-1.5 ${docked ? 'px-4' : 'px-3'}`}>{note}</p>}
     </section>
   );
+}
+
+
+/**
+ * What a filter shows when it holds nothing. Each one says what is missing in its own words and
+ * offers the way out, rather than a single "nothing matched" that leaves you stuck on an empty pane.
+ */
+function EmptyFilter({ t, filter, onAll, onGroup }: {
+  t: ReturnType<typeof useI18n>['t'];
+  /** null while searching: then it really is "nothing matched". */
+  filter: Filter | null;
+  onAll: () => void;
+  onGroup: () => void;
+}) {
+  const kinds: Record<Filter, { icon: IconName; title: string; body: string; link?: [string, () => void] }> = {
+    all: { icon: 'chats', title: t.chatNoMatch, body: '' },
+    unread: { icon: 'check-double', title: t.emptyUnread, body: t.emptyUnreadBody, link: [t.viewAllChats, onAll] },
+    favourites: { icon: 'star', title: t.emptyFavourites, body: t.emptyFavouritesBody, link: [t.viewAllChats, onAll] },
+    groups: { icon: 'group', title: t.emptyGroups, body: t.emptyGroupsBody, link: [t.newGroup, onGroup] },
+    archived: { icon: 'archive', title: t.emptyArchivedChats, body: '', link: [t.viewAllChats, onAll] },
+    family: { icon: 'heart', title: t.chatNoMatch, body: '', link: [t.viewAllChats, onAll] },
+  };
+  const k = filter ? kinds[filter] : { icon: 'search' as IconName, title: t.chatNoMatch, body: '', link: undefined };
+  return (
+    <div className="py-16 px-8 flex flex-col items-center text-center gap-2 animate-fade-in">
+      <span className="w-[72px] h-[72px] mb-2 rounded-full bg-green-soft text-[var(--color-on-soft)] flex items-center justify-center">
+        <Icon name={k.icon} className="w-9 h-9" />
+      </span>
+      <p className="text-title text-ink">{k.title}</p>
+      {k.body && <p className="text-preview text-muted max-w-[34ch]">{k.body}</p>}
+      {k.link && (
+        <button type="button" onClick={k.link[1]}
+          className="mt-4 text-body font-medium text-green hover:underline underline-offset-4">
+          {k.link[0]}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** People sorted by name in the screen's language and grouped by their first letter, "#" for anything else. */
+function letterGroups<T extends { name: string }>(list: T[], lang: string): [string, T[]][] {
+  const coll = new Intl.Collator(lang, { sensitivity: 'base', numeric: true });
+  const sorted = [...list].sort((a, b) => coll.compare(a.name, b.name));
+  const groups = new Map<string, T[]>();
+  for (const p of sorted) {
+    const first = [...p.name.trim()][0] ?? '';
+    const key = /\p{L}/u.test(first) ? first.toLocaleUpperCase(lang) : '#';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(p);
+  }
+  // "#" first, as WhatsApp lists numbers and symbols before the letters.
+  return [...groups].sort(([a], [b]) => (a === '#' ? -1 : b === '#' ? 1 : 0));
 }

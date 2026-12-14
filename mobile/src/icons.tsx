@@ -17,10 +17,24 @@ export type IconName =
   | 'video' | 'mic' | 'file' | 'group' | 'mute' | 'ban' | 'forward' | 'down' | 'attach' | 'stop' | 'send' | 'chevron' | 'check-double' | 'clock' | 'play' | 'pause' | 'smile'
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link' | 'camera' | 'reply' | 'hide'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
-  | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone';
+  | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
+  | 'chats-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info';
 
-const paths = (c: string): Record<IconName, ReactElement> => ({
+const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   chats: <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" />,
+ 'chats-fill': <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" fill={c} />,
+  home: <><Path d="M3.5 11 12 4l8.5 7" /><Path d="M5.5 9.5V19A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5" /><Path d="M12 17s-3.2-2-3.2-4.2a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1C15.2 15 12 17 12 17z" /></>,
+  'home-fill': <Path fillRule="evenodd" fill={c} d="M12 4 3.5 11h2v8A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-8h2zM12 17s-3.2-2-3.2-4.2a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1C15.2 15 12 17 12 17z" />,
+  gear: <><Circle cx="12" cy="12" r="3" /><Path d="M10.3 3.5h3.4l.5 2.4 1.7 1 2.3-.8 1.7 2.9-1.8 1.6v2l1.8 1.6-1.7 2.9-2.3-.8-1.7 1-.5 2.4h-3.4l-.5-2.4-1.7-1-2.3.8L4.1 14.200l1.800-1.600v-2L4.100 9l1.700-2.900 2.300.8 1.700-1z" /></>,
+  'gear-fill': <Path fillRule="evenodd" fill={c} d="M10.3 3.500h3.400l.5 2.400 1.700 1 2.300-.8 1.700 2.900-1.800 1.600v2l1.800 1.600-1.700 2.900-2.300-.8-1.700 1-.5 2.400h-3.400l-.5-2.400-1.700-1-2.300.8L4.100 14.200l1.800-1.600v-2L4.100 9l1.700-2.900 2.300.8 1.700-1zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />,
+  'image-fill': <Path fillRule="evenodd" fill={c} stroke="none" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v11a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-11A2.500 2.500 0 0 1 5.500 4zM6 17h12l-4-5.500-3 4-2-2.500zM8.500 7.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z" />,
+  'video-fill': <Path fill={c} stroke="none" d="M5 6h8.500A2 2 0 0 1 15.500 8v2.600L21 7.500v9l-5.500-3.100V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />,
+  'mic-fill': <><Rect x="9" y="3" width="6" height="11" rx="3" fill={c} /><Path d="M5.500 11.500a6.500 6.500 0 0 0 13 0" /><Path d="M12 18v3" /></>,
+  'file-fill': <Path fill={c} d="M6.500 3.500H13V9h5.500v10.500a1.500 1.500 0 0 1-1.500 1.500H6.500A1.500 1.500 0 0 1 5 19.500V5a1.500 1.500 0 0 1 1.500-1.500zM14.500 3.800 18.200 7.500h-3.700z" />,
+  'pin-fill': <><Path d="M9 3.500h6l-1 6 3 3H7l3-3z" fill={c} /><Path d="M12 12.500V21" /></>,
+  'new-chat': <><Path fill={c} d="M4 5.500A2.500 2.500 0 0 1 6.500 3h11A2.500 2.500 0 0 1 20 5.500v8a2.500 2.500 0 0 1-2.500 2.500H10l-4.500 4v-4H6.500A2.500 2.500 0 0 1 4 13.500z" /><Path d="M12 6.500v6M9 9.500h6" stroke={cut} /></>,
+  info: <><Circle cx="12" cy="12" r="9" /><Path d="M12 11v5.5" /><Path d="M12 7.5h.01" /></>,
+  'more-v': <><Circle cx="12" cy="5.500" r="1.300" fill={c} /><Circle cx="12" cy="12" r="1.300" fill={c} /><Circle cx="12" cy="18.500" r="1.300" fill={c} /></>,
   memory: <><Path d="M12 21v-7" /><Path d="M12 14c-3.5 0-6-2.3-6-5.3C6 5.5 8.7 3 12 3s6 2.5 6 5.7c0 3-2.5 5.3-6 5.3z" /><Path d="M9 21h6" /></>,
   you: <><Circle cx="12" cy="8" r="4" /><Path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5" /></>,
   star: <Path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />,
@@ -98,16 +112,18 @@ const MIRRORED = new Set<IconName>(['arrow-back', 'arrow-out', 'send']);
 
 /** One icon. Decorative by default (hidden from the screen reader): the control around it
  *  carries the label. Pass `label` only when the icon stands alone and means something. */
-export function Icon({ name, size = 22, color, strokeWidth = 1.75, label, rotate }: { name: IconName; size?: number; color?: string; strokeWidth?: number; label?: string; rotate?: number }) {
+export function Icon({ name, size = 22, color, cut, strokeWidth = 1.75, label, rotate }: { name: IconName; size?: number; color?: string;
+  /** The colour of a mark cut into a filled icon: whatever it sits on. */ cut?: string; strokeWidth?: number; label?: string; rotate?: number }) {
   const p = usePalette();
   const c = color ?? p.ink;
   const flip = I18nManager.isRTL && MIRRORED.has(name);
   const transform = [...(flip ? [{ scaleX: -1 }] : []), ...(rotate ? [{ rotate: `${rotate}deg` }] : [])];
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={strokeWidth}
+    // Keyed by name: when one icon takes another's place, react-native-svg keeps the old path's fill.
+    <Svg key={name} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={strokeWidth}
       strokeLinecap="round" strokeLinejoin="round" style={transform.length ? { transform } : undefined}
       accessible={!!label} accessibilityLabel={label} importantForAccessibility={label ? 'yes' : 'no-hide-descendants'}>
-      {paths(c)[name]}
+      {paths(c, cut ?? p.brand)[name]}
     </Svg>
   );
 }

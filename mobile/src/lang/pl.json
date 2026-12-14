@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Usuń",
+ "linkedDevices": "Połączone urządzenia",
+ "blockedPeople": "Zablokowani",
+ "contactInfo": "Informacje o kontakcie",
+ "groupsInCommon": "Wspólne grupy",
+ "groupPermissions": "Uprawnienia grupy",
+ "messageBtn": "Wiadomość",
+ "searchInChat": "Szukaj",
+ "tabFamily": "Rodzina",
+ "muteChat": "Wycisz",
+ "moreActions": "Więcej",
  "name": "Twoje imię",
  "chats": "Czaty",
  "noChats": "Nie ma jeszcze czatów",
@@ -134,5 +145,9 @@
  "languageTitle": "Język",
  "searchLanguage": "Szukaj języka",
  "restartForDirection": "Zamknij i otwórz aplikację ponownie, aby zmienić kierunek układu dla tego języka.",
- "opensLabel": "Otwiera się"
+ "opensLabel": "Otwiera się",
+ "starredSkipped": "Wiadomości z gwiazdką z zaszyfrowanych czatów ({n}) nie są tu pokazane, bo serwer nie może ich odczytać: otwórz czat, dotknij nazwy u góry i wybierz tam wiadomości z gwiazdką.",
+ "storeLarge": "Większe niż 5 MB",
+ "pushToggle": "Powiadomienia na tym telefonie",
+ "sendToTitle": "Wyślij do"
 }

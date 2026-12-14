@@ -8,10 +8,9 @@ import { ActivityIndicator, Linking, Pressable, Text, TextInput, View } from 're
 import { api, ApiError, type Me } from './api';
 import { askConfirm, toast } from './feedback';
 import { t, locale } from './i18n';
-import { Icon } from './icons';
 import { disablePush, enablePush, pushStatus, type PushState } from './push';
-import { Card, Muted, Segmented, Txt } from './ui';
-import { font, radius, space, usePalette } from './theme';
+import { Card, Group, Muted, Row, ToggleRow, Txt } from './ui';
+import { font, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
 
@@ -25,7 +24,7 @@ function SmallButton({ label, onPress, disabled, busy, ghost }: { label: string;
     </Pressable>
   );
 }
-const fieldStyle = (p: ReturnType<typeof usePalette>) => ({ minHeight: 48, borderWidth: 1, borderColor: p.line, borderRadius: 24, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper });
+const fieldStyle = (p: ReturnType<typeof usePalette>) => ({ minHeight: 48, borderWidth: 1, borderColor: p.line, borderRadius: 24, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill });
 
 /** The About line (140 characters). Saving an empty line removes it. */
 export function AboutCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
@@ -80,24 +79,6 @@ export function EmailCard({ me, onChanged }: { me: Me; onChanged: () => void }) 
   );
 }
 
-/** Who sees when you were last online. */
-export function LastSeenCard({ me, onChanged }: { me: Me; onChanged: () => void }) {
-  const [value, setValue] = useState<'everyone' | 'family' | 'nobody'>(me.last_seen_privacy ?? 'everyone');
-  useEffect(() => { setValue(me.last_seen_privacy ?? 'everyone'); }, [me.last_seen_privacy]);
-  async function pick(next: 'everyone' | 'family' | 'nobody') {
-    const before = value; setValue(next);
-    try { await api('/me', { method: 'PATCH', body: { last_seen_privacy: next } }); onChanged(); } catch (e) { setValue(before); fail(e); }
-  }
-  return (
-    <View style={{ gap: space.sm }}>
-      <Txt weight="medium">{t.lastSeenTitle}</Txt>
-      <Segmented value={value} onChange={v => { void pick(v); }}
-        options={[{ value: 'everyone', label: t.lastSeenEveryone }, { value: 'family', label: t.lastSeenFamily }, { value: 'nobody', label: t.lastSeenNobody }]} />
-      <Muted>{t.lastSeenNote}</Muted>
-    </View>
-  );
-}
-
 interface Sess { id: number; userAgent: string | null; createdAt: string | null; lastSeenAt: string | null; current: boolean }
 /** What a device calls itself, in words a person recognises (the phone app's own requests say CFNetwork / okhttp). */
 function deviceName(ua: string | null): string {
@@ -135,52 +116,37 @@ export function SessionsPanel({ onSignedOut }: { onSignedOut: () => void }) {
     try { const r = await api<{ ended: number }>('/me/sessions/revoke-others', { body: {} }); toast(t.sess.ended.replace('{n}', String(r.ended))); await load(); }
     catch (e) { fail(e); } finally { setBusy(false); }
   }
+  if (!rows) return <ActivityIndicator color={p.green} style={{ paddingVertical: space.lg }} />;
   return (
-    <View style={{ gap: space.md, paddingBottom: space.sm }}>
-      <Muted>{t.sess.note}</Muted>
-      {!rows && <ActivityIndicator color={p.green} />}
-      {(rows ?? []).map(s => (
-        <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.card, borderWidth: 1, borderColor: s.current ? p.green : p.line }}>
-          <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name={/iPhone|Android/.test(deviceName(s.userAgent)) ? 'phone' : 'globe'} size={20} color={p.green} />
-          </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15, color: p.ink }}>{deviceName(s.userAgent)}</Text>
-            <Text numberOfLines={1} style={{ ...font.regular, fontSize: 12.5, color: s.current ? p.green : p.muted }}>
-              {s.current ? t.sess.thisOne : t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}
-            </Text>
-          </View>
-          <SmallButton ghost label={s.current ? t.sess.endThis : t.sess.end} onPress={() => { void end(s); }} />
-        </View>
-      ))}
-      {(rows ?? []).filter(s => !s.current).length > 0 && (
-        <Pressable onPress={() => { void endOthers(); }} disabled={busy} accessibilityRole="button"
-          style={({ pressed }) => ({ minHeight: 50, borderRadius: 25, borderWidth: 1.5, borderColor: p.danger, alignItems: 'center', justifyContent: 'center', opacity: pressed || busy ? 0.7 : 1 })}>
-          {busy ? <ActivityIndicator color={p.danger} /> : <Text style={{ ...font.heavy, fontSize: 15, color: p.danger }}>{t.sess.endOthers}</Text>}
-        </Pressable>
-      )}
-    </View>
+    <>
+      <Group title={t.sess.title} note={t.sess.note}>
+        {rows.map(s => (
+          <Row key={s.id} icon={/iPhone|Android/.test(deviceName(s.userAgent)) ? 'phone' : 'globe'} label={deviceName(s.userAgent)}
+            sub={s.current ? t.sess.thisOne : t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}
+            onPress={() => { void end(s); }} right={<Txt color="green" style={{ fontSize: 15 }}>{s.current ? t.sess.endThis : t.sess.end}</Txt>} />
+        ))}
+      </Group>
+      {rows.some(s => !s.current) && <Group><Row danger icon="arrow-back" label={t.sess.endOthers} onPress={busy ? undefined : () => { void endOthers(); }} /></Group>}
+    </>
   );
 }
 
 /** Notifications on this phone: the state in words, and one button to turn them on or off (or to open Settings). */
 export function PushCard() {
-  const p = usePalette();
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { pushStatus().then(setState).catch(() => setState('off')); }, []);
   async function run(fn: () => Promise<PushState>) { setBusy(true); try { setState(await fn()); } catch (e) { fail(e); } finally { setBusy(false); } }
   if (!state || state === 'unsupported') return null;
-  const note = state === 'on' ? t.pushOn : state === 'denied' ? t.pushDeniedPhone : state === 'not_set_up' ? t.pushNotSetUp : t.pushOffNote;
+  const note = state === 'on' ? undefined : state === 'denied' ? t.pushDeniedPhone : state === 'not_set_up' ? t.pushNotSetUp : t.pushOffNote;
+  // One row with a switch, as WhatsApp's "Show notifications". Blocked in the phone's settings, the way out is a row to them.
   return (
-    <Card style={{ gap: space.sm }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: state === 'on' ? p.green : state === 'denied' ? p.danger : p.muted }} />
-        <Txt weight="medium" style={{ flex: 1 }}>{note}</Txt>
-      </View>
-      {state === 'on' && <SmallButton ghost label={t.pushDisable} busy={busy} onPress={() => { void run(disablePush); }} />}
-      {state === 'off' && <SmallButton label={t.pushEnable} busy={busy} onPress={() => { void run(enablePush); }} />}
-      {state === 'denied' && <SmallButton ghost label={t.openSettings} onPress={() => { void Linking.openSettings(); }} />}
-    </Card>
+    <Group>
+      {state === 'on' || state === 'off'
+        ? <ToggleRow label={t.pushToggle} note={note} value={state === 'on'} onChange={v => { if (!busy) void run(v ? enablePush : disablePush); }} />
+        : state === 'denied'
+          ? <Row icon="gear" label={t.openSettings} sub={note} onPress={() => { void Linking.openSettings(); }} />
+          : <Muted style={{ padding: space.lg, lineHeight: 19 }}>{note}</Muted>}
+    </Group>
   );
 }

@@ -86,3 +86,17 @@ app.post('/api/circles/:id/report', async c => {
   if (!membership(circleId, me.id)) return c.json({ error: 'not_found' }, 404);
   return fileReport(c, { circle: circleId });
 });
+
+// The groups and family circles you both are in, for their info page. Nothing is learned here that your own chat list
+// does not already show: a locked chat stays out of it, and a stranger's id gives an empty list.
+app.get('/api/users/:id/common', c => {
+  const me = c.get('user').id, other = Number(c.req.param('id'));
+  if (!Number.isInteger(other) || other === me) return c.json([]);
+  return c.json(all(
+    `SELECT ci.id, ci.kind, ci.name, ci.photo_media_id AS photo,
+            (SELECT COUNT(*) FROM circle_members n WHERE n.circle_id = ci.id AND n.request = 0) AS members
+       FROM circles ci JOIN circle_members a ON a.circle_id = ci.id AND a.user_id = ? AND a.request = 0
+       JOIN circle_members b ON b.circle_id = ci.id AND b.user_id = ? AND b.request = 0
+       LEFT JOIN chat_prefs p ON p.circle_id = ci.id AND p.user_id = a.user_id
+      WHERE ci.kind != 'direct' AND ci.deleted_at IS NULL AND COALESCE(p.locked, 0) = 0 ORDER BY ci.name LIMIT 100`, me, other));
+});

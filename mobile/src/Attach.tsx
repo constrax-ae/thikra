@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Paths } from 'expo-file-system';
@@ -10,19 +12,12 @@ import { preparePhoto, readQuality, saveQuality, toPlainFile, videoThumb, type Q
 import { CropEditor, type Crop } from './CropEditor';
 import { MarkupEditor, type Tool } from './MarkupEditor';
 import { toast } from './feedback';
-import { iso, ltr, t } from './i18n';
-import { Sheet, SheetRow } from './ui';
+import { ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
-import { elevation, font, radius, space, text as type, usePalette } from './theme';
+import { font, space, usePalette } from './theme';
 
 // Isolated left-to-right: in Arabic "126 KB" otherwise came out as "KB 126".
 const fmtBytes = (n: number) => ltr(n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-// Arabic counts: two items take the dual, eleven and more the singular accusative ("2 عناصر" read wrong). English has one form.
-const itemsTitle = (n: number) => {
-  const forms = t as unknown as { sendItems: string; sendItemsTwo?: string; sendItemsMany?: string };
-  const tpl = (n === 2 && forms.sendItemsTwo) || (n >= 11 && forms.sendItemsMany) || forms.sendItems;
-  return tpl.replace('{n}', String(n));
-};
 
 export type Picked = { uri: string; name: string; type: string; blob?: Blob; isVideo: boolean; isFile?: boolean; size?: number; w?: number; h?: number };
 
@@ -43,7 +38,7 @@ async function toPicked(a: ImagePicker.ImagePickerAsset): Promise<Picked> {
   return { uri: a.uri, name, type, blob, isVideo, w: a.width || undefined, h: a.height || undefined, size: a.fileSize || undefined };
 }
 
-export type Source = 'camera' | 'images' | 'videos' | 'files';
+export type Source = 'camera' | 'images' | 'videos' | 'files' | 'library';
 
 /**
  * Whether this phone can take a picture. The iOS Simulator has no camera; its app storage lives
@@ -78,12 +73,12 @@ export async function pickMedia(kind: Source): Promise<Picked[]> {
   }
   // The library needs no permission on iOS 14+ (the system picker shows only what is chosen).
   const r = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: [kind], quality: 0.8,
+    mediaTypes: kind === 'library' ? ['images', 'videos'] : [kind], quality: 0.8,
     // iPhones keep photos as HEIC, which no browser shows and the server files as a document:
     // "compatible" makes iOS hand back a JPEG (and an H.264 video), smaller as well.
     preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     // A family sends the four photos from the wedding, not one at a time.
-    allowsMultipleSelection: kind === 'images', selectionLimit: 10,
+    allowsMultipleSelection: kind !== 'videos', selectionLimit: 10,
     // Not the iPhone's system trim screen (allowsEditing): tried 3 Dec on the iOS 26 simulator, every video came back as
     // "cancelled", trimmed or not (the picker's editing session ends with an error). Until it is seen working on a real
     // iPhone it stays off, because a video that cannot be sent at all is worse than one sent untrimmed.
@@ -105,7 +100,7 @@ export function AttachTray(
     /** What is on its way (shown as a sending bubble), then null when it has arrived; `failed` if it did not. */
     onUploading?: (u: UploadState | null) => void },
 ) {
-  const p = usePalette();
+  const inset = useSafeAreaInsets();
   const [caption, setCaption] = useState('');
   const [once, setOnce] = useState(false);
   // Each photo's turn (degrees) from the Rotate button, and Standard / HD for this send (the last choice is remembered).
@@ -196,14 +191,11 @@ export function AttachTray(
   }, [cur?.uri, cur?.isVideo]);   // eslint-disable-line react-hooks/exhaustive-deps
   const isPhoto = (x?: Picked) => !!x && !x.isFile && !x.isVideo;
   const total = shownItems.reduce((n, x) => n + (x.size ?? 0), 0);
-  const title = shownItems.length > 1 ? itemsTitle(shownItems.length)
-    : cur?.isFile ? t.sendFile : cur?.isVideo ? t.sendVideo : t.sendPhoto;
-  const sub = [chatName ? t.sendTo.replace('{name}', iso(chatName)) : '', total ? fmtBytes(total) : ''].filter(Boolean).join(' · ');
   const turn = turns[sel] ?? 0, turned = turn % 180 !== 0;
   const [box, setBox] = useState({ w: 0, h: 0 });
   const canAdd = !!onAdd && shownItems.length < 10 && !shownItems.some(x => x.isFile);
   async function addMore() {
-    try { const more = await pickMedia('images'); if (more.length) onAdd?.(more); }
+    try { const more = await pickMedia('library'); if (more.length) onAdd?.(more); }
     catch (e) { console.warn('[attach] add failed', (e as Error)?.message); }
   }
   const tools: Array<{ icon: IconName; label: string; on?: boolean; run: () => void }> = [
@@ -213,117 +205,84 @@ export function AttachTray(
     { icon: 'mosaic', label: t.hide, run: () => { void startMarkup(sel, 'hide'); } },
   ];
 
+  const oneShot = shownItems.length === 1 && !shownItems[0].isFile;
+  const roundTool = { width: 40, height: 40, borderRadius: 20, alignItems: 'center' as const, justifyContent: 'center' as const };
   return (
-    <Sheet open={items.length > 0} onClose={onClose}>
-      {/* Header: what is being sent, to whom and how big; close on the right. */}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md }}>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={{ ...font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
-          {!!sub && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{sub}</Text>}
+    <Modal visible={items.length > 0} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <StatusBar barStyle="light-content" />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: '#000' }}>
+        {/* The way out, and what can be done to this picture. */}
+        <View style={{ paddingTop: inset.top + 4, paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: inset.top + 52 }}>
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6} style={[roundTool, { backgroundColor: 'rgba(255,255,255,0.14)' }]}><Icon name="x" size={22} color="#fff" /></Pressable>
+          <View style={{ flex: 1 }} />
+          {shownItems.some(isPhoto) && (
+            <Pressable onPress={() => { const q: Quality = quality === 'original' ? 'standard' : 'original'; setQuality(q); saveQuality(q); toast(q === 'original' ? t.qualityHd : t.qualityStandard); }}
+              accessibilityRole="switch" accessibilityState={{ checked: quality === 'original' }} accessibilityLabel={`${t.uploadQuality}: ${t.qualityHd}`} style={[roundTool, quality === 'original' && { backgroundColor: '#fff' }]}>
+              <Text style={{ ...font.heavy, fontSize: 15, color: quality === 'original' ? '#000' : '#fff' }}>HD</Text>
+            </Pressable>
+          )}
+          {isPhoto(cur) && !!cur?.w && !!cur.h && tools.map(x => (
+            <Pressable key={x.icon} onPress={x.run} accessibilityRole="button" accessibilityLabel={x.label} accessibilityState={{ selected: !!x.on }} style={({ pressed }) => [roundTool, (pressed || x.on) && { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+              <Icon name={x.icon} size={23} color="#fff" />
+            </Pressable>
+          ))}
         </View>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
-          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
-          <Icon name="x" size={20} color={p.ink} />
-        </Pressable>
-      </View>
 
-      {/* The chosen item, large, with the editing tools floating over its foot. */}
-      {cur && (
-        <View onLayout={e => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-          style={{ width: '100%', aspectRatio: 1.25, borderRadius: 28, overflow: 'hidden', backgroundColor: p.line }}>
-          {cur.isFile ? (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, backgroundColor: p.greenSoft, padding: space.lg }}>
-              <Icon name="file" size={48} color={p.green} />
-              <Text numberOfLines={2} style={{ ...font.medium, fontSize: 15, color: p.ink, textAlign: 'center' }}>{cur.name}</Text>
+        {/* The chosen item, whole. */}
+        <View onLayout={e => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })} style={{ flex: 1, overflow: 'hidden' }}>
+          {cur?.isFile ? (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl }}>
+              <Icon name="file" size={72} color="#fff" strokeWidth={1.2} />
+              <Text numberOfLines={3} style={{ ...font.medium, fontSize: 17, color: '#fff', textAlign: 'center' }}>{cur.name}</Text>
+              {!!total && <Text style={{ ...font.regular, fontSize: 14, color: 'rgba(255,255,255,0.65)' }}>{fmtBytes(total)}</Text>}
             </View>
-          ) : (
-            <Image source={{ uri: cur.isVideo ? frames[cur.uri] ?? cur.uri : cur.uri }} accessibilityLabel={cur.name} resizeMode="cover"
+          ) : cur && (
+            <Image source={{ uri: cur.isVideo ? frames[cur.uri] ?? cur.uri : cur.uri }} accessibilityLabel={cur.name} resizeMode="contain"
               style={turned && box.w
                 ? { position: 'absolute', width: box.h, height: box.w, left: (box.w - box.h) / 2, top: (box.h - box.w) / 2, transform: [{ rotate: `${turn}deg` }] }
                 : { width: '100%', height: '100%', transform: [{ rotate: `${turn}deg` }] }} />
           )}
-          {cur.isVideo && (
-            <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
-              <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}><Icon name="play" size={26} color="#fff" /></View>
-            </View>
-          )}
-          {isPhoto(cur) && (
-            <View style={{ position: 'absolute', top: 14, right: 14, paddingHorizontal: 12, height: 30, borderRadius: 15, backgroundColor: 'rgba(31,77,63,0.92)', justifyContent: 'center' }}>
-              <Text style={{ ...font.heavy, fontSize: 14, color: '#fff' }}>{quality === 'original' ? 'HD' : 'SD'}</Text>
-            </View>
-          )}
-          {isPhoto(cur) && !!cur.w && !!cur.h && (
-            <View accessibilityRole="toolbar" style={{ position: 'absolute', left: 12, right: 12, bottom: 12, height: 56, borderRadius: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: 'rgba(38,48,42,0.78)' }}>
-              {tools.map(x => (
-                <Pressable key={x.icon} onPress={x.run} accessibilityRole="button" accessibilityLabel={x.label} accessibilityState={{ selected: !!x.on }} hitSlop={4}
-                  style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? 'rgba(255,255,255,0.16)' : 'transparent' })}>
-                  <Icon name={x.icon} size={24} color={x.on ? '#f0b957' : '#fff'} />
-                </Pressable>
-              ))}
+          {cur?.isVideo && (
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+              <View style={{ width: 62, height: 62, borderRadius: 31, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}><Icon name="play" size={28} color="#fff" /></View>
             </View>
           )}
         </View>
-      )}
 
-      {/* Every item picked (tap to choose which one is shown), and add more. */}
-      {(shownItems.length > 1 || canAdd) && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm, paddingVertical: space.md, paddingHorizontal: 2 }}>
-          {shownItems.map((it, i) => (
-            <Pressable key={`${it.uri}-${i}`} onPress={() => setSel(i)} accessibilityRole="button" accessibilityLabel={it.name} accessibilityState={{ selected: i === sel }}
-              style={{ width: 64, height: 64, borderRadius: 32, padding: 3, borderWidth: 2.5, borderColor: i === sel ? p.green : 'transparent' }}>
-              {it.isFile
-                ? <View style={{ flex: 1, borderRadius: 29, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="file" size={22} color={p.green} /></View>
-                : <Image source={{ uri: it.uri }} style={{ flex: 1, borderRadius: 29, transform: [{ rotate: `${turns[i] ?? 0}deg` }] }} resizeMode="cover" />}
-            </Pressable>
-          ))}
-          {canAdd && (
-            <Pressable onPress={() => { void addMore(); }} accessibilityRole="button" accessibilityLabel={t.addMore}
-              style={({ pressed }) => ({ width: 64, height: 64, borderRadius: 32, borderWidth: 1.5, borderStyle: 'dashed', borderColor: p.gold, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.paper : 'transparent' })}>
-              <Icon name="plus" size={24} color={p.muted} />
-            </Pressable>
-          )}
-        </ScrollView>
-      )}
-      {!(shownItems.length > 1 || canAdd) && <View style={{ height: space.md }} />}
+        {/* Every item picked (tap to choose which one is shown). */}
+        {shownItems.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', gap: 4, padding: space.sm }}>
+            {shownItems.map((it, i) => (
+              <Pressable key={`${it.uri}-${i}`} onPress={() => setSel(i)} accessibilityRole="button" accessibilityLabel={it.name} accessibilityState={{ selected: i === sel }}
+                style={{ width: 52, height: 52, borderRadius: 6, overflow: 'hidden', borderWidth: 2, borderColor: i === sel ? '#21c063' : 'transparent' }}>
+                {it.isFile ? <View style={{ flex: 1, backgroundColor: '#242626', alignItems: 'center', justifyContent: 'center' }}><Icon name="file" size={20} color="#fff" /></View>
+                  : <Image source={{ uri: it.uri }} style={{ flex: 1, transform: [{ rotate: `${turns[i] ?? 0}deg` }] }} resizeMode="cover" />}
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
 
-      {/* Standard / HD (remembered) and View once, side by side. */}
-      {(shownItems.some(isPhoto) || (shownItems.length === 1 && !shownItems[0].isFile)) && (
-        <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
-          {shownItems.some(isPhoto) && (
-            <View accessibilityRole="radiogroup" accessibilityLabel={t.uploadQuality} style={{ flex: 1, flexDirection: 'row', height: 52, padding: 4, borderRadius: 26, backgroundColor: p.paper, borderWidth: 1, borderColor: p.line }}>
-              {(['standard', 'original'] as Quality[]).map(q => (
-                <Pressable key={q} onPress={() => { setQuality(q); saveQuality(q); }} accessibilityRole="radio" accessibilityState={{ checked: quality === q }}
-                  style={[{ flex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, quality === q && { backgroundColor: p.card, ...elevation(p, 1) }]}>
-                  <Text style={{ ...(quality === q ? font.heavy : font.medium), fontSize: 15, color: quality === q ? p.ink : p.muted }}>{q === 'standard' ? t.qualityStandard : t.qualityHd}</Text>
-                </Pressable>
-              ))}
+        {/* Add more · the words · view once; under it who it goes to, and send. */}
+        <View style={{ paddingHorizontal: space.sm, paddingTop: space.sm, paddingBottom: Math.max(inset.bottom, space.md), gap: space.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', minHeight: 46, borderRadius: 23, backgroundColor: '#242626', paddingHorizontal: 3, paddingVertical: 3 }}>
+            {canAdd && <Pressable onPress={() => { void addMore(); }} accessibilityRole="button" accessibilityLabel={t.addMore} style={roundTool}><Icon name="album" size={22} color="#fff" /></Pressable>}
+            {once ? <Text style={{ flex: 1, alignSelf: 'center', paddingHorizontal: space.sm, fontSize: 16, ...font.regular, color: 'rgba(255,255,255,0.75)' }}>{t.priv.viewOnce}</Text> : (
+              <TextInput value={caption} onChangeText={setCaption} placeholder={t.addCaption} placeholderTextColor="rgba(255,255,255,0.6)" selectionColor="#21c063"
+                accessibilityLabel={t.addCaption} multiline maxLength={4000} autoComplete="off" textContentType="none" importantForAutofill="no"
+                style={{ flex: 1, minHeight: 40, maxHeight: 110, paddingHorizontal: canAdd ? 4 : space.md, paddingTop: 9, paddingBottom: 9, fontSize: 16.5, lineHeight: 21, ...font.regular, color: '#fff', textAlignVertical: 'center' }} />
+            )}
+            {oneShot && <Pressable onPress={() => setOnce(v => !v)} accessibilityRole="switch" accessibilityLabel={t.priv.viewOnce} accessibilityState={{ checked: once }} style={[roundTool, once && { backgroundColor: '#21c063' }]}><Icon name="once" size={23} color={once ? '#0a0a0a' : '#fff'} /></Pressable>}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ flex: 1 }}>
+              {!!chatName && <View style={{ alignSelf: 'flex-start', maxWidth: '90%', height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: '#242626' }}><Text numberOfLines={1} style={{ fontSize: 14.5, ...font.medium, color: '#fff' }}>{chatName}</Text></View>}
             </View>
-          )}
-          {shownItems.length === 1 && !shownItems[0].isFile && (
-            <Pressable onPress={() => setOnce(v => !v)} accessibilityRole="switch" accessibilityState={{ checked: once }}
-              style={{ flex: 1, height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, borderRadius: 26, borderWidth: 1.5,
-                borderColor: once ? p.green : p.line, backgroundColor: once ? p.greenSoft : p.paper }}>
-              <Icon name="once" size={20} color={once ? p.green : p.ink} />
-              <Text style={{ ...(once ? font.heavy : font.medium), fontSize: 15, color: once ? p.green : p.ink }}>{t.priv.viewOnce}</Text>
+            <Pressable onPress={send} accessibilityRole="button" accessibilityLabel={t.send} style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: '#21c063', alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
+              <Icon name="send" size={22} color="#0a0a0a" />
             </Pressable>
-          )}
+          </View>
         </View>
-      )}
-
-      {/* Caption and the round send button. */}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingBottom: space.sm }}>
-        {once
-          ? <View style={{ flex: 1 }} />
-          : <TextInput
-              value={caption} onChangeText={setCaption} placeholder={t.addCaption} placeholderTextColor={p.muted}
-              accessibilityLabel={t.addCaption} multiline maxLength={4000} autoComplete="off" textContentType="none" importantForAutofill="no"
-              style={{ flex: 1, minHeight: 56, maxHeight: 120, borderWidth: 1, borderColor: p.line, borderRadius: 28,
-                paddingHorizontal: space.lg, paddingTop: 17, paddingBottom: 17, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper, textAlignVertical: 'center' }} />}
-        <Pressable onPress={send} accessibilityRole="button" accessibilityLabel={t.send}
-          style={({ pressed }) => [{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] }, elevation(p, 2)]}>
-          <Icon name="send" size={24} color="#fff" />
-        </Pressable>
-      </View>
+      </KeyboardAvoidingView>
       {marking && (
         <MarkupEditor tool={marking.tool} photo={marking.photo} onCancel={() => setMarking(null)}
           onDone={ph => { const i = marking.i; setEdited(cur => { const n = [...cur]; n[i] = { ...shownItems[i], uri: ph.uri, w: ph.w, h: ph.h, type: 'image/jpeg', name: shownItems[i].name.replace(/\.[^.]+$/, '') + '.jpg' }; return n; }); setMarking(null); }} />
@@ -333,35 +292,21 @@ export function AttachTray(
           onCancel={() => setCropping(null)}
           onDone={c => { setCrops(cur => { const n = [...cur]; n[cropping] = c; return n; }); setCropping(null); }} />
       )}
-    </Sheet>
+    </Modal>
   );
 }
 
-/**
- * The choice of what to attach, from the bottom where a thumb is.
- *
- * iOS will not present a screen while another is closing, so the picker opens over this sheet,
- * and the preview tray opens only once the sheet has fully gone (Sheet's onClosed).
- */
-export function AttachMenu({ open, onClose, onPick, chatName, onPoll, onLocation, onContact }: { open: boolean; onClose: () => void; onPick: (items: Picked[]) => void; chatName?: string;
-  /** A group: the menu also offers a poll (opened once this sheet has gone). */ onPoll?: () => void;
-  /** Location and contact cards (each opened once this sheet has gone). */ onLocation?: () => void; onContact?: () => void }) {
-  const wantPoll = useRef(false);
-  const want = useRef<null | 'location' | 'contact'>(null);
-  const p = usePalette();
+/** Pick from one source and hand over what came back, with the same plain answers everywhere when the camera is off or missing. */
+export function usePick(onPick: (items: Picked[]) => void) {
   const busy = useRef(false);
-  // What was picked waits here until this sheet has fully gone; then the preview tray may open.
-  const pending = useRef<Picked[] | null>(null);
-  const choose = async (kind: Source) => {
+  return async (kind: Source) => {
     if (busy.current) return;
     busy.current = true;
     try {
-      // The picker opens ON TOP of this sheet, which stays up: iOS refuses to present anything
-      // while a screen is closing, which is why closing first made the rows do nothing.
       const got = await pickMedia(kind);
       console.log('[attach]', kind, got.length ? `${got.length} picked` : 'cancelled');
-      if (got.length) pending.current = got;
-      onClose();
+      // iOS will not open the preview while its picker is still sliding away.
+      if (got.length) setTimeout(() => onPick(got), Platform.OS === 'ios' ? 450 : 0);
     } catch (e) {
       const code = (e as Error)?.message;
       console.warn('[attach]', kind, code);
@@ -373,46 +318,34 @@ export function AttachMenu({ open, onClose, onPick, chatName, onPoll, onLocation
       } else Alert.alert(code === 'no_camera' ? t.noCamera : t.failed);
     } finally { busy.current = false; }
   };
-  const closed = () => {
-    const got = pending.current; pending.current = null; if (got) onPick(got);
-    if (wantPoll.current) { wantPoll.current = false; onPoll?.(); }
-    const w = want.current; want.current = null;
-    if (w === 'location') onLocation?.(); else if (w === 'contact') onContact?.();
-  };
-  // Each source in its own colour, so the four read apart at a glance (fixed hues that hold in light and dark).
-  type Tile = [Source | 'poll' | 'location' | 'contact', IconName, string, string];
-  const tiles: Tile[] = [
-    ['camera', 'camera', t.attachCamera, '#1f4d3f'],
-    ['images', 'image', t.attachPhoto, '#b7832a'],
-    ['videos', 'video', t.attachVideo, '#b5523b'],
-    ['files', 'file', t.attachFile, '#3d6680'],
-    ...(onLocation ? [['location', 'location', t.shareLocation, '#2f7d6d'] as Tile] : []),
-    ...(onContact ? [['contact', 'you', t.shareContact, '#4d5f8a'] as Tile] : []),
-    ...(onPoll ? [['poll', 'chart', t.attachPoll, '#6b5aa6'] as Tile] : []),
+}
+
+/**
+ * The choice of what to attach, in the keyboard's place under the message box, so the chat stays in view (as in
+ * WhatsApp). White tiles with the icon in its own colour: round on the iPhone, rounded squares on Android.
+ */
+export function AttachPanel({ height, onChoose, onPoll, onLocation, onContact }: { height: number; onChoose: (kind: Source) => void;
+  /** A group: a poll is offered too. */ onPoll?: () => void; onLocation?: () => void; onContact?: () => void }) {
+  const p = usePalette();
+  const ios = Platform.OS !== 'android';
+  const tiles: Array<[string, IconName, string, string, () => void]> = [
+    ['library', 'image-fill', t.attachPhoto, '#007bfc', () => onChoose('library')],
+    ['camera', 'camera', t.attachCamera, ios ? p.ink : '#ff2e74', () => onChoose('camera')],
+    ...(onLocation ? [['location', 'location', t.shareLocation, '#02a698', onLocation] as [string, IconName, string, string, () => void]] : []),
+    ...(onContact ? [['contact', 'you', t.shareContact, ios ? p.muted : '#009de2', onContact] as [string, IconName, string, string, () => void]] : []),
+    ['files', 'file-fill', t.attachFile, ios ? '#009de2' : '#7f66ff', () => onChoose('files')],
+    ...(onPoll ? [['poll', 'chart', t.attachPoll, '#ffb938', onPoll] as [string, IconName, string, string, () => void]] : []),
   ];
   return (
-    <Sheet open={open} onClose={onClose} onClosed={closed}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.lg }}>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={{ ...font.heavy, fontSize: 24, color: p.ink }}>{t.attachTitle}</Text>
-          {!!chatName && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: p.muted, marginTop: 2 }}>{t.sendTo.replace('{name}', iso(chatName))}</Text>}
-        </View>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
-          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
-          <Icon name="x" size={20} color={p.ink} />
+    <View style={{ minHeight: height, backgroundColor: p.tray, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start', paddingTop: space.lg, paddingHorizontal: space.sm, rowGap: space.lg }}>
+      {tiles.map(([key, icon, label, tint, go]) => (
+        <Pressable key={key} onPress={go} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => ({ width: '25%', alignItems: 'center', gap: 7, opacity: pressed ? 0.6 : 1 })}>
+          <View style={{ width: 60, height: 60, borderRadius: ios ? 30 : 18, backgroundColor: p.composer, alignItems: 'center', justifyContent: 'center', borderWidth: ios ? 0 : StyleSheet.hairlineWidth, borderColor: p.line }}>
+            <Icon name={icon} size={27} color={tint} strokeWidth={2.2} />
+          </View>
+          <Text numberOfLines={1} style={{ fontSize: 12.5, ...font.regular, color: p.ink }}>{label}</Text>
         </Pressable>
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: space.lg, paddingBottom: space.lg }}>
-        {tiles.map(([kind, icon, label, tint]) => (
-          <Pressable key={kind} onPress={() => { if (kind === 'poll') { wantPoll.current = true; onClose(); } else if (kind === 'location' || kind === 'contact') { want.current = kind; onClose(); } else void choose(kind); }} accessibilityRole="button" accessibilityLabel={label}
-            style={({ pressed }) => ({ width: '25%', alignItems: 'center', gap: space.sm, paddingVertical: space.xs, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
-            <View style={[{ width: 64, height: 64, borderRadius: 32, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }, elevation(p, 1)]}>
-              <Icon name={icon} size={28} color="#fff" />
-            </View>
-            <Text numberOfLines={1} style={{ fontSize: 14, ...font.medium, color: p.ink }}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </Sheet>
+      ))}
+    </View>
   );
 }

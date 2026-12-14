@@ -39,19 +39,19 @@ export function PinGate({ onDone, onClose, otherDevice }: { onDone: () => void; 
     <Dialog onClose={onClose} label={hasPin ? t.priv.pinEnter : t.priv.pinCreate}>
       <form onSubmit={submit} className="space-y-3 text-center">
         <span aria-hidden className="mx-auto w-14 h-14 rounded-2xl bg-green-soft text-green flex items-center justify-center"><Icon name="lock" className="w-7 h-7" /></span>
-        <h2 className="text-lg font-bold">{hasPin ? t.priv.pinEnter : t.priv.pinCreate}</h2>
-        {!hasPin && <p className="text-sm text-muted">{t.priv.pinCreateNote}</p>}
-        {!hasPin && otherDevice && <p className="text-sm text-muted">{t.priv.pinOtherDevice}</p>}
-        <input className="field text-center tracking-widest" type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={10} dir="ltr"
-          aria-label={hasPin ? t.priv.pinEnter : t.priv.pinCreate} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        <h2 className="text-title font-bold">{hasPin ? t.priv.pinEnter : t.priv.pinCreate}</h2>
+        {!hasPin && <p className="text-body text-muted">{t.priv.pinCreateNote}</p>}
+        {!hasPin && otherDevice && <p className="text-body text-muted">{t.priv.pinOtherDevice}</p>}
+        <input className={`field text-center tracking-widest ${msg ? 'border-danger animate-shake' : ''}`} type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={10} dir="ltr"
+          aria-label={hasPin ? t.priv.pinEnter : t.priv.pinCreate} value={pin} onChange={e => { setPin(e.target.value.replace(/\D/g, '')); if (msg) setMsg(''); }} />
         {!hasPin && <input className="field text-center tracking-widest" type="password" inputMode="numeric" autoComplete="off" maxLength={10} dir="ltr"
           aria-label={t.priv.pinRepeat} placeholder={t.priv.pinRepeat} value={again} onChange={e => setAgain(e.target.value.replace(/\D/g, ''))} />}
-        {msg && <p role="alert" className="text-sm text-danger">{msg}</p>}
+        {msg && <p role="alert" className="text-body text-danger">{msg}</p>}
         <div className="flex gap-2">
           <button className="btn flex-1" disabled={busy || pin.length < 4}>{hasPin ? t.priv.pinOpen : t.priv.pinSave}</button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{t.cancel}</button>
         </div>
-        {hasPin && <p className="text-xs text-muted">{t.priv.pinForgot}</p>}
+        {hasPin && <p className="text-preview text-muted">{t.priv.pinForgot}</p>}
       </form>
     </Dialog>
   );
@@ -93,11 +93,11 @@ export function ReportDialog({ path, title, onClose }: { path: string; title: st
   }
   return (
     <Dialog onClose={onClose} label={title}>
-      <h2 className="text-lg font-bold">{title}</h2>
+      <h2 className="text-title font-bold">{title}</h2>
       {sent ? <p role="status" className="mt-3">{t.reportSent}</p> : (
         <>
-          <p className="text-sm text-muted mt-2">{t.priv.reportWhatTravels}</p>
-          <label className="block mt-3 text-sm">{t.priv.reportNote}
+          <p className="text-body text-muted mt-2">{t.priv.reportWhatTravels}</p>
+          <label className="block mt-3 text-body">{t.priv.reportNote}
             <textarea className="field mt-1" rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)} />
           </label>
           <div className="mt-3 flex flex-col gap-2">
@@ -107,13 +107,18 @@ export function ReportDialog({ path, title, onClose }: { path: string; title: st
           </div>
         </>
       )}
-      {error && <p role="alert" className="text-sm text-danger mt-2">{error}</p>}
+      {error && <p role="alert" className="text-body text-danger mt-2">{error}</p>}
       <button className="btn btn-ghost w-full mt-3" onClick={onClose}>{sent ? t.priv.done : t.cancel}</button>
     </Dialog>
   );
 }
 
-export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleDetail; meId: number; onClose: () => void; reload: () => void }) {
+export type ChatOptionsPart = 'disappear' | 'wallpaper' | 'block' | 'notify' | 'lock' | 'clear' | 'report';
+export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, focus }: { circle: CircleDetail; meId: number; onClose: () => void; reload: () => void;
+  /** A one-to-one chat: whether this person is blocked, and how to turn that round. It belongs in this sheet
+      rather than in the header, where a text button sat among the icons. */
+  blocked?: boolean; onBlock?: () => void;
+  /** Opened from one item of the ⋮ menu: that part of the sheet is scrolled to and lit up. */ focus?: ChatOptionsPart }) {
   const { t } = useI18n();
   const { unlocked } = useLock();
   const [error, setError] = useState('');
@@ -126,6 +131,7 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
   async function timer(seconds: number | null) { setError(''); try { await api(`/circles/${circle.id}/disappearing`, { method: 'PUT', body: { seconds } }); reload(); } catch (e) { fail(e); } }
   async function prefs(body: object) { setError(''); try { await api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body }); reload(); } catch (e) { fail(e); } }
   const wall = circle.wallpaper ?? null;
+  useEffect(() => { if (focus) requestAnimationFrame(() => document.querySelector(`[data-sec="${focus}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }, [focus]);
   // The pictures this person has uploaded. Only they can list or fetch them (GET /api/me/wallpapers).
   const [mine, setMine] = useState<Array<{ id: number; value: string }>>([]);
   const [saidAll, setSaidAll] = useState(false);
@@ -152,13 +158,13 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
   }
   return (
     <Dialog onClose={onClose} label={t.priv.chatOptions}>
-      <h2 className="text-lg font-bold">{t.priv.chatOptions}</h2>
+      <h2 className="text-title font-bold">{t.priv.chatOptions}</h2>
       <div className="mt-3 space-y-4 max-h-[70vh] overflow-y-auto">
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="clock" className="w-4 h-4" /></span>{t.priv.disappearing}</h3>
-          {circle.kind === 'circle' ? <p className="text-xs text-muted mt-1">{t.priv.disappearingFamily}</p> : (
+        <section data-sec="disappear" className={focus === 'disappear' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="clock" className="w-4 h-4" /></span>{t.priv.disappearing}</h3>
+          {circle.kind === 'circle' ? <p className="text-preview text-muted mt-1">{t.priv.disappearingFamily}</p> : (
             <>
-              <p className="text-xs text-muted mt-1">{t.priv.disappearingNote}</p>
+              <p className="text-preview text-muted mt-1">{t.priv.disappearingNote}</p>
               <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={t.priv.disappearing}>
                 {TIMERS.map(([secs, key]) => {
                   const on = (circle.disappearSeconds ?? null) === secs;
@@ -166,27 +172,27 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
                     className={`btn btn-ghost !py-1 transition-colors duration-[var(--dur-instant)] ${on ? '!border-green !text-green font-bold' : ''} ${canTimer ? '' : 'opacity-50'}`}>{t.priv[key]}</button>;
                 })}
               </div>
-              {!canTimer && <p className="text-xs text-muted mt-1">{t.priv.disappearingAdmins}</p>}
+              {!canTimer && <p className="text-preview text-muted mt-1">{t.priv.disappearingAdmins}</p>}
             </>
           )}
         </section>
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="image" className="w-4 h-4" /></span>{t.priv.wallpaper}</h3>
-          <p className="text-xs text-muted mt-1">{t.priv.wallpaperNote}</p>
+        <section data-sec="wallpaper" className={focus === 'wallpaper' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="image" className="w-4 h-4" /></span>{t.priv.wallpaper}</h3>
+          <p className="text-preview text-muted mt-1">{t.priv.wallpaperNote}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" aria-pressed={wall === null} onClick={() => prefs({ wallpaper: null })} className={`px-2 h-12 rounded-xl border-2 text-xs text-ink bg-card transition-colors duration-[var(--dur-instant)] ${wall === null ? 'border-green text-green font-bold' : 'border-line'}`}>{t.priv.wallpaperDefault}</button>
+            <button type="button" aria-pressed={wall === null} onClick={() => prefs({ wallpaper: null })} className={`px-2 h-12 rounded-xl border-2 text-preview text-ink bg-card transition-colors duration-[var(--dur-instant)] ${wall === null ? 'border-green text-green font-bold' : 'border-line'}`}>{t.priv.wallpaperDefault}</button>
             {WALL_NAMES.map(w => (
               <button key={w} type="button" aria-pressed={wall === w} aria-label={t.wallpapers[w]} title={t.wallpapers[w]} onClick={() => prefs({ wallpaper: w })}
-                className={`wall-${w} w-12 h-12 rounded-xl bg-paper border-2 text-[10px] ${wall === w ? 'border-green' : 'border-line'}`}>{w === 'none' ? t.wallpapers.none : ''}</button>
+                className={`wall-${w} w-12 h-12 rounded-xl bg-paper border-2 text-caption ${wall === w ? 'border-green' : 'border-line'}`}>{w === 'none' ? t.wallpapers.none : ''}</button>
             ))}
           </div>
-          <p className="text-xs text-muted mt-2">{t.priv.colours}</p>
+          <p className="text-preview text-muted mt-2">{t.priv.colours}</p>
           <div className="mt-1 flex flex-wrap gap-2">
             {WALL_COLOURS.map(c => <button key={c} type="button" aria-pressed={wall?.toLowerCase() === c} aria-label={c} onClick={() => prefs({ wallpaper: c })}
               className={`w-9 h-9 rounded-full border-2 ${wall?.toLowerCase() === c ? 'border-green' : 'border-line'}`} style={{ background: c }} />)}
           </div>
           {/* A picture of your own, and the same choice for every chat that has not made one (plan §22). */}
-          <p className="text-xs text-muted mt-2">{t.priv.wallPhoto}</p>
+          <p className="text-preview text-muted mt-2">{t.priv.wallPhoto}</p>
           <div className="mt-1 flex flex-wrap gap-2 items-center">
             {mine.map(w => (
               <span key={w.id} className="relative group/w">
@@ -205,15 +211,21 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
               <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void addPhoto(f); }} />
             </label>
           </div>
-          <p className="text-xs text-muted mt-2">{t.priv.wallDefaultNote}</p>
+          <p className="text-preview text-muted mt-2">{t.priv.wallDefaultNote}</p>
           <div className="mt-2 flex items-center gap-2 flex-wrap">
             <button type="button" className="btn btn-ghost !py-1" disabled={wall === null} onClick={() => useEverywhere()}>{t.priv.wallAll}</button>
-            {saidAll && <span role="status" className="text-xs text-green">{t.priv.wallAllDone}</span>}
+            {saidAll && <span role="status" className="text-preview text-green">{t.priv.wallAllDone}</span>}
           </div>
         </section>
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="bell" className="w-4 h-4" /></span>{t.priv.notify}</h3>
-          <p className="text-xs text-muted mt-1">{t.priv.notifyNote}</p>
+        {onBlock && (
+          <section data-sec="block" className={focus === 'block' ? 'sec-focus' : undefined}>
+            <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-danger-soft text-danger flex items-center justify-center shrink-0"><Icon name="ban" className="w-4 h-4" /></span>{blocked ? t.unblock : t.block}</h3>
+            <button type="button" className="btn btn-ghost !py-1 mt-2 text-danger" onClick={() => { onBlock(); onClose(); }}>{blocked ? t.unblock : t.block}</button>
+          </section>
+        )}
+        <section data-sec="notify" className={focus === 'notify' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="bell" className="w-4 h-4" /></span>{t.priv.notify}</h3>
+          <p className="text-preview text-muted mt-1">{t.priv.notifyNote}</p>
           <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={t.priv.notify}>
             {(circle.kind === 'direct' ? ['all', 'none'] : ['all', 'mentions', 'none']).map(k => {
               const on = (circle.notify ?? 'all') === k;
@@ -222,32 +234,32 @@ export function ChatOptions({ circle, meId, onClose, reload }: { circle: CircleD
             })}
           </div>
         </section>
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="lock" className="w-4 h-4" /></span>{t.priv.lockChat}</h3>
-          <p className="text-xs text-muted mt-1">{t.priv.lockNote}</p>
+        <section data-sec="lock" className={focus === 'lock' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="lock" className="w-4 h-4" /></span>{t.priv.lockChat}</h3>
+          <p className="text-preview text-muted mt-1">{t.priv.lockNote}</p>
           <button type="button" className="btn btn-ghost mt-2" onClick={() => (circle.locked ? prefs({ locked: false }) : unlocked ? prefs({ locked: true }) : setPinFor('lock'))}>
             {circle.locked ? t.priv.unlockChat : t.priv.lockChat}
           </button>
         </section>
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="ban" className="w-4 h-4" /></span>{t.priv.clearHead}</h3>
-          <p className="text-xs text-muted mt-1">{t.priv.clearNote}</p>
+        <section data-sec="clear" className={focus === 'clear' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="ban" className="w-4 h-4" /></span>{t.priv.clearHead}</h3>
+          <p className="text-preview text-muted mt-1">{t.priv.clearNote}</p>
           <button type="button" className="btn btn-ghost mt-2" onClick={async () => {
             if (!(await askConfirm(t.priv.clearConfirm, { danger: true }))) return;
             setError('');
             try { await api(`/circles/${circle.id}/clear`, { body: {} }); reload(); onClose(); } catch (e) { fail(e); }
           }}>{t.priv.clearHistory}</button>
         </section>
-        <section>
-          <h3 className="font-bold text-sm flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="alert" className="w-4 h-4" /></span>{t.priv.reportHead}</h3>
-          <p className="text-xs text-muted mt-1">{t.priv.reportPattern}</p>
+        <section data-sec="report" className={focus === 'report' ? 'sec-focus' : undefined}>
+          <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="alert" className="w-4 h-4" /></span>{t.priv.reportHead}</h3>
+          <p className="text-preview text-muted mt-1">{t.priv.reportPattern}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {other && <button type="button" className="btn btn-ghost !py-1" onClick={() => setReport('person')}>{t.priv.reportPerson.replace('{name}', other.name)}</button>}
             <button type="button" className="btn btn-ghost !py-1" onClick={() => setReport('chat')}>{t.priv.reportChat}</button>
           </div>
         </section>
       </div>
-      {error && <p role="alert" className="text-sm text-danger mt-2">{error}</p>}
+      {error && <p role="alert" className="text-body text-danger mt-2">{error}</p>}
       <button className="btn w-full mt-4" onClick={onClose}>{t.priv.done}</button>
       {pinFor && <PinGate onClose={() => setPinFor(null)} onDone={() => { setPinFor(null); prefs({ locked: true }); }} />}
       {report && (
@@ -301,19 +313,19 @@ export function ViewOnceBubble({ m, mine, meId }: { m: Message; mine: boolean; m
         <span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="once" className="w-5 h-5" /></span>
         <span className="min-w-0 flex-1">
           <b className="block"><Icon name={whatIcon} className="w-4 h-4 inline-block align-text-bottom me-1" />{what}</b>
-          <span className="block text-xs opacity-80">
+          <span className="block text-preview opacity-80">
             {mine ? (opened.length ? t.priv.viewOnceBy.replace('{n}', String(opened.length)) : t.priv.viewOnceNotYet)
               : mineOpened ? t.priv.viewOnceOpened : gone ? t.priv.viewOnceExpired : t.priv.viewOnceTap}
           </span>
         </span>
-        {!mine && !mineOpened && !gone && <button type="button" className="btn !py-1 !px-3 text-sm" onClick={() => setStep('confirm')}>{t.priv.viewOnceOpenNow}</button>}
+        {!mine && !mineOpened && !gone && <button type="button" className="btn !py-1 !px-3 text-body" onClick={() => setStep('confirm')}>{t.priv.viewOnceOpenNow}</button>}
       </div>
-      {msg && <p role="alert" className="text-xs text-danger mt-1">{msg}</p>}
+      {msg && <p role="alert" className="text-preview text-danger mt-1">{msg}</p>}
       {step === 'confirm' && (
         <Dialog onClose={() => setStep('idle')} label={t.priv.viewOnce}>
-          <h2 className="text-lg font-bold flex items-center gap-2"><span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="once" className="w-5 h-5" /></span>{t.priv.viewOnce}</h2>
+          <h2 className="text-title font-bold flex items-center gap-2"><span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="once" className="w-5 h-5" /></span>{t.priv.viewOnce}</h2>
           <p className="mt-2">{t.priv.viewOnceConfirm}</p>
-          <p className="text-xs text-muted mt-2">{t.priv.viewOnceNote}</p>
+          <p className="text-preview text-muted mt-2">{t.priv.viewOnceNote}</p>
           <div className="mt-4 flex gap-2"><button className="btn flex-1" onClick={open}>{t.priv.viewOnceOpenNow}</button><button className="btn btn-ghost" onClick={() => setStep('idle')}>{t.cancel}</button></div>
         </Dialog>
       )}
@@ -324,7 +336,7 @@ export function ViewOnceBubble({ m, mine, meId }: { m: Message; mine: boolean; m
             : isVoice ? <audio autoPlay controls controlsList="nodownload" className="w-full" src={src} onError={() => setFailed(true)} />
             : file?.kind === 'video' ? <video autoPlay controls playsInline controlsList="nodownload" className="max-w-full max-h-[65vh] mx-auto rounded-lg bg-black" src={src} onError={() => setFailed(true)} onContextMenu={e => e.preventDefault()} />
             : <img alt="" className="max-w-full max-h-[65vh] mx-auto rounded-lg" src={src} onError={() => setFailed(true)} onContextMenu={e => e.preventDefault()} draggable={false} />}
-          <p className="text-xs text-muted mt-3">{t.priv.viewOnceClosing} {t.priv.viewOnceNote}</p>
+          <p className="text-preview text-muted mt-3">{t.priv.viewOnceClosing} {t.priv.viewOnceNote}</p>
           <button className="btn w-full mt-3" onClick={() => setStep('idle')}>{t.priv.viewOnceClose}</button>
         </Dialog>
       )}
@@ -373,8 +385,8 @@ export function useTranscribe(m: Message, onText?: () => void) {
   }
   const consent = state === 'ask' && (
     <Dialog onClose={() => setState('idle')} label={t.priv.transcribe}>
-      <h2 className="text-lg font-bold">{t.priv.transcribe}</h2>
-      <p className="mt-2 text-sm">{t.priv.transcribeAsk}</p>
+      <h2 className="text-title font-bold">{t.priv.transcribe}</h2>
+      <p className="mt-2 text-body">{t.priv.transcribeAsk}</p>
       <div className="mt-4 flex gap-2"><button className="btn flex-1" onClick={() => { store('tamtim_tx_ok', '1'); run(); }}>{t.priv.transcribeYes}</button><button className="btn btn-ghost" onClick={() => setState('idle')}>{t.cancel}</button></div>
     </Dialog>
   );

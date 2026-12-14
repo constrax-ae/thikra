@@ -21,11 +21,11 @@ export function Notices() {
         const tone = c.level === 'warning' || c.level === 'maintenance' ? 'border-gold bg-gold/10' : c.level === 'consent' ? 'border-green bg-card' : 'border-line bg-card';
         return (
           <div key={c.id} className={`rounded-2xl border p-3 space-y-1.5 ${tone}`}>
-            {title && <b className="block text-sm">{title}</b>}
-            {body && <p className="text-sm text-muted whitespace-pre-wrap">{body}</p>}
+            {title && <b dir="auto" className="block text-body">{title}</b>}
+            {body && <p dir="auto" className="text-body text-muted whitespace-pre-wrap">{body}</p>}
             {c.level === 'consent' && <MachineNote />}
             {c.level === 'consent' ? <button className="btn" onClick={() => close(c, true)}>{t.noticeAgree}</button>
-              : c.level !== 'maintenance' ? <button className="text-xs text-green underline" onClick={() => close(c, false)}>{t.noticeClose}</button> : null}
+              : c.level !== 'maintenance' ? <button className="text-preview text-green underline" onClick={() => close(c, false)}>{t.noticeClose}</button> : null}
           </div>
         );
       })}

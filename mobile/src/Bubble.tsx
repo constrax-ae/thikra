@@ -1,11 +1,11 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { textScale, usePrefs } from './prefs';
-import { alignOwn } from './textDir';
-import { ActivityIndicator, Alert, Animated, Easing, I18nManager, Image, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { alignOwn, startsRtl } from './textDir';
+import Svg, { Path } from 'react-native-svg';
+import { ActivityIndicator, Alert, Animated, I18nManager, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { mediaSource, openFile, type Member, type Msg } from './api';
-import { locale, t, cardWord, isRtl } from './i18n';
+import { ltr, locale, t, cardWord, isRtl } from './i18n';
 import { Formatted } from './Formatted';
 import { VoiceNote } from './Voice';
 import { PollBubble } from './Poll';
@@ -14,7 +14,7 @@ import { ContactCard, LinkCard, LiveCard, LocationCard, previewsOn } from './Car
 import { ViewOnceBubble } from './ViewOnce';
 import { openEncryptedFile, useEncryptedImage } from './media';
 import { Icon } from './icons';
-import { colorOf, elevation, font, move, radius, space, usePalette, type Palette, NATIVE_DRIVER } from './theme';
+import { colorOf, elevation, font, move, radius, space, usePalette, type Palette } from './theme';
 
 /**
  * Drag a message sideways (towards the reading direction) to reply to it, as in every messenger: the bubble follows the
@@ -57,7 +57,6 @@ function SwipeToReply({ children, onSwipe, color }: { children: React.ReactNode;
 
 export const toDate = (iso: string) => new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
 const hhmm = (iso: string) => { const d = toDate(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
-const mmss = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** Under a send on its way: "Sending 45% · Cancel", or after a failure "Not sent · Retry · Discard" (the photos stay until one is chosen). */
 function UploadLine({ upload, p }: { upload: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void }; p: Palette }) {
@@ -101,7 +100,7 @@ function Ticks({ msg, members, meId, p }: { msg: Msg; members: Member[]; meId: n
   const seq = msg.seq ?? Infinity;
   const read = others.length > 0 && others.every(m => (m.readSeq ?? 0) >= seq);
   const delivered = others.length > 0 && others.every(m => m.deliveredSeq >= seq);
-  return <Icon name={delivered || read ? 'check-double' : 'check'} size={15} color={read ? '#0b7fb3' : p.muted} label={read ? t.tick.read : delivered ? t.tick.delivered : t.tick.sent} />;
+  return <Icon name={delivered || read ? 'check-double' : 'check'} size={15} color={read ? p.read : p.muted} label={read ? t.tick.read : delivered ? t.tick.delivered : t.tick.sent} />;
 }
 
 /**
@@ -112,8 +111,10 @@ function Ticks({ msg, members, meId, p }: { msg: Msg; members: Member[]; meId: n
  * as speech rather than as a list of rows.
  */
 export const Bubble = memo(function Bubble(
-  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, onMention, circleId = 0, upload }:
+  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, onMention, circleId = 0, upload, glow = false }:
   {
+    /** Just jumped to (a star, a reply, a pin): the bubble lights up for a moment, as in WhatsApp. Only the bubble. */
+    glow?: boolean;
     /** Photos or files on their way from this phone: how far, and cancel / retry. */
     upload?: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void };
     msg: Msg; mine: boolean; showAuthor: boolean; lastOfBlock: boolean; members: Member[]; meId: number;
@@ -136,8 +137,10 @@ export const Bubble = memo(function Bubble(
   const k = textScale(usePrefs().textSize);
   const { width } = useWindowDimensions();
   const maxW = Math.min(width * 0.8, 420);
-  // Start/End, not Left/Right, so the tail follows the speaker's side in right-to-left languages too.
-  const tail = lastOfBlock ? (mine ? { borderBottomEndRadius: 6 } : { borderBottomStartRadius: 6 }) : null;
+  const ios = Platform.OS !== 'android';
+  // The little tail: at the foot of the last bubble of a run on the iPhone, at the head of the first one on Android.
+  const tailed = ios ? lastOfBlock : !!showAuthor;
+  const corner = !tailed ? null : ios ? (mine ? { borderBottomEndRadius: 3 } : { borderBottomStartRadius: 3 }) : (mine ? { borderTopEndRadius: 0 } : { borderTopStartRadius: 0 });
   // A voice note's audio travels as its attachment (in an encrypted chat): the player is all it shows, never a file box too.
   // View once: the dashed box is all it shows (no picture, no player) until it is opened.
   const media = msg.kind === 'voice' || msg.viewOnce ? [] : msg.attachments ?? [];
@@ -151,18 +154,36 @@ export const Bubble = memo(function Bubble(
   }, {}));
   // The time, ticks, star and "edited": under a message, or on a voice note's second row (as on the web).
   const isVoice = msg.kind === 'voice' && !msg.viewOnce && !msg.undecryptable && !msg.waiting;
-  const meta = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-      {msg.starred && <Icon name="star-fill" size={11} color={p.goldDark} />}
-      {!!msg.editedAt && <Text style={{ fontSize: 11, ...font.regular, color: p.muted }}>{t.edited}</Text>}
-      <Text style={{ fontSize: 11, ...font.regular, color: p.muted }}>{hhmm(msg.createdAt)}</Text>
-      {mine && <Ticks msg={msg} members={members} meId={meId} p={p} />}
+  const time = hhmm(msg.createdAt);
+  const metaRow = (ink: string, over = false) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+      {/* The agent kept this one: a small gold spark beside the time, the way to it in the archive. */}
+      {msg.archiveStatus === 'archived' && (
+        <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={12}><Icon name="sparkle" size={13} color={p.gold} /></Pressable>
+      )}
+      {msg.starred && <Icon name="star-fill" size={10} color={ink} />}
+      {!!msg.editedAt && <Text style={{ fontSize: 11, ...font.regular, color: ink }}>{t.edited}</Text>}
+      <Text style={{ fontSize: 11, ...font.regular, color: ink }}>{time}</Text>
+      {mine && <Ticks msg={msg} members={members} meId={meId} p={over ? { ...p, muted: '#ffffff', read: '#53bdeb' } : p} />}
     </View>
   );
+  const quiet = mine ? p.mineMuted : p.muted;
+  const meta = metaRow(quiet);
+  // Short words share their line with the time, as in WhatsApp: the text ends in an unseen copy of the time, which keeps
+  // just the room it needs, and the real one is drawn over it. Only where the words end on the time's own side: Arabic in
+  // an English layout (or the other way round) ends under it, so there the time takes a line of its own.
+  const plainText = !!msg.body && !isVoice && !msg.viewOnce && !msg.undecryptable && !msg.waiting && !msg.poll && (!msg.card || msg.card.type === 'link');
+  const side = (x: string | undefined) => startsRtl(x) ?? I18nManager.isRTL;
+  const inline = plainText && !upload && !(msg.card?.type === 'link' && previewsOn()) && side(msg.body) === I18nManager.isRTL && side(msg.body.split('\n').filter(x => x.trim()).pop()) === I18nManager.isRTL;
+  const gap = '\u00a0';
+  const room = ` ${gap.repeat(2 + (msg.archiveStatus === 'archived' ? 6 : 0) + (msg.starred ? 5 : 0))}${msg.editedAt ? `${t.edited}${gap}` : ''}${time}${mine ? gap.repeat(7) : ''}`.replace(/[\u202f ](?=\S)/g, (c, i) => (i === 0 ? ' ' : gap));
+  const tiles = images.length > 4 ? images.slice(0, 4) : images;
   const flush = images.length > 0 && !msg.replyTo && !(showAuthor && !mine && isGroup);
   // A sticker stands on its own (no bubble behind it), unless it answers something.
   const sticker = msg.card?.type === 'sticker' && !msg.deleted ? msg.card : null;
   const bare = !!sticker && !msg.replyTo;
+  // A picture with no words carries its time on itself.
+  const onPicture = images.length > 0 && !msg.body && !files.length && !msg.card && !msg.poll && !upload;
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -177,14 +198,17 @@ export const Bubble = memo(function Bubble(
     <Pressable onPress={selecting ? () => onToggle?.(msg) : msg.failed && onRetry ? () => onRetry(msg) : undefined} onLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} delayLongPress={280} accessibilityRole="button" accessibilityHint={t.longPressHint}
       // A photo or video sent without a caption has no text to read: the screen reader said only the time ("6:06 pm").
       accessibilityLabel={images.length && !msg.body && !msg.deleted ? `${images.every(a => a.kind === 'video') ? t.attachVideo : t.photo}${images.length > 1 ? ` (${images.length})` : ''}, ${hhmm(msg.createdAt)}` : undefined}
-      style={({ pressed }) => [{ maxWidth: maxW, alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: lastOfBlock ? space.sm + 2 : 3 }, pressed && { opacity: 0.88 }]}>
+      style={({ pressed }) => [{ maxWidth: maxW, alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: lastOfBlock ? space.sm : 2 }, pressed && { opacity: 0.88 }]}>
+      <View>
+      {tailed && !bare && <Tail colour={mine ? p.mine : p.other} mine={mine} top={!ios} />}
       <View style={[
-        { borderRadius: 20, paddingHorizontal: 13, paddingTop: 8, paddingBottom: 6,
+        { borderRadius: ios ? 16 : 12, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6,
           backgroundColor: mine ? p.mine : p.other, overflow: 'hidden' },
-        flush && { paddingHorizontal: 4, paddingTop: 4 },
-        tail, !bare && elevation(p, 1),
+        flush && { paddingHorizontal: 3, paddingTop: 3, paddingBottom: onPicture ? 3 : 6 },
+        corner, !bare && elevation(p, 1),
         bare && { backgroundColor: 'transparent', borderWidth: 0, paddingHorizontal: 0, paddingTop: 0 },
       ]}>
+        {glow && <Glow dark={dark} />}
         {showAuthor && !mine && isGroup && (
           <Text style={{ fontSize: 13, ...font.heavy, marginBottom: 2, color: colorOf(msg.userId, dark) }}>{msg.author}</Text>
         )}
@@ -201,15 +225,17 @@ export const Bubble = memo(function Bubble(
 
         {/* Photos at full size: the 320px thumbnail is visibly soft at bubble width on a phone screen. */}
         {images.length > 0 && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginBottom: msg.body ? 6 : 2 }}>
-            {images.map((a, i) => { const r = tileRatio(a, i, images), full = isFullTile(i, images), fit = tileFit(a, r); return (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginBottom: msg.body ? 5 : 0 }}>
+            {/* Every picture fills its tile, its edges trimmed if need be; past four, the fourth says how many more there are. The
+                viewer shows each one whole. */}
+            {tiles.map((a, i) => { const r = tileRatio(a, i, tiles), full = isFullTile(i, tiles), more = i === 3 ? images.length - 4 : 0; return (
               <Pressable key={a.id} disabled={selecting || !!a.localUri} onPress={() => (a.kind === 'video' ? onOpenVideo?.(a) : onOpenPhoto?.(a))} onLongPress={() => { if (!msg.pending) onLongPress(msg); }} delayLongPress={280}
                 accessibilityRole="imagebutton" accessibilityLabel={`${a.kind === 'video' ? t.attachVideo : t.photo}${images.length > 1 ? ` ${i + 1}/${images.length}` : ''}`}
-                style={{ width: full ? maxW - 10 : (maxW - 13) / 2, borderRadius: 14, overflow: 'hidden', backgroundColor: p.line }}>
+                style={{ width: full ? maxW - 6 : (maxW - 9) / 2, borderRadius: ios ? 13 : 10, overflow: 'hidden', backgroundColor: p.line }}>
                 {a.localUri ? (
                   // On its way: the picture from this phone, dimmed, with a spinner until the server has it.
                   <View>
-                    <Image source={{ uri: a.localUri }} style={{ width: '100%', aspectRatio: r, opacity: 0.6 }} resizeMode={fit} />
+                    <Image source={{ uri: a.localUri }} style={{ width: '100%', aspectRatio: r, opacity: 0.6 }} resizeMode="cover" />
                     {!msg.failed ? (
                       <View style={{ position: 'absolute', alignSelf: 'center', top: '34%', alignItems: 'center', gap: 4 }}>
                         <ActivityIndicator color="#fff" size="large" accessibilityLabel={t.tick.sending} />
@@ -221,12 +247,17 @@ export const Bubble = memo(function Bubble(
                       </View>
                     )}
                   </View>
-                ) : a.enc ? <EncImage att={a} ratio={r} fit={fit} /> : (
+                ) : a.enc ? <EncImage att={a} ratio={r} /> : (
                 <Image source={mediaSource(`/api/media/${a.kind === 'video' ? (a.thumb ?? a.id) : a.id}`)} accessibilityLabel={a.kind === 'video' ? t.attachVideo : t.photo}
-                  style={{ width: '100%', aspectRatio: r }} resizeMode={fit} />)}
+                  style={{ width: '100%', aspectRatio: r }} resizeMode="cover" />)}
                 {a.kind === 'video' && !a.localUri && (
                   <View style={{ position: 'absolute', alignSelf: 'center', top: '42%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                     <Icon name="play" size={20} color="#fff" />
+                  </View>
+                )}
+                {more > 0 && (
+                  <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Text style={{ color: '#fff', fontSize: 28, ...font.medium }}>{ltr(`+${more}`)}</Text>
                   </View>
                 )}
               </Pressable>
@@ -237,7 +268,7 @@ export const Bubble = memo(function Bubble(
           // A document: tap to open it (downloaded once, then iOS's share sheet: Quick Look, Files…).
           <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={f.name ?? t.attachFile}
             onPress={() => { (f.enc ? openEncryptedFile(f, f.name ?? t.attachFile) : openFile(f.id, f.name ?? t.attachFile)).catch(e => { console.warn('[file]', (e as Error)?.message); Alert.alert(t.failed); }); }}
-            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.paper, marginBottom: 4, minWidth: 200 }, pressed && { opacity: 0.7 }]}>
+            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.fill, marginBottom: 4, minWidth: 200 }, pressed && { opacity: 0.7 }]}>
             <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="file" size={20} color={p.green} />
             </View>
@@ -268,7 +299,8 @@ export const Bubble = memo(function Bubble(
             ? <PollBubble msg={msg} mine={mine} meId={meId} circleId={circleId} p={p} onChanged={() => onChanged?.()} />
             : msg.kind === 'voice'
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
-            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} style={{ fontSize: Math.round(16 * k), ...font.regular, color: p.ink, lineHeight: Math.round(23 * k), ...alignOwn(msg.body) }} />}
+            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} tail={inline ? <Text style={{ fontSize: 11, color: 'transparent' }}>{room}</Text> : undefined}
+                style={{ fontSize: Math.round(16 * k), ...font.regular, color: mine ? p.mineInk : p.ink, lineHeight: Math.round((startsRtl(msg.body) ? 24 : 21) * k), ...alignOwn(msg.body) }} />}
 
           {msg.card?.type === 'link' && !msg.deleted && previewsOn() && (
             <LinkCard url={msg.card.url} title={msg.card.title} description={msg.card.description} site={msg.card.site}
@@ -276,28 +308,20 @@ export const Bubble = memo(function Bubble(
               onLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} />
           )}
           {!!upload && <UploadLine upload={upload} p={p} />}
-          {(!isVoice || msg.archiveStatus === 'archived') && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: msg.archiveStatus === 'archived' ? 'stretch' : 'flex-end', marginTop: 4 }}>
-            {/* The agent kept this one: a small gold tag beside the time, the way to it in the archive. */}
-            {msg.archiveStatus === 'archived' && (
-              <>
-                <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={8}
-                  style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 22, paddingHorizontal: 8, borderRadius: 11,
-                    backgroundColor: '#c79a3b26' }, pressed && { opacity: 0.7 }]}>
-                  <Icon name="sparkle" size={11} color={p.goldDark} />
-                  <Text style={{ fontSize: 11, ...font.bold, color: p.goldDark }}>{t.archivedBadge}</Text>
-                </Pressable>
-                <View style={{ flex: 1, minWidth: space.md }} />
-              </>
-            )}
-            {!isVoice && meta}
-          </View>}
+          {isVoice ? (msg.archiveStatus === 'archived' && (
+            <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={10} style={{ alignSelf: 'flex-end' }}><Icon name="sparkle" size={13} color={p.gold} /></Pressable>
+          )) : bare ? (
+            <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: mine ? p.mine : p.other }}>{meta}</View>
+          ) : !inline && !onPicture && <View style={{ alignSelf: 'flex-end', marginTop: 2 }}>{meta}</View>}
         </View>
-
+        {inline && <View style={{ position: 'absolute', end: 10, bottom: 5 }}>{meta}</View>}
+        {onPicture && <View style={{ position: 'absolute', end: 9, bottom: 9, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.42)' }}>{metaRow('#ffffff', true)}</View>}
+      </View>
       </View>
 
       {/* Reactions hang under the bubble, the way WhatsApp places them. */}
       {grouped.length > 0 && (
-        <View style={{ flexDirection: 'row', gap: 4, marginTop: -6, paddingHorizontal: 8, alignSelf: mine ? 'flex-end' : 'flex-start' }}>
+        <View style={{ flexDirection: 'row', gap: 4, marginTop: -5, paddingHorizontal: 8, alignSelf: mine ? 'flex-end' : 'flex-start' }}>
           {grouped.map(r => (
             <View key={r.e} style={[{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill,
               backgroundColor: p.card, borderWidth: 1, borderColor: r.mine ? p.green : p.line }, elevation(p, 1)]}>
@@ -319,6 +343,16 @@ export const Bubble = memo(function Bubble(
   );
 });
 
+/** The bubble's tail, drawn beside its corner. Mirrored for the other side, and again in a right-to-left layout. */
+function Tail({ colour, mine, top }: { colour: string; mine: boolean; top: boolean }) {
+  const flip = mine === I18nManager.isRTL;
+  return (
+    <View pointerEvents="none" style={[{ position: 'absolute', width: 12, height: 14, transform: [{ scaleX: flip ? -1 : 1 }] }, top ? { top: 0 } : { bottom: 0 }, mine ? { end: top ? -8 : -5 } : { start: top ? -8 : -5 }]}>
+      <Svg width={12} height={14} viewBox="0 0 12 14"><Path fill={colour} d={top ? 'M0 0h10.5c1.300 0 1.900 1.300 1.100 2.300L4 12V14H0z' : 'M0 0h6.500c.2 6 1.700 10.200 5.200 13.200-4.200 1.200-8.200.5-11.700-2.200z'} /></Svg>
+    </View>
+  );
+}
+
 /** The date a run of messages belongs to: Today, Yesterday, or the date itself. */
 export function DayDivider({ iso, p }: { iso: string; p: Palette }) {
   const d = toDate(iso);
@@ -328,23 +362,21 @@ export function DayDivider({ iso, p }: { iso: string; p: Palette }) {
   const label = day(d) === day(now) ? t.today : day(d) === day(yest) ? t.yesterday
     : d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
   return (
-    <View style={[{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: p.card + 'e6',
+    <View style={[{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 9, backgroundColor: p.composer + 'f2',
       marginVertical: space.md }, elevation(p, 1)]}>
-      <Text style={{ fontSize: 12, ...font.bold, color: p.muted, letterSpacing: 0.2 }}>{label}</Text>
+      <Text style={{ fontSize: 12.5, ...font.medium, color: p.muted }}>{label}</Text>
     </View>
   );
 }
 
 /**
  * A system line (the agent was switched on, someone joined): a small, flat, centred notice the
- * way phone chats show them — a soft tint, the agent's spark inline before the words.
+ * way phone chats show them, in the same quiet pill as the date.
  */
 export function SystemNote({ text, p }: { text: string; p: Palette }) {
   return (
-    <View style={{ alignSelf: 'center', maxWidth: '82%', flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 12, paddingVertical: 7,
-      borderRadius: 12, backgroundColor: '#c79a3b1f', marginVertical: space.sm }}>
-      <View style={{ paddingTop: 2 }}><Icon name="sparkle" size={13} color={p.goldDark} /></View>
-      <Text style={{ flexShrink: 1, fontSize: 12.5, lineHeight: 18, ...font.medium, color: p.goldDark, textAlign: 'center' }}>{text}</Text>
+    <View style={[{ alignSelf: 'center', maxWidth: '86%', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 9, backgroundColor: p.composer + 'f2', marginVertical: space.sm }, elevation(p, 1)]}>
+      <Text style={{ fontSize: 12.5, lineHeight: 17, ...font.regular, color: p.muted, textAlign: 'center' }}>{text}</Text>
     </View>
   );
 }
@@ -352,17 +384,17 @@ export function SystemNote({ text, p }: { text: string; p: Palette }) {
 
 /** A photo from an encrypted chat: its preview (made on the sender's phone, inside the message) at once, then the
  *  full picture once it is downloaded and decrypted here. A video shows its preview with the play mark over it. */
-function EncImage({ att, ratio, fit = 'cover' }: { att: import('./api').Attachment; ratio: number; fit?: 'cover' | 'contain' }) {
+function EncImage({ att, ratio }: { att: import('./api').Attachment; ratio: number }) {
   const p = usePalette();
   const { uri } = useEncryptedImage(att);
   return uri
-    ? <Image source={{ uri }} accessibilityLabel={att.kind === 'video' ? t.attachVideo : t.photo} style={{ width: '100%', aspectRatio: ratio }} resizeMode={fit} />
+    ? <Image source={{ uri }} accessibilityLabel={att.kind === 'video' ? t.attachVideo : t.photo} style={{ width: '100%', aspectRatio: ratio }} resizeMode="cover" />
     : <View accessibilityLabel={att.kind === 'video' ? t.attachVideo : t.photo} style={{ width: '100%', aspectRatio: ratio, backgroundColor: p.line, alignItems: 'center', justifyContent: 'center' }}>{att.kind !== 'video' && <Icon name="lock" size={18} color={p.muted} />}</View>;
 }
 
 /** Photos in one message, laid out as an album: one photo keeps its own shape; two sit side by side in a shape taken
  *  from them (or stacked, when both are wide); three or more are squares, two to a row, and an odd last one spans the
- *  row in its own shape. A photo whose shape is far from its tile is shown whole inside it rather than cut to fill it. */
+ *  row in its own shape. */
 type Dims = { w?: number | null; h?: number | null };
 const shape = (a: Dims) => (a.w && a.h ? a.w / a.h : 1);
 // Two wide photos are stacked, each across the whole bubble: side by side, a landscape picture lost most of itself.
@@ -376,8 +408,10 @@ function tileRatio(a: Dims, i: number, all: Dims[]) {
   if (n === 2) return Math.max(0.75, Math.min(1.25, (shape(all[0]) + shape(all[1])) / 2));
   return isFullTile(i, all) ? (a.w && a.h ? Math.max(0.75, Math.min(1.8, shape(a))) : 2) : 1;
 }
-// Within 15% of its tile's shape it fills the tile (a sliver trimmed); further off, it is shown whole: a tall photo in a
-// square lost its top and bottom, a panorama its ends.
-function tileFit(a: Dims, r: number): 'cover' | 'contain' {
-  return a.w && a.h && Math.abs(shape(a) / r - 1) > 0.15 ? 'contain' : 'cover';
+
+/** The light that passes over a bubble jumped to: on at once, gone in a second. */
+function Glow({ dark }: { dark: boolean }) {
+  const o = useRef(new Animated.Value(1)).current;
+  useEffect(() => { Animated.timing(o, { toValue: 0, duration: 1100, delay: 450, useNativeDriver: true }).start(); }, [o]);
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 5, opacity: o, backgroundColor: dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.09)' }]} />;
 }

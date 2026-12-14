@@ -103,6 +103,9 @@ app.patch('/api/me', async c => {
   }
   // Who may see "online" and "last seen": everyone you share a chat with, only your family circles, or nobody. An unknown value changes nothing.
   const lastSeen = isLastSeenPrivacy(b.last_seen_privacy) ? b.last_seen_privacy : u.last_seen_privacy;
+  // The same three answers for the photo, the about line, and being added to groups without being asked.
+  const audience = (k: 'photo_privacy' | 'about_privacy' | 'group_add_privacy') => isLastSeenPrivacy(b[k]) ? b[k] : u[k];
+  const photoTo = audience('photo_privacy'), aboutTo = audience('about_privacy'), groupsBy = audience('group_add_privacy');
   // 1 (the default, as in WhatsApp): an archived chat stays archived when a message arrives. 0: a new message brings it back to the list.
   const keepArchived = typeof b.keep_archived === 'boolean' ? (b.keep_archived ? 1 : 0) : u.keep_archived;
   // AUTH-01's optional bio: one line, at most ABOUT_MAX characters. An empty string removes it.
@@ -121,10 +124,10 @@ app.patch('/api/me', async c => {
     wallpaper = b.wallpaper;
   }
   const viewersBefore = lastSeen !== u.last_seen_privacy ? presenceViewers(u.id) : null;
-  run('UPDATE users SET name = ?, lang = ?, read_receipts = ?, push_preview = ?, email = ?, last_seen_privacy = ?, keep_archived = ?, about = ?, link_previews = ?, wallpaper = ? WHERE id = ?',
-    name, lang, receipts, preview, email, lastSeen, keepArchived, about, links, wallpaper, u.id);
+  run('UPDATE users SET name = ?, lang = ?, read_receipts = ?, push_preview = ?, email = ?, last_seen_privacy = ?, photo_privacy = ?, about_privacy = ?, group_add_privacy = ?, keep_archived = ?, about = ?, link_previews = ?, wallpaper = ? WHERE id = ?',
+    name, lang, receipts, preview, email, lastSeen, photoTo, aboutTo, groupsBy, keepArchived, about, links, wallpaper, u.id);
   if (viewersBefore) presencePrivacyChanged(u.id, viewersBefore);   // people who can no longer see you are told to forget you now
-  return c.json({ ...u, name, lang, read_receipts: receipts, push_preview: preview, email, last_seen_privacy: lastSeen, keep_archived: keepArchived, about, link_previews: links, wallpaper });
+  return c.json({ ...u, name, lang, read_receipts: receipts, push_preview: preview, email, last_seen_privacy: lastSeen, photo_privacy: photoTo, about_privacy: aboutTo, group_add_privacy: groupsBy, keep_archived: keepArchived, about, link_previews: links, wallpaper });
 });
 // Account deletion wipes the user's data (report §11, "right to be forgotten").
 app.delete('/api/me', async c => {

@@ -118,7 +118,7 @@ export function ContactCard({ card, mine, p }: { card: Extract<Card, { type: 'co
   return (
     <View style={{ minWidth: 240, gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: mine ? '#0000000d' : p.greenSoft }}>
-        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#3d6680', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#027eb5', alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ ...font.heavy, fontSize: 17, color: '#fff' }}>{(card.name.trim()[0] ?? '?').toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -145,7 +145,7 @@ function SheetHead({ icon, tint, title, onClose }: { icon: IconName; tint: strin
       <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={22} color="#fff" /></View>
       <Text accessibilityRole="header" style={{ flex: 1, ...font.heavy, fontSize: 24, color: p.ink }}>{title}</Text>
       <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6}
-        style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
+        style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.fill, alignItems: 'center', justifyContent: 'center' })}>
         <Icon name="x" size={20} color={p.ink} />
       </Pressable>
     </View>
@@ -156,7 +156,7 @@ function BigButton({ label, icon, onPress, disabled, ghost }: { label: string; i
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
       style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: ghost ? p.paper : p.brand, borderWidth: ghost ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, !ghost && elevation(p, 1)]}>
+        backgroundColor: ghost ? p.fill : p.brand, borderWidth: ghost ? 1 : 0, borderColor: p.line, opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }, !ghost && elevation(p, 1)]}>
       {icon && <Icon name={icon} size={19} color={ghost ? p.green : '#fff'} />}
       <Text style={{ ...font.heavy, fontSize: 15.5, color: ghost ? p.green : '#fff' }}>{label}</Text>
     </Pressable>
@@ -202,7 +202,7 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
 
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetHead icon="location" tint="#2f7d6d" title={t.shareLocation} onClose={onClose} />
+      <SheetHead icon="location" tint="#1b8755" title={t.shareLocation} onClose={onClose} />
       {problem ? (
         <View style={{ gap: space.lg, paddingBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: p.dangerSoft }}>
@@ -231,7 +231,7 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
             </View>
           </View>
           <TextInput value={label} onChangeText={setLabel} maxLength={100} placeholder={t.locationLabelHint} placeholderTextColor={p.muted} accessibilityLabel={t.locationLabelHint}
-            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper }} />
+            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill }} />
           <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{t.locationPrivacyNote}</Text>
           <BigButton label={t.sendLocation} icon="send" onPress={() => onSend(fix, label.trim())} />
           {onSendLive && (
@@ -268,10 +268,10 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
   }
   const clean = phones.map(x => x.trim()).filter(Boolean);
   const ok = name.trim().length > 0 && clean.length > 0 && clean.every(x => /^\+?[\d\s().-]{3,30}$/.test(x) && x.replace(/\D/g, '').length >= 3);
-  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.paper } as const;
+  const field = { minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill } as const;
   return (
     <Sheet open={open} onClose={onClose}>
-      <SheetHead icon="you" tint="#3d6680" title={t.shareContact} onClose={onClose} />
+      <SheetHead icon="you" tint="#027eb5" title={t.shareContact} onClose={onClose} />
       <View style={{ gap: space.sm, paddingBottom: space.sm }}>
         <BigButton ghost icon="phone" label={t.pickFromPhone} onPress={() => { void pick(); }} />
         <Text style={{ ...font.medium, fontSize: 13, color: p.muted, textAlign: 'center', marginVertical: 2 }}>{t.orTypeIt}</Text>

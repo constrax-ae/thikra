@@ -91,7 +91,7 @@ export function MarkupEditor({ tool, photo, onDone, onCancel }: { tool: Tool; ph
   const corner = (k: 'nw' | 'ne' | 'sw' | 'se') => (
     <View {...pans[k].panHandlers} accessibilityLabel={t.hideFrame}
       style={{ position: 'absolute', width: 44, height: 44, [k[0] === 'n' ? 'top' : 'bottom']: -22, [k[1] === 'w' ? 'left' : 'right']: -22, alignItems: 'center', justifyContent: 'center' }}>
-      <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff', borderWidth: 2, borderColor: '#1f4d3f' }} />
+      <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: '#fff', borderWidth: 2, borderColor: '#1daa61' }} />
     </View>
   );
 
@@ -157,7 +157,7 @@ export function MarkupEditor({ tool, photo, onDone, onCancel }: { tool: Tool; ph
     </Modal>
   );
 }
-const btn = (primary: boolean) => ({ flex: 1, flexDirection: 'row' as const, gap: 8, minHeight: 48, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: primary ? '#1f4d3f' : 'rgba(255,255,255,0.16)' });
+const btn = (primary: boolean) => ({ flex: 1, flexDirection: 'row' as const, gap: 8, minHeight: 48, borderRadius: radius.pill, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: primary ? '#1daa61' : 'rgba(255,255,255,0.16)' });
 const chip = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 4, minHeight: 36, paddingHorizontal: 10, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.16)' };
 const label = { color: '#fff', ...font.medium, fontSize: 15 };
 const labelSmall = { color: '#fff', ...font.medium, fontSize: 13 };

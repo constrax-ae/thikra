@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Storage } from 'expo-sqlite/kv-store';
 import { EMOJI_GROUPS, TONES, addRecent, applyTone, readTone, withTone, type EmojiItem } from '../../core/emoji';
-import { isRtl, t } from './i18n';
+import { t } from './i18n';
 import { elevation, font, radius, space, usePalette } from './theme';
 
 const TONE_KEY = 'tamtim-skin-tone', RECENT_KEY = 'tamtim_recent_emoji';
@@ -27,7 +27,7 @@ export function EmojiTab({ onPick, width }: { onPick: (emoji: string) => void; w
   const choose = (item: EmojiItem, k: number) => { setTone(k); set(TONE_KEY, String(k)); setToning(null); send(withTone(item.e, k)); };
 
   const head = (label: string) => (
-    <Text style={{ fontSize: 12, ...font.heavy, letterSpacing: isRtl ? 0 : 0.8, textTransform: 'uppercase', color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>
+    <Text style={{ fontSize: 13, ...font.medium, color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>
   );
   const cell = (item: EmojiItem, shown: string, key: string) => (
     <Pressable key={key} onPress={() => send(applyTone(item, tone))} onLongPress={item.tone ? () => setToning(item) : undefined} delayLongPress={420}
@@ -41,7 +41,7 @@ export function EmojiTab({ onPick, width }: { onPick: (emoji: string) => void; w
   const cats = t.emojiCats as Record<string, string>;
   return (
     <View>
-      <View accessibilityRole="tablist" accessibilityLabel={t.emojiTab} style={{ flexDirection: 'row', marginTop: space.sm, borderBottomWidth: 1, borderColor: p.line }}>
+      <View accessibilityRole="tablist" accessibilityLabel={t.emojiTab} style={{ flexDirection: 'row', marginTop: 0 }}>
         {EMOJI_GROUPS.map(x => (
           <Pressable key={x.id} onPress={() => { setGroup(x.id); setToning(null); }} accessibilityRole="tab" accessibilityState={{ selected: x.id === g.id }} accessibilityLabel={cats[x.id] ?? x.id}
             style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderColor: x.id === g.id ? p.green : 'transparent', opacity: x.id === g.id ? 1 : 0.6 }}>

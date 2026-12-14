@@ -87,25 +87,58 @@
 
 @theme {
   --font-sans: "Tajawal", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #2b3832;
-  --color-paper: #f5f1e8;
-  --color-card: #fffdf8;
-  --color-green: #1f4d3f;
-  --color-green-soft: #e3eee9;
-  --color-gold: #c79a3b;
-  --color-line: #eadfc6;
+  --color-ink: #0a0a0a;
+  --color-paper: #ffffff;
+  --color-card: #ffffff;
+  --color-green: #1b8755;
+  --color-green-soft: #d9fdd3;
+  --color-gold: #1daa61;
+  --color-line: #e5e5e5;
   /* Secondary text: a solid colour (not ink at 50-60% opacity, which fails WCAG AA on paper, white and line). */
-  --color-muted: #55615b;
+  --color-muted: #666666;
   /* Gold used for text must be the dark one; plain gold is for fills and the logo heart only. */
-  --color-gold-dark: #7a5a13;
-  --color-brand: #1f4d3f;        /* fills that carry white text (buttons, my bubbles, badges). --color-green is for TEXT and may turn light in dark mode */
-  --color-muted-fill: #55615b;   /* fill behind white text (muted unread badge) */
-  --color-danger: #b91c1c;
-  --color-danger-soft: #fef2f2;
+  --color-gold-dark: #15603e;
+  --color-brand: #1daa61;        /* fills that carry white text (buttons, my bubbles, badges). --color-green is for TEXT and may turn light in dark mode */
+  --color-muted-fill: #666666;   /* fill behind white text (muted unread badge) */
+  --color-danger: #ea0038;
+  --color-danger-soft: #fde8eb;
   /* Spacing, radius and type scales: use these, not one-off values (docs/DESIGN-SYSTEM.md). */
   --radius-control: 0.75rem;
   --radius-card: 1rem;
-  --text-caption: 0.6875rem;
+  /* WhatsApp's own typography tokens, read from its stylesheet. Written in rem against the 16px
+     root so each lands on WhatsApp's pixel size at the normal setting AND still grows with the
+     app's large / extra-large text preference, which scales the root. Hard pixels would freeze
+     the text and break that setting. WhatsApp sets letter-spacing to 0 everywhere, so nothing
+     here is tracked tighter.
+     Marked (est.) where the size is a plain rule in their sheet but which element uses it is not
+     stated; those are a judgement call and should be checked against a signed-in WhatsApp Web. */
+  --text-caption: 0.6875rem;      /* 11px/16px 500 — their tertiary-label: time and ticks in a bubble, badges */
+  --text-meta: 0.75rem;           /* 12px/16px 420 — measured: the time on a chat row and in a bubble */
+  --text-meta--line-height: 1rem;
+  --text-divider: 0.75rem;        /* 12px/16px 600 — measured: the date pill and system notices */
+  --text-divider--line-height: 1rem;
+  --text-sender: 0.8rem;          /* 12.8px/22px 500 — measured: who wrote it, inside a group's bubble */
+  --text-sender--line-height: 1.375rem;
+  --text-quote: 0.8125rem;        /* 13px/17px — their body-small: the quoted message above a reply */
+  --text-preview: 0.875rem;       /* 14px/20px — measured: the last message on a chat row, presence */
+  --text-preview--line-height: 1.25rem;
+  --text-body: 0.8875rem;         /* 14.2px/19px — measured off the live page: message text, fields, rows */
+  --text-body--line-height: 1.1875rem;
+  --text-header: 1rem;            /* 16px/21px 600 — measured: the name in the conversation's header */
+  --text-header--line-height: 1.3125rem;
+  --text-title: 1rem;             /* 16px/24px 400 — measured: the name on a chat row */
+  --text-title--line-height: 1.5rem;
+  --text-panel: 1.5rem;           /* 24px/28px 600 — their headline-large: a pane's own title */
+  --text-caption--line-height: 1.4545;
+  --text-meta--line-height: 1.3333;
+  --text-divider--line-height: 1.36;
+  --text-sender--line-height: 1.3;
+  --text-quote--line-height: 1.3077;
+  --text-preview--line-height: 1.3077;
+  --text-body--line-height: 1.2667;
+  --text-header--line-height: 1.25;
+  --text-title--line-height: 1.2941;
+  --text-panel--line-height: 1.1667;
 
   /* ---------- Motion (THK design foundation) ----------
      Durations are tiered by distance and purpose, never one value for everything.
@@ -133,7 +166,16 @@
 
   /* Focus ring gets its own token so it stays visible on paper, on card and on the brand fill,
      in both themes. Dark mode swaps it to the gold below. */
-  --color-focus: #1f4d3f;
+  --color-focus: #1b8755;
+  /* The rail beside the list, the fill of a field, and the wallpaper behind the conversation. */
+  --color-selected: #f0efed;   /* the open chat, the chip that is on: neutral, as WhatsApp keeps it */
+  --color-rail: #f7f5f3;
+  --color-band: #15603e;        /* the deep green behind the sign-in card */
+  --color-input: #efebe7;   /* a step deeper than the rail: the field has to read as a field */
+  --color-wall: #f5f1eb;
+  /* The text on a selected filter, and the read ticks. */
+  --color-on-soft: #15603e;
+  --color-tick-read: #007bfc;
 
   /* Danger needs the same split the brand already has: --color-danger is TEXT, and turns
      light in dark mode, so it cannot also be a fill behind white text. This is the fill. */
@@ -143,6 +185,7 @@
   --animate-fade-in: fade-in var(--dur-base) var(--ease-entrance) both;
   --animate-slide-up: slide-up var(--dur-base) var(--ease-entrance) both;
   --animate-slide-in: slide-in var(--dur-base) var(--ease-entrance) both;
+  --animate-shake: shake 0.4s var(--ease-standard) both;
   --animate-scale-in: scale-in var(--dur-base) var(--ease-emphasis) both;
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-pulse-soft: pulse-soft 1.8s var(--ease-standard) infinite;
@@ -158,6 +201,8 @@
   @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
   /* The recording bar grows out of the round mic button at the inline end. */
   @keyframes rec-in { from { opacity: 0; transform: scaleX(0.92); } to { opacity: 1; transform: none; } }
+  @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); }
+    30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
   @keyframes pop-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 }
 
@@ -167,8 +212,9 @@ html[data-text="xlarge"] { font-size: 150%; }
 
 html, body, #root { height: 100%; }
 body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); margin: 0; }
-button, input, textarea, select { font: inherit; }
-.btn { background: var(--color-brand); color: #fff; border-radius: 0.75rem; padding: 0.6rem 1rem; font-weight: 500; cursor: pointer; border: 0; }
+@layer base { button, input, textarea, select { font: inherit; } }
+.btn { background: var(--color-brand); color: #fff; border-radius: 999px; padding: 0.6rem 1rem; font-weight: 500; cursor: pointer; border: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; line-height: 1.25; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn-ghost { background: transparent; color: var(--color-green); border: 1px solid var(--color-line); }
 .field { width: 100%; border: 1px solid var(--color-line); background: var(--color-card); color: var(--color-ink); border-radius: 0.75rem; padding: 0.65rem 0.85rem; outline: none; }
@@ -207,26 +253,48 @@ button, input, textarea, select { font: inherit; }
    Used when the person picks "dark", or when they pick nothing and their device prefers dark. */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --color-paper: #0d1411; --color-card: #151d19; --color-line: #2c3a32; --color-ink: #eef3ef; --color-muted: #a9bab1;
-  --color-green: #f0b957; --color-green-soft: #2b2415; --color-brand: #3d3624; --color-muted-fill: #5a5148; --color-gold: #e8a33d; --color-gold-dark: #f0b957;
-  --color-danger: #ff8f8f; --color-danger-soft: #3b1d1d;
+  --color-paper: #161717; --color-card: #242626; --color-line: #2d2e2e; --color-ink: #fafafa; --color-muted: #959393;
+  --color-green: #21c063; --color-green-soft: #103529; --color-brand: #21c063; --color-muted-fill: #959393; --color-gold: #21c063; --color-gold-dark: #2bd070; --color-on-soft: #d9fdd3; --color-tick-read: #53bdeb;
+  --color-danger: #fb5061; --color-danger-soft: #321622;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) {
     color-scheme: dark;
-    --color-paper: #0d1411; --color-card: #151d19; --color-line: #2c3a32; --color-ink: #eef3ef; --color-muted: #a9bab1;
-    --color-green: #f0b957; --color-green-soft: #2b2415; --color-brand: #3d3624; --color-muted-fill: #5a5148; --color-gold: #e8a33d; --color-gold-dark: #f0b957;
-    --color-danger: #ff8f8f; --color-danger-soft: #3b1d1d;
+    --color-paper: #161717; --color-card: #242626; --color-line: #2d2e2e; --color-ink: #fafafa; --color-muted: #959393;
+    --color-green: #21c063; --color-green-soft: #103529; --color-brand: #21c063; --color-muted-fill: #959393; --color-gold: #21c063; --color-gold-dark: #2bd070; --color-on-soft: #d9fdd3; --color-tick-read: #53bdeb;
+    --color-danger: #fb5061; --color-danger-soft: #321622;
   }
 }
 
 /* Visual calm (owner's rule): the default light theme is white and soft neutrals with ONE calm green accent. Gold headings and tonal gold buttons belong to the dark theme only. */
-html[data-theme="dark"] h2 { color: var(--color-gold-dark); }
+/* Headings stay white in dark mode, as WhatsApp's do: green is for actions and small marks, not for words. */
 /* Tonal primary buttons: a soft gold wash with gold-brown text, so gold stays an accent and not a block of colour. */
-html[data-theme="dark"] .btn:not(.btn-ghost):not([class*="bg-red"]):not(.btn-danger) { background: color-mix(in srgb, var(--color-gold) 20%, var(--color-card)); color: var(--color-gold-dark); border: 1px solid color-mix(in srgb, var(--color-gold) 50%, transparent); }
+/* WhatsApp's dark primary button: solid green with dark words (white on this green is about 2.4:1). */
+html[data-theme="dark"] .btn:not(.btn-ghost):not([class*="bg-red"]):not(.btn-danger) { background: var(--color-brand); color: #0b141a; border: 1px solid transparent; }
+html[data-theme="dark"] .btn:not(.btn-ghost):not([class*="bg-red"]):not(.btn-danger):hover:not(:disabled) { background: color-mix(in srgb, var(--color-brand) 88%, white); }
+/* A note in a tinted box reads in the text colour: green words on a green wash were hard to read and looked all one colour. */
+.bg-gold\/15.text-gold-dark, .bg-gold\/10.text-gold-dark, .agent-note.text-gold-dark { color: var(--color-ink); }
+
+/* A SOLID accent fill in dark mode carries dark ink, the way the palette it came from
+   does: white on #21c063 is about 2.4:1, which no label should have to live with.
+   This must not reach .btn, which the rule above repaints as a DARK tonal wash — dark
+   ink on that wash is ~1.85:1, worse than the problem this rule exists to solve. The
+   tonal button keeps its gold-dark label (~5.3:1 on the wash). */
+html[data-theme="dark"] .bg-brand { color: #0a0a0a; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .bg-brand { color: #0a0a0a; }
+}
 
 /* Design A: the agent's card and glass-like list cards. */
-.agent-card { background: var(--color-card); border: 1px solid var(--color-gold); border-radius: 1rem ; }
+.agent-card {
+  background: color-mix(in srgb, var(--color-gold) 8%, var(--color-card));
+  border: 1px solid color-mix(in srgb, var(--color-gold) 22%, transparent);
+  border-radius: 0.875rem;
+}
+html[data-theme="dark"] .agent-card {
+  background: color-mix(in srgb, var(--color-gold) 14%, var(--color-card));
+  border-color: color-mix(in srgb, var(--color-gold) 30%, transparent);
+}
 .agent-orb { width: 2.75rem; height: 2.75rem; border-radius: 9999px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; background: color-mix(in srgb, var(--color-gold) 22%, var(--color-card)); }
 html[data-theme="dark"] .card { background: color-mix(in srgb, var(--color-card) 88%, transparent); backdrop-filter: blur(6px); }
 .agent-note { border: 1px solid color-mix(in srgb, var(--color-gold) 55%, transparent); border-radius: 9999px; background: color-mix(in srgb, var(--color-gold) 10%, var(--color-card)); }
@@ -236,8 +304,9 @@ html[data-theme="dark"] .card { background: color-mix(in srgb, var(--color-card)
 .notice-card { border: 1px solid color-mix(in srgb, var(--color-gold) 55%, transparent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-gold) 10%, var(--color-card)); }
 
 /* Chat theme (You > Appearance): wallpaper behind the messages and the colour of my bubbles. */
-.bubble-mine { background: var(--bubble-mine, #d9f2d6); color: var(--bubble-ink, #2b3832); border: 1px solid var(--bubble-edge, #bfe3bb); --bubble-tick: var(--bubble-tick-user, #12924a);
-  --color-ink: #2b3832; --color-muted: #3f4f47; --color-green: #1f4d3f; --color-green-soft: #c4e6c0; --color-gold-dark: #7a5a13; --color-card: #ffffff; }
+.bubble-mine { border-radius: 7.5px;
+  background: var(--bubble-mine, #d9fdd3); color: var(--bubble-ink, #0a0a0a); border: 1px solid var(--bubble-edge, #d9fdd3); --bubble-tick: var(--bubble-tick-user, #007bfc);
+  --color-ink: #0a0a0a; --color-muted: #4a5a50; --color-green: #15603e; --color-green-soft: #c5f2bd; --color-gold-dark: #15603e; --color-card: #ffffff; }
 /* The conversation is its own surface, not the same sheet as the page chrome. A quiet
    recess gives the bubbles something to sit on — the owner's rule is visual calm, so this
    is a tint and a whisper of pattern, not a wallpaper.
@@ -245,16 +314,18 @@ html[data-theme="dark"] .card { background: color-mix(in srgb, var(--color-card)
    override would have needed higher specificity than the six real wallpaper rules below
    and would have blanked them. */
 .chat-wall {
+  /* WhatsApp Web keeps ~60px either side of the conversation on a desktop pane (measured 62 / 57px), and a narrow edge on a phone. */
+  --wall-pad: 0.75rem;
   border-radius: 1rem;
-  padding: 0.5rem 0.75rem;
-  background-color: color-mix(in srgb, var(--color-green) 4%, var(--color-paper));
+  padding: 0.5rem var(--wall-pad);
+  background-color: var(--color-wall);
   box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-ink) 5%, transparent);
 }
 html:not([data-wall]) .chat-wall, html[data-wall="none"] .chat-wall {
   background-image: radial-gradient(color-mix(in srgb, var(--color-green) 11%, transparent) 1px, transparent 1px);
   background-size: 22px 22px;
 }
-html[data-theme="dark"] .chat-wall { background-color: color-mix(in srgb, #000 28%, var(--color-paper)); }
+
 html[data-theme="dark"][data-wall="none"] .chat-wall {
   background-image: radial-gradient(color-mix(in srgb, #fff 5%, transparent) 1px, transparent 1px);
 }
@@ -270,9 +341,13 @@ html[data-wall="dunes"] .chat-wall, .wall-dunes { background-image: url("data:im
 html[data-wall="forest"] .chat-wall, .wall-forest { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' fill='none' stroke='%234fae7e' stroke-opacity='.55' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M14 30l7-12 7 12zM14 38l7-12 7 12zM21 38v7'/%3E%3Cpath d='M40 18l5-8 5 8zM40 24l5-8 5 8zM45 24v5' stroke-opacity='.35'/%3E%3C/svg%3E"), linear-gradient(160deg, rgba(50, 150, 100, 0.34), rgba(20, 80, 60, 0.2)); }
 html[data-wall="rose"] .chat-wall, .wall-rose { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none' stroke='%23e77fa0' stroke-opacity='.55' stroke-width='1.5'%3E%3Ccircle cx='20' cy='20' r='4'/%3E%3Ccircle cx='20' cy='11' r='4'/%3E%3Ccircle cx='29' cy='20' r='4'/%3E%3Ccircle cx='20' cy='29' r='4'/%3E%3Ccircle cx='11' cy='20' r='4'/%3E%3Ccircle cx='54' cy='52' r='3' stroke-opacity='.35'/%3E%3Ccircle cx='54' cy='46' r='3' stroke-opacity='.35'/%3E%3Ccircle cx='60' cy='52' r='3' stroke-opacity='.35'/%3E%3Ccircle cx='54' cy='58' r='3' stroke-opacity='.35'/%3E%3Ccircle cx='48' cy='52' r='3' stroke-opacity='.35'/%3E%3C/svg%3E"), linear-gradient(160deg, rgba(220, 100, 140, 0.32), rgba(130, 50, 90, 0.2)); }
 
-/* Received messages are always white, like WhatsApp: the chat theme only changes MY bubbles. The tokens are pinned to their light values inside, so text stays readable in dark mode too. */
-.bubble-other { background: #ffffff; color: #2b3832; border: 1px solid #e6e1d6; border-radius: 1rem;
-  --color-ink: #2b3832; --color-muted: #55615b; --color-green: #1f4d3f; --color-green-soft: #e3eee9; --color-gold-dark: #7a5a13; --color-line: #eadfc6; --color-card: #ffffff; }
+/* A received message never takes the chat theme: only MY bubbles do. The tokens are pinned inside
+   so the text stays readable whatever the wall behind it is — and there is a dark rule below,
+   because in dark mode WhatsApp's incoming bubbles are dark, not white. */
+.bubble-other { background: #ffffff; color: #0a0a0a; border: 1px solid #ffffff;
+  border-radius: 7.5px;
+  --color-ink: #0a0a0a; --color-muted: #666666; --color-green: #1b8755; --color-green-soft: #d9fdd3;
+  --color-gold-dark: #15603e; --color-line: #e5e5e5; --color-card: #ffffff; --color-paper: #ffffff; }
 
 /* Calm type (owner: "black, dark and thick"): Tajawal 700 is heavy, so bold is the medium weight, and body ink is a soft charcoal. */
 b, strong, h1, h2, h3, .font-bold { font-weight: 500; }
@@ -280,7 +355,23 @@ b, strong, h1, h2, h3, .font-bold { font-weight: 500; }
 /* Bubbles lift a little off the wall (a hairline shadow, as in every messenger) instead of relying on a drawn border alone. */
 /* Flat bubbles (owner's choice): the fill and the hairline border set them off the wall; no drop shadow. */
 .bubble-mine, .bubble-other { box-shadow: none; }
-.bubble-other { border-color: #ece7dc; }
+.bubble-other { border-color: #ffffff; }
+
+/* Dark: an incoming bubble sits one step above the wall, on WhatsApp's own neutral ramp
+   (wall #272929 → bubble #2f3233), and the tokens pinned inside it flip to their dark values. */
+html[data-theme="dark"] .bubble-other,
+html[data-theme="dark"] .bubble-other .bubble-ink {
+  background: #2f3233; color: #fafafa; border-color: #2f3233;
+  --color-ink: #fafafa; --color-muted: #a8adad; --color-green: #21c063; --color-green-soft: #103529;
+  --color-gold-dark: #d9fdd3; --color-line: #3c3e3e; --color-card: #2f3233; --color-paper: #272929;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .bubble-other {
+    background: #2f3233; color: #fafafa; border-color: #2f3233;
+    --color-ink: #fafafa; --color-muted: #a8adad; --color-green: #21c063; --color-green-soft: #103529;
+    --color-gold-dark: #d9fdd3; --color-line: #3c3e3e; --color-card: #2f3233; --color-paper: #272929;
+  }
+}
 /* A sticker on its own: no fill, no border, no shadow; only its time underneath. */
 .bubble-bare { background: transparent; border: 0; box-shadow: none; padding: 0; color: var(--color-ink); }
 
@@ -289,17 +380,17 @@ b, strong, h1, h2, h3, .font-bold { font-weight: 500; }
    light-mode mint. A bubble colour picked in You > Appearance still wins (it sets --bubble-mine and --bubble-ink).
    --------------------------------------------------------------------------- */
 html[data-theme="dark"] .bubble-mine {
-  background: var(--bubble-mine, linear-gradient(165deg, #4b3514 0%, #3b2a10 58%, #31230d 100%));
-  color: var(--bubble-ink, #f7ecd6); border-color: var(--bubble-edge, #5c4419); --bubble-tick: var(--bubble-tick-user, #f0b957);
-  --color-ink: #f7ecd6; --color-muted: #dcc7a0; --color-green: #f0b957; --color-green-soft: #5a421a; --color-gold-dark: #f0b957; --color-card: #2b1f0b; --color-line: #5c4419;
-  --voice-accent: var(--bubble-voice, #e8a33d); --voice-accent-ink: var(--bubble-voice-ink, #2a1c05);
+  background: var(--bubble-mine, #144d37);
+  color: var(--bubble-ink, #fafafa); border-color: var(--bubble-edge, #144d37); --bubble-tick: var(--bubble-tick-user, #53bdeb);
+  --color-ink: #fafafa; --color-muted: #a9bdb2; --color-green: #21c063; --color-green-soft: #103529; --color-gold-dark: #2bd070; --color-card: #144d37; --color-line: #1c6a4c;
+  --voice-accent: var(--bubble-voice, #cfe9db); --voice-accent-ink: var(--bubble-voice-ink, #144d37); --bubble-link: var(--bubble-link-user, #d1f4e0);
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) .bubble-mine {
-    background: var(--bubble-mine, linear-gradient(165deg, #4b3514 0%, #3b2a10 58%, #31230d 100%));
-    color: var(--bubble-ink, #f7ecd6); border-color: var(--bubble-edge, #5c4419); --bubble-tick: var(--bubble-tick-user, #f0b957);
-    --color-ink: #f7ecd6; --color-muted: #dcc7a0; --color-green: #f0b957; --color-green-soft: #5a421a; --color-gold-dark: #f0b957; --color-card: #2b1f0b; --color-line: #5c4419;
-    --voice-accent: var(--bubble-voice, #e8a33d); --voice-accent-ink: var(--bubble-voice-ink, #2a1c05);
+    background: var(--bubble-mine, #144d37);
+    color: var(--bubble-ink, #fafafa); border-color: var(--bubble-edge, #144d37); --bubble-tick: var(--bubble-tick-user, #53bdeb);
+    --color-ink: #fafafa; --color-muted: #a9bdb2; --color-green: #21c063; --color-green-soft: #103529; --color-gold-dark: #2bd070; --color-card: #144d37; --color-line: #1c6a4c;
+    --voice-accent: var(--bubble-voice, #cfe9db); --voice-accent-ink: var(--bubble-voice-ink, #144d37); --bubble-link: var(--bubble-link-user, #d1f4e0);
   }
 }
 
@@ -358,7 +449,8 @@ html[data-theme="dark"] {
   --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.03);
   --shadow-e2: 0 4px 12px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.04);
   --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.06);
-  --color-focus: #f0b957;
+  --color-band: #11322a; --color-focus: #21c063; --color-rail: #1d1f1f; --color-input: #242626; --color-wall: #161717;
+  --color-selected: #3c3e3e;
   --color-danger-fill: #7f1d1d;
 }
 @media (prefers-color-scheme: dark) {
@@ -366,7 +458,7 @@ html[data-theme="dark"] {
     --shadow-e1: 0 1px 2px rgb(0 0 0 / 0.40), inset 0 1px 0 rgb(255 255 255 / 0.03);
     --shadow-e2: 0 4px 12px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.04);
     --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.06);
-    --color-focus: #f0b957;
+    --color-band: #0e2a23; --color-focus: #21c063; --color-rail: #1d1f1f; --color-input: #242626; --color-wall: #161717;
   --color-danger-fill: #7f1d1d;
   }
 }
@@ -384,6 +476,8 @@ html[data-theme="dark"] {
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
+/* A round button keeps a round ring (the rule above is unlayered, so it would beat Tailwind's rounded-full). */
+.rounded-full:focus-visible { border-radius: 9999px; }
 /* Never leave a control with no indicator: this is the replacement, not a removal. */
 :where(button, [role="button"], input, textarea, select):focus { outline-color: var(--color-focus); }
 
@@ -495,12 +589,14 @@ input.field, select.field { height: 2.75rem; padding-block: 0; }
 }
 /* The ring belongs to the whole group, so the inner control must not draw its own. */
 .field-group > input:focus-visible, .field-group > textarea:focus-visible, .field-group > .field-prefix:focus-visible { outline: none; }
+.field-group > button.field-prefix, .field-group > label.field-prefix { cursor: pointer; }
 .field-group > .field-prefix {
-  display: flex; align-items: center; gap: 0.4rem; padding: 0 0.75rem;
-  border-inline-end: 1px solid var(--color-line); cursor: pointer; white-space: nowrap;
+  display: flex; align-items: center; gap: 0.4rem; padding: 0 0.75rem; min-height: 2.75rem; line-height: 1.4;
+  border-inline-end: 1px solid var(--color-line); white-space: nowrap;
+  color: var(--color-ink);
   transition: background-color var(--dur-instant) var(--ease-standard);
 }
-.field-group > .field-prefix:hover { background: color-mix(in srgb, var(--color-green) 7%, transparent); }
+.field-group > button.field-prefix:hover, .field-group > label.field-prefix:hover { background: color-mix(in srgb, var(--color-green) 7%, transparent); }
 /* Keyboard users still need to see which half has focus. */
 .field-group > .field-prefix:focus-visible { background: color-mix(in srgb, var(--color-green) 12%, transparent); }
 
@@ -526,9 +622,42 @@ input.field, select.field { height: 2.75rem; padding-block: 0; }
   cursor: pointer;
   transition: background-color var(--dur-instant) var(--ease-standard);
 }
-.row-interactive:hover { background: color-mix(in srgb, var(--color-green) 6%, transparent); }
-.row-interactive:active { background: color-mix(in srgb, var(--color-green) 11%, transparent); }
+.row-interactive:hover { background: rgb(194 189 184 / 0.15); }
+.row-interactive:active { background: rgb(194 189 184 / 0.25); }
+html[data-theme="dark"] .row-interactive:hover { background: rgb(255 255 255 / 0.06); }
+html[data-theme="dark"] .row-interactive:active { background: rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .row-interactive:hover { background: rgb(255 255 255 / 0.06); }
+  html:not([data-theme="light"]) .row-interactive:active { background: rgb(255 255 255 / 0.1); }
+}
 .row-interactive[aria-current="true"], .row-interactive[data-selected="true"] { background: var(--color-green-soft); }
+
+/* The conversation fills the pane between the header and the composer: no card, no rounding. */
+.chat-docked .chat-wall { border-radius: 0; box-shadow: none; padding-inline: var(--wall-pad); }
+
+/* ---------- The chat list, as a desktop messenger lays it out ----------
+   Rows run the full width of the pane with no gap and no card: what separates them is a hairline that
+   starts after the avatar, so the faces read as one column. 72px is the height the eye expects here. */
+.wa-row { min-height: 72px; border-radius: 0; padding: 0 1.25rem; gap: 0.9375rem; }
+.wa-row:hover { background: rgb(194 189 184 / 0.15); }
+.wa-row:active { background: rgb(194 189 184 / 0.25); }
+html[data-theme="dark"] .wa-row:hover { background: rgb(255 255 255 / 0.06); }
+html[data-theme="dark"] .wa-row:active { background: rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .wa-row:hover { background: rgb(255 255 255 / 0.06); }
+  html:not([data-theme="light"]) .wa-row:active { background: rgb(255 255 255 / 0.1); }
+}
+.wa-row[aria-current="true"], .wa-row[data-selected="true"] { background: rgb(194 189 184 / 0.15); }
+html[data-theme="dark"] .wa-row[aria-current="true"],
+html[data-theme="dark"] .wa-row[data-selected="true"] { background: rgb(255 255 255 / 0.1); }
+/* WhatsApp draws no line between chat rows — measured: border-top and border-bottom are both
+   0px, and the rows are told apart by their spacing. Kept as a rule so the intent is on record. */
+.wa-list > li:has(+ li) .wa-row[data-selected="true"]::after,
+.wa-list > li .wa-row[data-selected="true"] ~ * { border-color: transparent; }
+
+/* The admin fills the window so its tables and lists have room, but explanatory prose
+   still needs a readable measure — a muted hint running 1400px wide is unreadable. */
+.admin-pane p { max-width: 82ch; }
 
 /* Elevation helpers for anything that floats above the page. */
 .elevated-1 { box-shadow: var(--shadow-e1); }
@@ -635,10 +764,10 @@ input[type="password"], input[type="number"], input[type="date"], input[type="ti
 .chat-docked > .chat-head { min-height: 4.5rem; padding-inline: 1.25rem; margin-bottom: 0; }
 .chat-docked > .chat-tabs { padding-inline: 1.25rem; margin-bottom: 0; }
 .chat-docked > :not(.chat-head):not(.chat-tabs):not(.flex-1) { margin: 0.5rem 1.25rem 0; width: auto; }
-.chat-docked .chat-root > :not(.chat-wall) { margin-inline: 1.25rem; width: auto; }   /* width:auto: a w-full child plus side margins would overflow and let the pane scroll sideways */
+.chat-docked .chat-root > :not(.chat-wall, .media-editor, .msg-info) { margin-inline: 1.25rem; width: auto; }   /* width:auto: a w-full child plus side margins would overflow and let the pane scroll sideways */
 .chat-docked .chat-root > :first-child:not(.chat-wall) { margin-top: 0.5rem; }
 .chat-docked .chat-root > form { padding-block: 0.75rem; }
-.chat-docked .chat-wall { border-radius: 0; box-shadow: none; padding-inline: 1.25rem; }
+.chat-docked .chat-wall { border-radius: 0; box-shadow: none; padding-inline: var(--wall-pad); }
 .chat-docked .tab-scroll { padding: 1rem 1.25rem; }
 .flash-ring { animation: flash-ring 1.5s var(--ease-standard); }
 
@@ -685,3 +814,233 @@ html .chat-wall[data-chatwall="rose"] { background-image: url("data:image/svg+xm
 /* Labels the app draws in the thread (notices, poll and card chrome, the "joined" lines) are not message text: they do not get
    caught in a selection. What people wrote stays selectable. */
 .agent-note, .chat-wall button, .chat-wall [role="img"] { -webkit-user-select: none; user-select: none; }
+
+/* A row of chips scrolls sideways when it does not fit; the bar itself would cut into the row's height. */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ---------- WhatsApp Web's drop-down menu (Menu.tsx) ----------
+   Measured on web.whatsapp.com, 14 Dec 2026: card radius 16px, padding 4px, shadow 0 12px 16px -4px;
+   rows 36px, radius 12px, 18px icon 11px in, text 14px; a 1px line with 4px/8px margins between groups.
+   Dark card #1d1f1f, hover a 10% white overlay; light card white, hover the same warm overlay as a chat row. */
+.wa-menu {
+  min-width: 9.5rem; max-width: 20rem; padding: 4px; border-radius: 16px;
+  background: var(--color-menu, #ffffff); color: var(--color-ink);
+  box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 4px 6px -2px rgb(10 10 10 / 0.05), 0 0 0 1px rgb(10 10 10 / 0.04);
+  max-height: calc(100dvh - 16px); overflow-y: auto;
+}
+/* A menu with a submenu open lets it show beside the card (the card's scroll would clip it). */
+.wa-menu:has(> [aria-expanded="true"]) { overflow: visible; }
+.wa-menu-item {
+  display: flex; align-items: center; gap: 13px; height: 36px; padding-inline: 11px 12px; border-radius: 12px;
+  font-size: 0.875rem; line-height: 1.25rem; cursor: pointer; white-space: nowrap; outline: none;
+  transition: background-color var(--dur-instant) var(--ease-standard);
+}
+.wa-menu-item:hover, .wa-menu-item:focus-visible, .wa-menu-item[aria-expanded="true"] { background: rgb(194 189 184 / 0.18); }
+.wa-menu-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.wa-menu-sep { height: 1px; margin: 4px 8px; background: rgb(10 10 10 / 0.1); }
+html[data-theme="dark"] { --color-menu: #1d1f1f; }
+html[data-theme="dark"] .wa-menu { box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 0 0 1px rgb(255 255 255 / 0.06); }
+html[data-theme="dark"] .wa-menu-item:hover, html[data-theme="dark"] .wa-menu-item:focus-visible, html[data-theme="dark"] .wa-menu-item[aria-expanded="true"] { background: rgb(255 255 255 / 0.1); }
+html[data-theme="dark"] .wa-menu-sep { background: rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) { --color-menu: #1d1f1f; }
+  html:not([data-theme="light"]) .wa-menu { box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 0 0 1px rgb(255 255 255 / 0.06); }
+  html:not([data-theme="light"]) .wa-menu-item:hover, html:not([data-theme="light"]) .wa-menu-item:focus-visible { background: rgb(255 255 255 / 0.1); }
+  html:not([data-theme="light"]) .wa-menu-sep { background: rgb(255 255 255 / 0.1); }
+}
+@keyframes menu-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+.animate-menu-in { animation: menu-in 110ms var(--ease-entrance) both; transform-origin: inherit; }
+html[data-motion="off"] .animate-menu-in { animation: none; }
+
+/* The reaction pill over a message (and over its menu): measured 42px tall, padding 4px, 32px round buttons, 22px emoji. */
+.wa-react {
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px; border-radius: 9999px; width: fit-content;
+  background: var(--color-menu, #ffffff);
+  box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 4px 6px -2px rgb(10 10 10 / 0.05), 0 0 0 1px rgb(10 10 10 / 0.04);
+}
+.wa-react button { width: 34px; height: 34px; border-radius: 9999px; font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  transition: transform var(--dur-fast) var(--ease-emphasis), background-color var(--dur-instant); }
+.wa-react button:hover { transform: scale(1.18); }
+.wa-react button[aria-pressed="true"] { background: rgb(194 189 184 / 0.3); }
+.wa-react .wa-react-more { font-size: 18px; color: var(--color-muted); background: rgb(194 189 184 / 0.18); }
+html[data-theme="dark"] .wa-react .wa-react-more, html[data-theme="dark"] .wa-react button[aria-pressed="true"] { background: rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .wa-react .wa-react-more { background: rgb(255 255 255 / 0.1); } }
+
+/* The ⌄ inside a bubble's top corner: it takes the bubble's own colour and fades into it, so it never
+   sits on the text as a hard box (WhatsApp Web draws it the same way). */
+.msg-chev { background: inherit; }
+.msg-chev::before { content: ''; position: absolute; inset-block: 0; inset-inline-end: 100%; width: 14px; background: inherit;
+  -webkit-mask-image: linear-gradient(to left, #000, transparent); mask-image: linear-gradient(to left, #000, transparent); pointer-events: none; }
+[dir="rtl"] .msg-chev::before { -webkit-mask-image: linear-gradient(to right, #000, transparent); mask-image: linear-gradient(to right, #000, transparent); }
+
+/* WhatsApp Web's confirm box and its buttons (measured): pills 40px tall, 1px hairline, 14px text,
+   the destructive choice in red, the others in green, Cancel without a border. */
+.wa-dlg { background: var(--color-menu, #ffffff); color: var(--color-ink); border-radius: 28px; padding: 24px 16px 16px;
+  box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), inset 0 0 0 1px rgb(10 10 10 / 0.04); }
+html[data-theme="dark"] .wa-dlg { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .wa-dlg { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); } }
+.wa-dlg-btn { height: 40px; width: 100%; padding: 0 24px; border-radius: 9999px; border: 1px solid rgb(10 10 10 / 0.12);
+  color: var(--color-green); font-size: 0.875rem; font-weight: 500; transition: background-color var(--dur-instant); }
+.wa-dlg-btn:hover { background: rgb(194 189 184 / 0.15); }
+.wa-dlg-danger { color: var(--color-danger); }
+.wa-dlg-text { border-color: transparent; }
+html[data-theme="dark"] .wa-dlg-btn:not(.wa-dlg-text) { border-color: rgb(255 255 255 / 0.1); }
+html[data-theme="dark"] .wa-dlg-btn:hover { background: rgb(255 255 255 / 0.06); }
+html[data-theme="dark"] .wa-dlg-danger { color: #fa99a4; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .wa-dlg-btn:not(.wa-dlg-text) { border-color: rgb(255 255 255 / 0.1); }
+  html:not([data-theme="light"]) .wa-dlg-danger { color: #fa99a4; }
+}
+
+@media (min-width: 1024px) { .chat-wall { --wall-pad: 3.75rem; } }
+
+/* The bubble tail (our own drawing, WhatsApp's size: 8×13px), on the first bubble of a block. It paints with the
+   bubble's own background, so a chosen bubble colour carries into it. */
+.bubble-tail { position: relative; }
+.bubble-tail::before { content: ''; position: absolute; top: -1px; width: 8px; height: 13px; background: inherit; pointer-events: none; }
+.bubble-mine.bubble-tail { border-start-end-radius: 0; }
+.bubble-other.bubble-tail { border-start-start-radius: 0; }
+.bubble-mine.bubble-tail::before { right: -9px; clip-path: path('M0 0H5.4C7 0 7.7 1.4 6.8 2.6L0 11.6Z'); }
+.bubble-other.bubble-tail::before { left: -9px; clip-path: path('M8 0H2.6C1 0 .3 1.4 1.2 2.6L8 11.6Z'); }
+[dir="rtl"] .bubble-mine.bubble-tail::before { right: auto; left: -9px; clip-path: path('M8 0H2.6C1 0 .3 1.4 1.2 2.6L8 11.6Z'); }
+[dir="rtl"] .bubble-other.bubble-tail::before { left: auto; right: -9px; clip-path: path('M0 0H5.4C7 0 7.7 1.4 6.8 2.6L0 11.6Z'); }
+
+/* A chosen message while selecting: tinted edge to edge, as WhatsApp does. */
+.msg-picked { background: rgb(0 168 132 / 0.12); }
+html[data-theme="dark"] .msg-picked { background: rgb(255 255 255 / 0.06); }
+
+/* A quoted reply inside a bubble (measured on WhatsApp Web): a darker tint of the bubble and a 4px bar in --q. */
+.quote-box { position: relative; overflow: hidden; background: rgb(11 20 26 / 0.05); }
+.quote-box::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 4px; background: var(--q); }
+.quote-box { padding-inline-start: 12px; }
+html[data-theme="dark"] .quote-box { background: rgb(0 0 0 / 0.2); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .quote-box { background: rgb(0 0 0 / 0.2); } }
+
+/* The reaction pill on the bubble's bottom edge (measured: 26px tall, radius 50px, 1px ring in the wall colour, 17px emoji). */
+.react-chip { position: absolute; bottom: -20px; inset-inline-end: 8px; z-index: 1; height: 26px; padding: 0 5px; display: inline-flex; align-items: center; gap: 1px;
+  border-radius: 50px; font-size: 15px; background: var(--color-menu, #ffffff); border: 1px solid var(--color-wall);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.07), 0 0 3px rgb(0 0 0 / 0.04); cursor: pointer; }
+.bubble-other .react-chip { inset-inline-end: auto; inset-inline-start: 8px; }
+html[data-theme="dark"] .react-chip { background: #242626; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .react-chip { background: #242626; } }
+
+/* WhatsApp's bubbles lift off the wall with a hairline shadow, not a border. */
+.bubble-mine, .bubble-other { box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13) !important; }
+
+/* WhatsApp Web's message pill (measured): white on light, #242626 on dark; 40px round icon buttons in the text colour. */
+:root { --color-composer: #ffffff; }
+html[data-theme="dark"] { --color-composer: #242626; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) { --color-composer: #242626; } }
+.wa-composer { background: var(--color-composer); box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+.wa-icon-btn { width: 40px; height: 40px; border-radius: 9999px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--color-ink); transition: background-color var(--dur-instant); }
+.wa-icon-btn:hover, .wa-icon-btn.is-on { background: rgb(194 189 184 / 0.2); }
+html[data-theme="dark"] .wa-icon-btn:hover, html[data-theme="dark"] .wa-icon-btn.is-on { background: rgb(255 255 255 / 0.1); }
+.wa-composer-text { background: transparent; border: 0; outline: none; padding: 9px 6px 9px 6px; font-size: 0.9375rem; line-height: 1.375rem; color: var(--color-ink); }
+.wa-composer-text::placeholder { color: var(--color-muted); }
+.wa-send { background: var(--color-gold); color: #ffffff; }
+html[data-theme="dark"] .wa-send { color: #0a0a0a; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .wa-send { color: #0a0a0a; } }
+
+/* WhatsApp Web's emoji / GIF / sticker panel: the menu surface, 16px corners, the menu's shadow. */
+.wa-panel { background: var(--color-menu, #ffffff); color: var(--color-ink); border-radius: 16px;
+  box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 4px 6px -2px rgb(10 10 10 / 0.05), 0 0 0 1px rgb(10 10 10 / 0.04); }
+html[data-theme="dark"] .wa-panel { box-shadow: 0 12px 16px -4px rgb(10 10 10 / 0.1), 0 0 0 1px rgb(255 255 255 / 0.06); }
+
+/* WhatsApp Web's date pill and system notice (measured): the menu surface, 6px corners, 4px 12px, muted 12px text, a hairline shadow. */
+.wa-pill { display: inline-block; background: var(--color-menu, #ffffff); color: var(--color-muted); border-radius: 6px; padding: 4px 12px;
+  font-size: 0.75rem; font-weight: 600; line-height: 1rem; box-shadow: 0 0 1px 1px rgb(0 0 0 / 0.06), 0 1px 0 0 rgb(0 0 0 / 0.05); pointer-events: auto; }
+.wa-pill-note { display: block; font-weight: 400; font-size: 0.78rem; line-height: 1.125rem; padding: 5px 12px 6px; }
+/* The jump-to-latest button: a 42px circle on the menu surface with the menu's shadow. */
+.wa-jump { background: var(--color-menu, #ffffff); color: var(--color-muted); box-shadow: 0 1px 1px rgb(11 20 26 / 0.06), 0 2px 5px rgb(11 20 26 / 0.2); transition: color var(--dur-instant); }
+.wa-jump:hover { color: var(--color-ink); }
+/* The part of the chat-options sheet a ⋮ menu item opened: a soft green wash that fades. */
+@keyframes sec-focus { from { background: color-mix(in srgb, var(--color-green) 14%, transparent); } to { background: transparent; } }
+.sec-focus { border-radius: 12px; margin-inline: -8px; padding: 8px; animation: sec-focus 1.6s ease-out 0.25s both; }
+@media (prefers-reduced-motion: reduce) { .sec-focus { animation: none; } }
+
+/* WhatsApp Web's Archived / Locked rows above the chats: 48px tall... the icon sits in the avatar's 48px column, in green. */
+.wa-top-row { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 48px; padding: 0 16px 0 23px; text-align: start;
+  transition: background-color var(--dur-instant); }
+.wa-top-row:hover { background: var(--color-selected); }
+.wa-top-icon { width: 48px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--color-green); flex-shrink: 0; }
+
+/* WhatsApp Web's Settings rows: 24px icon at 23px in, the label and a line under it, a hover tint, nothing else. */
+.wa-set-row { display: flex; align-items: center; gap: 20px; width: 100%; min-height: 64px; padding: 10px 16px 10px 20px; text-align: start;
+  transition: background-color var(--dur-instant); }
+.wa-set-row:hover, .wa-set-row.is-open { background: var(--color-selected); }
+
+/* Tamtim's own doodle wall (drawn for Tamtim in WhatsApp's manner, not WhatsApp's art): line drawings of family things
+   (heart, house, crescent, letter, camera, leaf, cup, balloon) on the wall colour. The default when no wallpaper is chosen. */
+html:not([data-wall]) .chat-wall, html[data-wall="none"] .chat-wall { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' fill='none' stroke='%238b7e6f' stroke-opacity='.22' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate%2828 30%29 rotate%28-12%29'%3E%3Cpath d='M0 4c0-5 7-7 9-1 2-6 9-4 9 1 0 6-9 11-9 11S0 10 0 4z'/%3E%3C/g%3E%3Cg transform='translate%28150 22%29 rotate%286%29'%3E%3Cpath d='M0 10l11-9 11 9M3 8v13h16V8M9 21v-7h4v7'/%3E%3C/g%3E%3Cg transform='translate%28250 40%29 rotate%28-8%29'%3E%3Cpath d='M12 0a11 11 0 1 0 9 17A9 9 0 0 1 12 0z'/%3E%3Cpath d='M25 3l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z'/%3E%3C/g%3E%3Cg transform='translate%2880 95%29 rotate%2810%29'%3E%3Crect x='0' y='0' width='24' height='17' rx='2'/%3E%3Cpath d='M0 2l12 8 12-8'/%3E%3C/g%3E%3Cg transform='translate%28205 110%29 rotate%28-10%29'%3E%3Crect x='0' y='4' width='24' height='16' rx='3'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M7 4l2-3h6l2 3'/%3E%3C/g%3E%3Cg transform='translate%2820 160%29 rotate%2820%29'%3E%3Cpath d='M2 20C2 8 10 1 22 1c0 12-7 19-20 19z'/%3E%3Cpath d='M2 20L14 9'/%3E%3C/g%3E%3Cg transform='translate%28130 175%29 rotate%28-6%29'%3E%3Cpath d='M1 3h16v9a7 7 0 0 1-7 7H8a7 7 0 0 1-7-7z'/%3E%3Cpath d='M17 6h2.5a3 3 0 0 1 0 6H17M6 0v-3M11 0v-3'/%3E%3C/g%3E%3Cg transform='translate%28255 175%29 rotate%288%29'%3E%3Cpath d='M9 0a9 10 0 0 1 9 10c0 6-5 10-9 10S0 16 0 10A9 10 0 0 1 9 0z'/%3E%3Cpath d='M9 20l-1.5 3h3L9 20c0 4-3 6-1 10'/%3E%3C/g%3E%3Cg transform='translate%2870 235%29 rotate%2814%29'%3E%3Cpath d='M8 0l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6L8 12.4 3 15.2l1.2-5.6L0 5.8l5.6-.6z'/%3E%3C/g%3E%3Cg transform='translate%28180 240%29 rotate%28-12%29'%3E%3Cpath d='M2 1h20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z'/%3E%3C/g%3E%3Cg transform='translate%28110 60%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28270 120%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%2840 110%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3Cg transform='translate%28240 270%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28120 280%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3C/svg%3E"); background-size: 300px 300px; }
+html[data-theme="dark"]:not([data-wall]) .chat-wall, html[data-theme="dark"][data-wall="none"] .chat-wall { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' fill='none' stroke='%23ffffff' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate%2828 30%29 rotate%28-12%29'%3E%3Cpath d='M0 4c0-5 7-7 9-1 2-6 9-4 9 1 0 6-9 11-9 11S0 10 0 4z'/%3E%3C/g%3E%3Cg transform='translate%28150 22%29 rotate%286%29'%3E%3Cpath d='M0 10l11-9 11 9M3 8v13h16V8M9 21v-7h4v7'/%3E%3C/g%3E%3Cg transform='translate%28250 40%29 rotate%28-8%29'%3E%3Cpath d='M12 0a11 11 0 1 0 9 17A9 9 0 0 1 12 0z'/%3E%3Cpath d='M25 3l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z'/%3E%3C/g%3E%3Cg transform='translate%2880 95%29 rotate%2810%29'%3E%3Crect x='0' y='0' width='24' height='17' rx='2'/%3E%3Cpath d='M0 2l12 8 12-8'/%3E%3C/g%3E%3Cg transform='translate%28205 110%29 rotate%28-10%29'%3E%3Crect x='0' y='4' width='24' height='16' rx='3'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M7 4l2-3h6l2 3'/%3E%3C/g%3E%3Cg transform='translate%2820 160%29 rotate%2820%29'%3E%3Cpath d='M2 20C2 8 10 1 22 1c0 12-7 19-20 19z'/%3E%3Cpath d='M2 20L14 9'/%3E%3C/g%3E%3Cg transform='translate%28130 175%29 rotate%28-6%29'%3E%3Cpath d='M1 3h16v9a7 7 0 0 1-7 7H8a7 7 0 0 1-7-7z'/%3E%3Cpath d='M17 6h2.5a3 3 0 0 1 0 6H17M6 0v-3M11 0v-3'/%3E%3C/g%3E%3Cg transform='translate%28255 175%29 rotate%288%29'%3E%3Cpath d='M9 0a9 10 0 0 1 9 10c0 6-5 10-9 10S0 16 0 10A9 10 0 0 1 9 0z'/%3E%3Cpath d='M9 20l-1.5 3h3L9 20c0 4-3 6-1 10'/%3E%3C/g%3E%3Cg transform='translate%2870 235%29 rotate%2814%29'%3E%3Cpath d='M8 0l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6L8 12.4 3 15.2l1.2-5.6L0 5.8l5.6-.6z'/%3E%3C/g%3E%3Cg transform='translate%28180 240%29 rotate%28-12%29'%3E%3Cpath d='M2 1h20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z'/%3E%3C/g%3E%3Cg transform='translate%28110 60%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28270 120%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%2840 110%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3Cg transform='translate%28240 270%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28120 280%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]):not([data-wall]) .chat-wall, html:not([data-theme="light"])[data-wall="none"] .chat-wall { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' fill='none' stroke='%23ffffff' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate%2828 30%29 rotate%28-12%29'%3E%3Cpath d='M0 4c0-5 7-7 9-1 2-6 9-4 9 1 0 6-9 11-9 11S0 10 0 4z'/%3E%3C/g%3E%3Cg transform='translate%28150 22%29 rotate%286%29'%3E%3Cpath d='M0 10l11-9 11 9M3 8v13h16V8M9 21v-7h4v7'/%3E%3C/g%3E%3Cg transform='translate%28250 40%29 rotate%28-8%29'%3E%3Cpath d='M12 0a11 11 0 1 0 9 17A9 9 0 0 1 12 0z'/%3E%3Cpath d='M25 3l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.4-2.5 1.4.6-2.8-2.1-1.9 2.8-.3z'/%3E%3C/g%3E%3Cg transform='translate%2880 95%29 rotate%2810%29'%3E%3Crect x='0' y='0' width='24' height='17' rx='2'/%3E%3Cpath d='M0 2l12 8 12-8'/%3E%3C/g%3E%3Cg transform='translate%28205 110%29 rotate%28-10%29'%3E%3Crect x='0' y='4' width='24' height='16' rx='3'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3Cpath d='M7 4l2-3h6l2 3'/%3E%3C/g%3E%3Cg transform='translate%2820 160%29 rotate%2820%29'%3E%3Cpath d='M2 20C2 8 10 1 22 1c0 12-7 19-20 19z'/%3E%3Cpath d='M2 20L14 9'/%3E%3C/g%3E%3Cg transform='translate%28130 175%29 rotate%28-6%29'%3E%3Cpath d='M1 3h16v9a7 7 0 0 1-7 7H8a7 7 0 0 1-7-7z'/%3E%3Cpath d='M17 6h2.5a3 3 0 0 1 0 6H17M6 0v-3M11 0v-3'/%3E%3C/g%3E%3Cg transform='translate%28255 175%29 rotate%288%29'%3E%3Cpath d='M9 0a9 10 0 0 1 9 10c0 6-5 10-9 10S0 16 0 10A9 10 0 0 1 9 0z'/%3E%3Cpath d='M9 20l-1.5 3h3L9 20c0 4-3 6-1 10'/%3E%3C/g%3E%3Cg transform='translate%2870 235%29 rotate%2814%29'%3E%3Cpath d='M8 0l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6L8 12.4 3 15.2l1.2-5.6L0 5.8l5.6-.6z'/%3E%3C/g%3E%3Cg transform='translate%28180 240%29 rotate%28-12%29'%3E%3Cpath d='M2 1h20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z'/%3E%3C/g%3E%3Cg transform='translate%28110 60%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28270 120%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%2840 110%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3Cg transform='translate%28240 270%29'%3E%3Ccircle cx='0' cy='0' r='1.6'/%3E%3C/g%3E%3Cg transform='translate%28120 280%29'%3E%3Ccircle cx='0' cy='0' r='1.4'/%3E%3C/g%3E%3C/svg%3E"); } }
+
+/* Sign-in: a brand side in Tamtim's green with its doodles, and a plain form side. */
+.login-brand { background: radial-gradient(120% 90% at 0% 0%, #1d7a50 0%, transparent 60%), radial-gradient(90% 80% at 100% 100%, #0c3f2a 0%, transparent 65%), var(--color-band); }
+.login-brand::before { content: ''; position: absolute; inset: 0; opacity: .9; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' fill='none' stroke='%23ffffff' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='translate(28 30) rotate(-12)'%3E%3Cpath d='M0 4c0-5 7-7 9-1 2-6 9-4 9 1 0 6-9 11-9 11S0 10 0 4z'/%3E%3C/g%3E%3Cg transform='translate(150 22) rotate(6)'%3E%3Cpath d='M0 10l11-9 11 9M3 8v13h16V8M9 21v-7h4v7'/%3E%3C/g%3E%3Cg transform='translate(250 40) rotate(-8)'%3E%3Cpath d='M12 0a11 11 0 1 0 9 17A9 9 0 0 1 12 0z'/%3E%3C/g%3E%3Cg transform='translate(80 95) rotate(10)'%3E%3Crect width='24' height='17' rx='2'/%3E%3Cpath d='M0 2l12 8 12-8'/%3E%3C/g%3E%3Cg transform='translate(205 110) rotate(-10)'%3E%3Crect y='4' width='24' height='16' rx='3'/%3E%3Ccircle cx='12' cy='12' r='4.5'/%3E%3C/g%3E%3Cg transform='translate(20 160) rotate(20)'%3E%3Cpath d='M2 20C2 8 10 1 22 1c0 12-7 19-20 19z'/%3E%3C/g%3E%3Cg transform='translate(130 175) rotate(-6)'%3E%3Cpath d='M1 3h16v9a7 7 0 0 1-7 7H8a7 7 0 0 1-7-7z'/%3E%3C/g%3E%3Cg transform='translate(70 235) rotate(14)'%3E%3Cpath d='M8 0l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6L8 12.4 3 15.2l1.2-5.6L0 5.8l5.6-.6z'/%3E%3C/g%3E%3Cg transform='translate(180 240) rotate(-12)'%3E%3Cpath d='M2 1h20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z'/%3E%3C/g%3E%3C/svg%3E"); }
+.login-band { background: radial-gradient(120% 120% at 0% 0%, #1d7a50 0%, transparent 60%), var(--color-band); }
+.login-card { box-shadow: 0 18px 40px -18px rgb(10 30 20 / 0.25), 0 0 0 1px rgb(10 10 10 / 0.04); }
+@media (min-width: 1024px) { .login-card { box-shadow: none; } }
+.login-field { height: 52px; border-radius: 14px; background: var(--color-input); border: 1.5px solid transparent;
+  transition: border-color var(--dur-fast), background-color var(--dur-fast), box-shadow var(--dur-fast); }
+.login-field:hover { border-color: color-mix(in srgb, var(--color-green) 30%, transparent); }
+.login-field:focus-within, button.login-field:focus-visible, input.login-field:focus { outline: none; border-color: var(--color-green); background: var(--color-card);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-green) 14%, transparent); }
+.login-field.is-invalid { border-color: var(--color-danger); }
+
+
+/* The wordless chat on the sign-in brand side. */
+.art-bubble { background: rgb(255 255 255 / 0.96); border-radius: 14px; border-start-start-radius: 4px; padding: 10px 12px; box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35); }
+.art-mine { background: #d9fdd3; border-radius: 14px; border-start-end-radius: 4px; }
+.art-line { display: block; height: 7px; border-radius: 9999px; background: rgb(17 27 33 / 0.14); }
+.art-react { position: absolute; inset-inline-start: 10px; bottom: -13px; font-size: 11px; line-height: 1; padding: 3px 6px; border-radius: 9999px; background: #fff; color: #3b4a54; box-shadow: 0 2px 6px rgb(0 0 0 / 0.18); }
+.art-photo { border-radius: 14px; overflow: hidden; border: 3px solid #fff; background: linear-gradient(180deg, #ffd59a, #f6a46b 55%, #e57f5a); box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.35); }
+.art-photo-icon { position: absolute; top: 8px; inset-inline-start: 8px; color: #fff; z-index: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .3)); }
+.art-sun { position: absolute; width: 24px; height: 24px; border-radius: 9999px; background: #fff3c4; top: 12px; inset-inline-end: 18px; }
+.art-hill { position: absolute; inset-inline: -10%; bottom: -30%; height: 70%; border-radius: 50% 50% 0 0; background: #2f8f5b; }
+.art-play { width: 24px; height: 24px; border-radius: 9999px; background: #15603e; flex-shrink: 0; position: relative; }
+.art-play::after { content: ''; position: absolute; left: 9px; top: 7px; border-left: 8px solid #fff; border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.art-wave { width: 3px; border-radius: 3px; background: #15603e; opacity: .55; }
+@keyframes art-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+.art-in { animation: art-in .6s var(--ease-standard, ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .art-in { animation: none; } }
+
+/* WhatsApp's settings row that opens a choice: name, current value under it, chevron at the end, a line under it. */
+.wa-choice-row { width: calc(100% + 1rem); margin-inline: -0.5rem; min-height: 62px; padding: 10px 0.5rem; display: flex; align-items: center; gap: 12px; text-align: start;
+  border-radius: 10px; transition: background-color var(--dur-instant); }
+.wa-choice-row:hover { background: var(--color-selected); }
+.wa-choice-row { position: relative; }
+.settings-page > .wa-choice-row + .wa-choice-row::before { content: ''; position: absolute; top: 0; inset-inline: 0.5rem; height: 1px; background: var(--color-line); }
+
+/* A deleted message is a bubble like the others, its words grey and slanted, as WhatsApp shows it; not a dashed outline. */
+.msg-deleted { background: var(--color-card); border: 1px solid var(--color-line); box-shadow: 0 1px 0.5px rgb(11 20 26 / 0.13); }
+.msg-deleted.is-mine { background: var(--color-green-soft); border-color: transparent; }
+html[data-theme="dark"] .msg-deleted.is-mine { background: #144d37; color: #a9bdb2; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .msg-deleted.is-mine { background: #144d37; color: #a9bdb2; } }
+
+/* Group info in the panel beside the chat, as WhatsApp's: each section runs the full width of the panel on the card colour,
+   with a thin strip of the page colour between them; no rounded boxes inside a padded panel, which doubled the side space. */
+.info-flat > .tab-scroll { padding: 0 0 1rem !important; gap: 0.5rem; }
+.info-flat > .tab-scroll > section:not(.order-1), .info-flat > .tab-scroll > div > section, .info-flat > .tab-scroll > div > .card {
+  border-radius: 0 !important; border-inline: 0 !important; box-shadow: none !important; margin-inline: 0; }
+.info-flat > .tab-scroll > div:not([class*="order-1"]) { gap: 0.5rem; }
+.info-flat > .tab-scroll > div.space-y-4 > * + * { margin-top: 0.5rem; }
+.info-flat > .tab-scroll > section.order-1 { background: var(--color-card); padding: 1.5rem 1.25rem 1.25rem; }
+.info-flat > .tab-scroll > p { padding-inline: 1.25rem; }
+/* A section never shrinks to fit: the panel scrolls instead (Notifications, which clips its overflow, was squeezed to a 2px line). */
+.info-flat > .tab-scroll > * { flex-shrink: 0; }
+.info-flat > .tab-scroll > div:empty { display: none; }
+.info-flat > .tab-scroll > section.info-about { border-radius: 0; border-inline: 0; box-shadow: none; padding: 0.875rem 1.25rem; }
+.danger-row { width: 100%; min-height: 52px; padding: 0.75rem 1.25rem; display: flex; align-items: center; gap: 1.25rem; text-align: start;
+  color: var(--color-danger); font-size: 1rem; transition: background-color var(--dur-instant); }
+.danger-row:hover { background: color-mix(in srgb, var(--color-danger) 8%, transparent); }
+.info-flat > .tab-scroll > div.order-2 { background: var(--color-card); padding: 0.75rem 1.25rem 1rem; }
+.info-flat > .tab-scroll > div.order-2 > .card, .info-flat > .tab-scroll > div.order-2 > section { margin-inline: -1.25rem; }
+
+/* A ghost button keeps an outline you can see in dark mode: the line colour is nearly the card's, so "1 day", "7 days" and
+   the other choices beside a selected one looked like bare words while the selected one had a frame. */
+html[data-theme="dark"] .btn-ghost { border-color: #3b3e3e; }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .btn-ghost { border-color: #3b3e3e; } }

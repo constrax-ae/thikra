@@ -11,7 +11,7 @@ import { locale, t, ltr } from './i18n';
 import { Icon, type IconName } from './icons';
 import { DateTimeSheet } from './DatePicker';
 import { MachineNote } from './Language';
-import { Badge, Button, Card, EnvelopeSkeleton, FadeIn, Field, IconButton, IconTile, Muted, Picker, Toggle, Txt } from './ui';
+import { Badge, Button, Card, EnvelopeSkeleton, FadeIn, Field, IconButton, IconTile, Muted, PageBar, Picker, Toggle, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 import { toDate } from './Bubble';
 
@@ -132,12 +132,8 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
   const toName = to ? members.find(m => m.id === to)?.name ?? '' : t.sealedWhole;
 
   return (
-    <View style={{ flex: 1, backgroundColor: p.paper }}>
-      <View style={[s.head(p), { paddingTop: inset.top + 4 }]}>
-        <IconButton name="arrow-back" label={t.back} onPress={onBack} />
-        <IconTile name="lock" size={38} />
-        <Txt size="title" weight="medium" style={{ flex: 1 }} numberOfLines={1}>{t.sealedTitle}</Txt>
-      </View>
+    <View style={{ flex: 1, backgroundColor: p.inset }}>
+      <View style={{ paddingTop: inset.top }}><PageBar title={t.sealedTitle} onBack={onBack} /></View>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: inset.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
         <Muted style={{ fontSize: 15, lineHeight: 22 }}>{t.sealedIntro}</Muted>
         {/* Honest first: the content sits on the server until it opens. */}
@@ -155,7 +151,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
         )}
         {env && (env.events.length > 0 || env.deaths.length > 0) && (
           <Card style={{ gap: space.md }}>
-            <Txt weight="medium" color="green">{t.envelopesTitle}</Txt>
+            <Txt weight="medium">{t.envelopesTitle}</Txt>
             {!env.agentActive && <Txt size="small" color="danger">{t.agentOffWarning}</Txt>}
             {env.events.map(ev => (
               <View key={ev.id} style={{ gap: 6 }}>
@@ -184,10 +180,10 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
                 const on = trigger === k;
                 return (
                   <Pressable key={k} onPress={() => setTrigger(k)} accessibilityRole="button" accessibilityState={{ selected: on }}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: space.md, borderRadius: radius.pill,
-                      borderWidth: 1, borderColor: on ? p.green : p.line, backgroundColor: on ? p.greenSoft : p.card }}>
-                    <Icon name={ic} size={15} color={on ? p.green : p.muted} />
-                    <Txt size="small" weight={on ? 'heavy' : 'medium'} color={on ? 'green' : 'ink'}>{label}</Txt>
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18,
+                      backgroundColor: on ? p.greenSoft : p.fill }}>
+                    <Icon name={ic} size={15} color={on ? p.onSoft : p.muted} />
+                    <Txt size="small" weight="medium" style={{ color: on ? p.onSoft : p.muted }}>{label}</Txt>
                   </Pressable>
                 );
               })}
@@ -232,7 +228,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
               </View>
             )}
             {file && (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md + 2, borderWidth: 1, borderColor: p.line, backgroundColor: p.paper }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 12, backgroundColor: p.fill }}>
                 {file.kind === 'image' ? <Image source={{ uri: file.uri }} style={{ width: 56, height: 56, borderRadius: radius.md }} />
                   : <IconTile name={file.kind === 'voice' ? 'mic' : 'video'} size={56} />}
                 <View style={{ flex: 1 }}>
@@ -243,8 +239,8 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
               </View>
             )}
             <TextInput value={body} onChangeText={setBody} multiline maxLength={4000} placeholder={file ? t.captionHint : t.sealedText} placeholderTextColor={p.muted}
-              style={{ minHeight: file ? 70 : 130, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, padding: space.md, fontSize: 16, ...font.regular,
-                color: p.ink, backgroundColor: p.card, textAlignVertical: 'top', ...({ outlineStyle: 'none' } as object) }} />
+              style={{ minHeight: file ? 70 : 130, borderRadius: 12, backgroundColor: p.fill, padding: space.md, fontSize: 16, ...font.regular,
+                color: p.ink, textAlignVertical: 'top', ...({ outlineStyle: 'none' } as object) }} />
           </View>
 
           <Muted style={{ fontSize: 12 }}>{t.openedForever}</Muted>
@@ -255,7 +251,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
 
         {/* My letters, each an envelope whose wax seal shows its state. */}
         <View style={{ gap: space.sm }}>
-          <Txt weight="medium" color="green">{t.sealedMine}</Txt>
+          <Muted style={{ fontSize: 14, paddingHorizontal: space.xs }}>{t.sealedMine}</Muted>
           {mine === null && <EnvelopeSkeleton />}
           {mine !== null && mine.length === 0 && <Card><Muted>{t.sealedNone}</Muted></Card>}
           {(mine ?? []).map((l, i) => <Envelope key={l.id} l={l} delay={i * 40} dt={dt} onOpen={() => act(`/sealed/${l.id}/open`)}
@@ -375,5 +371,5 @@ function Countdown({ at, urgent }: { at: string | null; urgent?: boolean }) {
 
 const s = {
   head: (p: ReturnType<typeof usePalette>) => ({ flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, paddingHorizontal: space.sm, paddingBottom: space.sm, backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }),
-  select: (p: ReturnType<typeof usePalette>) => ({ minHeight: 50, flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, paddingHorizontal: space.md + 2, borderRadius: radius.md + 2, borderWidth: 1, borderColor: p.line, backgroundColor: p.card }),
+  select: (p: ReturnType<typeof usePalette>) => ({ minHeight: 50, flexDirection: 'row' as const, alignItems: 'center' as const, gap: space.sm, paddingHorizontal: space.md + 2, borderRadius: 12, backgroundColor: p.fill }),
 };

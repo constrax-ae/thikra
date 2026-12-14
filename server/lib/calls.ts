@@ -2,6 +2,7 @@
 // The server never touches the voice: it passes the two browsers' set-up messages (offer, answer, ICE candidates), enforces who may call whom,
 // times the ringing out, and writes one line in the chat. Call state lives in memory on THIS node: a call that is not finished when the process
 // restarts is simply lost (both pages see their socket drop and hang up).
+import { photoSql } from './audience.ts';
 import { createHmac } from 'node:crypto';
 import { one } from '../db.ts';
 import { isFrozen, limited, membership, systemMessage } from './helpers.ts';
@@ -130,7 +131,7 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   const ms = ringMs();
   c.timer = setTimeout(() => end(c, 'timeout'), ms); c.timer.unref?.();
   count('call_offer');
-  const inc = { t: 'call_incoming', call: id, circle, from: { id: userId, name: nameOf(userId), avatarAt: (one('SELECT avatar_at FROM users WHERE id = ?', userId)?.avatar_at as string | null | undefined) ?? null }, sdp: f.sdp, ring_ms: ms };
+  const inc = { t: 'call_incoming', call: id, circle, from: { id: userId, name: nameOf(userId), avatarAt: (one(`SELECT ${photoSql(other)} AS at FROM users WHERE id = ?`, userId)?.at as string | null | undefined) ?? null }, sdp: f.sdp, ring_ms: ms };
   for (const s of ringing) deliver(s, inc);
 }
 

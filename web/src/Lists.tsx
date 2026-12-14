@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { askConfirm } from './confirm';
 import { api, ApiError, type CircleSummary } from './api';
 import { useI18n } from './i18n';
-import { Dialog } from './Dialog';
+import { Dialog, SheetHead } from './Dialog';
 import { Icon } from './icons';
 
 /**
@@ -37,8 +37,8 @@ export function ListsDialog({ lists, chats, onChange, onClose }: {
 
   return (
     <Dialog onClose={onClose} label={t.lists.title}>
-      <h2 className="text-lg font-bold flex items-center gap-2"><Icon name="list" className="w-5 h-5 text-green" />{t.lists.title}</h2>
-      <p className="text-xs text-muted mt-1">{t.lists.note}</p>
+      <SheetHead title={t.lists.title} onClose={onClose} />
+      <p className="text-preview text-muted mt-1">{t.lists.note}</p>
 
       <form className="mt-3 flex gap-2" onSubmit={e => { e.preventDefault(); const n = name.trim(); if (n) run(async () => { await api('/lists', { body: { name: n } }); setName(''); }); }}>
         <input className="field flex-1" value={name} maxLength={40} placeholder={t.lists.newName} aria-label={t.lists.newName} onChange={e => setName(e.target.value)} />
@@ -46,7 +46,7 @@ export function ListsDialog({ lists, chats, onChange, onClose }: {
       </form>
 
       <div className="mt-3 space-y-2 max-h-[55vh] overflow-y-auto">
-        {!lists.length && <p className="text-sm text-muted">{t.lists.none}</p>}
+        {!lists.length && <p className="text-body text-muted">{t.lists.none}</p>}
         {lists.map(list => {
           const open = editing === list.id;
           return (
@@ -60,7 +60,7 @@ export function ListsDialog({ lists, chats, onChange, onClose }: {
                   </form>
                 ) : (
                   <button type="button" className="flex-1 text-start font-bold" aria-expanded={open} onClick={() => setEditing(open ? null : list.id)}>
-                    <bdi>{list.name}</bdi> <span className="text-xs text-muted font-normal">{list.circleIds.length}</span>
+                    <bdi>{list.name}</bdi> <span className="text-preview text-muted font-normal">{list.circleIds.length}</span>
                   </button>
                 )}
                 <button type="button" aria-label={`${t.lists.rename} ${list.name}`} disabled={busy} className="p-2 rounded-lg text-muted hover:text-green hover:bg-green-soft"
@@ -70,7 +70,7 @@ export function ListsDialog({ lists, chats, onChange, onClose }: {
               </div>
               {open && (
                 <ul className="px-3 pb-3 space-y-1 max-h-56 overflow-y-auto">
-                  {!chats.length && <li className="text-sm text-muted">{t.lists.noChats}</li>}
+                  {!chats.length && <li className="text-body text-muted">{t.lists.noChats}</li>}
                   {chats.map(c => (
                     <li key={c.id}>
                       <label className="flex items-center gap-2 py-1 cursor-pointer">
@@ -85,7 +85,7 @@ export function ListsDialog({ lists, chats, onChange, onClose }: {
           );
         })}
       </div>
-      {error && <p role="alert" className="text-sm text-danger mt-2">{error}</p>}
+      {error && <p role="alert" className="text-body text-danger mt-2">{error}</p>}
       <button className="btn w-full mt-4" onClick={onClose}>{t.priv.done}</button>
     </Dialog>
   );

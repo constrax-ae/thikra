@@ -1,49 +1,55 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from './icons';
 import { t } from './i18n';
-import { elevation, font, move, usePalette } from './theme';
+import { font, move, usePalette } from './theme';
 
-export type Tab = 'chats' | 'memory' | 'you';
+export type Tab = 'chats' | 'family' | 'settings';
+const ios = Platform.OS !== 'android';
 
 /**
- * The bar along the bottom: the same three places as the web app (Chats, Memory, You),
- * with the web's icons and its soft pill behind the current one. Each target is the full
- * third of the bar and carries its label — an icon alone is a guess, and this app is used
- * by grandparents.
+ * The bar along the bottom, laid out as WhatsApp lays it out on each phone: on the iPhone flat grey with the current
+ * icon filled in black; on Android white with a pale green pill, and Settings under the ⋮ of the chat list instead of
+ * a tab. Updates and Calls take their places here when they exist (an empty tab is refused by the App Store).
  */
 export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => void; unread?: number }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const items: Array<[Tab, IconName, string]> = [['chats', 'chats', t.tabChats], ['memory', 'memory', t.tabMemory], ['you', 'you', t.tabYou]];
+  const family: [Tab, IconName, IconName, string] = ['family', 'home', 'home-fill', t.tabFamily];
+  const chats: [Tab, IconName, IconName, string] = ['chats', 'chats', 'chats-fill', t.tabChats];
+  const items = ios ? [family, chats, ['settings', 'gear', 'gear-fill', t.settingsTab] as typeof family] : [chats, family];
   return (
-    <View accessibilityRole="tablist" style={[{ flexDirection: 'row', backgroundColor: p.card, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 8,
-      borderTopLeftRadius: 22, borderTopRightRadius: 22 }, elevation(p, 3)]}>
-      {items.map(([k, icon, label]) => <Item key={k} on={tab === k} icon={icon} label={label} onPress={() => onPick(k)} badge={k === 'chats' ? unread : 0} />)}
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: p.paper, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 10,
+      borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+      {items.map(([k, icon, filled, label]) => <Item key={k} on={tab === k} icon={tab === k ? filled : icon} label={label} onPress={() => onPick(k)} badge={k === 'chats' ? unread : 0} />)}
     </View>
   );
 }
+
+/** Room the iPhone's floating system tab bar takes over the bottom of a tab's page, so the last row can scroll clear of it. */
+export const TAB_SPACE = ios ? 96 : 0;
 
 function Item({ on, icon, label, onPress, badge }: { on: boolean; icon: IconName; label: string; onPress: () => void; badge?: number }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(on ? 1 : 0)).current;
   useEffect(() => { move(v, on ? 1 : 0, { speed: 20, bounciness: 6 }).start(); }, [on, v]);
+  const ink = on ? (ios ? p.ink : p.onSoft) : ios ? p.muted : p.ink;
   return (
     <Pressable onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
-      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 54 }}>
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: ios ? 1 : 4, minHeight: 48 }}>
       <View style={{ width: 64, height: 32, alignItems: 'center', justifyContent: 'center' }}>
         {/* The pill is absolutely positioned, so the icon needs its own positioned layer above
             it: a browser paints positioned layers over plain content (the web build hid the icon). */}
-        <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 0, borderRadius: 16, backgroundColor: p.brand, opacity: v, transform: [{ scaleX: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }]} />
-        <View style={{ position: 'relative', zIndex: 1 }}><Icon name={icon} size={23} color={on ? p.onBrand : p.muted} /></View>
+        {!ios && <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 0, borderRadius: 16, backgroundColor: p.greenSoft, opacity: v, transform: [{ scaleX: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }]} />}
+        <View style={{ position: 'relative', zIndex: 1 }}><Icon name={icon} size={26} color={ink} cut={ios ? p.bar : p.greenSoft} /></View>
         {!!badge && (
-          <View style={{ position: 'absolute', top: -2, right: 8, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: p.card }}>
-            <Text style={{ color: p.onBrand, fontSize: 10, ...font.heavy }}>{badge > 99 ? '99+' : badge}</Text>
+          <View style={{ position: 'absolute', zIndex: 2, top: -2, right: 6, minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: p.onBrand, fontSize: 11, ...font.bold }}>{badge > 99 ? '99+' : badge}</Text>
           </View>
         )}
       </View>
-      <Text style={{ fontSize: 12, ...(on ? font.heavy : font.medium), color: on ? p.green : p.muted }}>{label}</Text>
+      <Text numberOfLines={1} style={{ fontSize: ios ? 11 : 12.5, ...(on ? font.bold : font.medium), color: ios && !on ? p.muted : p.ink }}>{label}</Text>
     </Pressable>
   );
 }

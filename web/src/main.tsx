@@ -5,8 +5,11 @@ import './styles.css';
 import './theme';
 import { api, type Me } from './api';
 import { I18nProvider, useI18n } from './i18n';
-import { EmptyState } from './States';
+import { EmptyState, Spinner } from './States';
 import { ChatList, ChatWelcome } from './ChatList';
+import { NavRail } from './NavRail';
+import { StarredPane } from './Starred';
+import { BroadcastLists } from './Broadcast';
 import { endSending, startSending } from './sending';
 import { forgetDevice, startE2ee, stopE2ee } from './e2ee';
 import { deviceLock } from './lock';
@@ -16,7 +19,6 @@ import { CircleView } from './CircleView';
 import { ScreenGuard } from './ScreenGuard';
 import { Notices } from './Notices';
 import { CallProvider } from './CallUi';
-import { PersonAvatar } from './Groups';
 import { Icon, Wordmark, type IconName } from './icons';
 import { ReminderAlarm } from './RemindersUi';
 import { resumeShares, stopWatching } from './livelocation';
@@ -61,8 +63,20 @@ function JoinByLink({ code, onDone }: { code: string; onDone: (id: number | null
   const [failed, setFailed] = useState(false);
   const [waiting, setWaiting] = useState(false);   // the group approves newcomers: the request was sent, nothing more is shown until an admin decides
   useEffect(() => { api<{ id?: number; pending?: boolean }>('/circles/join', { body: { code } }).then(r => (r.pending || !r.id ? setWaiting(true) : onDone(r.id))).catch(() => setFailed(true)); }, [code]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (waiting) return <div className="max-w-2xl mx-auto px-4 py-20 text-center"><p role="status" className="text-lg font-bold">{t.requestSent}</p><p className="text-muted mt-2">{t.requestSentNote}</p><button className="btn mt-6" onClick={() => onDone(null)}>{t.back}</button></div>;
-  return <div className="max-w-2xl mx-auto px-4 py-20 text-center">{failed ? <><p role="alert" className="text-danger">{t.errors.invalid_invite ?? t.errors.generic}</p><button className="btn mt-4" onClick={() => onDone(null)}>{t.back}</button></> : <p className="text-muted">…</p>}</div>;
+  // WhatsApp's invite screen: one centred card with a round icon, a title, a line under it and one button.
+  const card = (icon: IconName, tone: string, title: string, note: string | null, button: React.ReactNode, role?: 'status' | 'alert') => (
+    <div className="min-h-[100dvh] flex items-center justify-center p-6 bg-[var(--color-paper)]">
+      <div role={role} className="w-full max-w-sm rounded-3xl bg-card border border-line elevated-2 px-6 py-8 text-center animate-scale-in">
+        <span className={`mx-auto w-16 h-16 rounded-full flex items-center justify-center ${tone}`}><Icon name={icon} className="w-7 h-7" /></span>
+        <h1 className="mt-4 text-title font-semibold text-ink">{title}</h1>
+        {note && <p className="mt-2 text-body text-muted">{note}</p>}
+        {button && <div className="mt-6">{button}</div>}
+      </div>
+    </div>
+  );
+  if (waiting) return card('clock', 'bg-green-soft text-green', t.requestSent, t.requestSentNote, <button className="btn w-full" onClick={() => onDone(null)}>{t.back}</button>, 'status');
+  if (failed) return card('link', 'bg-danger-soft text-danger', t.errors.invalid_invite ?? t.errors.generic, null, <button className="btn w-full" onClick={() => onDone(null)}>{t.back}</button>, 'alert');
+  return card('group', 'bg-green-soft text-green', t.loading, null, <Spinner />, 'status');
 }
 
 /** True while the window is at least `px` wide; follows resizes. */
@@ -83,6 +97,15 @@ function App() {
   // How many chats the sidebar found, so the welcome pane can tell a first run from a
   // conversation simply not opened yet.
   const [chatCount, setChatCount] = useState<number | null>(null);
+  // The two lists the rail opens that are not routes of their own: they come up over the layout.
+  const [panel, setPanel] = useState<null | 'starred' | 'broadcast'>(null);
+  useEffect(() => {
+    const on = (e: Event) => setPanel((e as CustomEvent<'starred' | 'broadcast'>).detail);
+    const out = () => logout();
+    window.addEventListener('thikra:panel', on);
+    window.addEventListener('thikra:logout', out);
+    return () => { window.removeEventListener('thikra:panel', on); window.removeEventListener('thikra:logout', out); };
+  }, []);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [route, setRoute] = useState<Route>(parseHash);
 
@@ -143,9 +166,15 @@ function App() {
   // Memory, You and Sealed open in the same shell, in the right-hand pane, so moving between
   // them never drops you out of the desktop layout.
   if (wide && ['circles', 'circle', 'memory', 'you', 'sealed', 'plans'].includes(route.name)) {
-    const iconBtn = (on: boolean) => `w-10 h-10 rounded-xl flex items-center justify-center transition-colors duration-[var(--dur-instant)] ${on ? 'bg-green-soft text-green' : 'text-muted hover:bg-green-soft hover:text-green'}`;
-    const page = (node: React.ReactNode) => <div key={route.name} className="h-full overflow-y-auto animate-fade-in"><div className="px-8 xl:px-10 py-8">{node}</div></div>;
+    const page = (node: React.ReactNode) => (
+      <div key={route.name} className="h-full overflow-y-auto animate-fade-in bg-paper">
+        <div className="w-full max-w-4xl px-7 py-6">{node}</div>
+      </div>
+    );
     const openId = route.name === 'circle' ? route.id : undefined;
+    // Settings and the sealed archive belong in the list's pane, as WhatsApp puts them:
+    // in the wide pane they were either a centred island or a strip of dead space.
+    const inPane = route.name === 'you' || route.name === 'sealed';
     return (
       <div className="h-[100dvh] flex bg-paper overflow-clip">
         <ReminderAlarm meId={me.id} onOpen={id => go(`/circle/${id}`)} />
@@ -159,35 +188,49 @@ function App() {
             focus:px-5 focus:py-2.5 focus:rounded-full focus:bg-brand focus:text-white focus:font-bold focus:shadow-e3
             focus:ring-2 focus:ring-white/70 focus:whitespace-nowrap"
           onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
-        <aside aria-label={t.tabChats} className="w-[380px] xl:w-[420px] shrink-0 flex flex-col border-e border-line">
-          <header className="h-20 shrink-0 px-5 flex items-center gap-3">
-            <button onClick={toCircles} aria-label={t.appName}><Wordmark name={t.appName} /></button>
-            <span className="flex-1" />
-            {!!me.is_admin && <button className={iconBtn(false)} onClick={() => go('/admin')} aria-label={t.rowAdmin} title={t.rowAdmin}><Icon name="tools" className="w-5 h-5" /></button>}
-            <button className={iconBtn(route.name === 'memory')} aria-current={route.name === 'memory' ? 'page' : undefined} onClick={() => go('/memory')} aria-label={t.tabMemory} title={t.tabMemory}><Icon name="memory" className="w-5 h-5" /></button>
-          </header>
-          <div className="px-5"><Notices /></div>
-          <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-4">
-            <ChatList onOpen={id => go(`/circle/${id}`)} activeId={openId} onCount={setChatCount} />
-          </div>
-          <footer className="shrink-0 border-t border-line p-3">
-            <button onClick={() => go('/you')} data-selected={route.name === 'you' || route.name === 'sealed' || undefined} className="row-interactive w-full flex items-center gap-3 p-2 rounded-2xl text-start">
-              <PersonAvatar id={me.id} name={me.name || '?'} avatarAt={me.avatar_at} className="w-11 h-11 text-lg" />
-              <span className="min-w-0 flex-1">
-                <b className="block truncate text-ink">{me.name || t.tabYou}</b>
-                <span className="block text-sm text-muted truncate" dir="ltr">{me.phone}</span>
-              </span>
-              <Icon name="chevron" className="w-5 h-5 text-muted -rotate-90 rtl:rotate-90" />
-            </button>
-          </footer>
+        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
+          go={(to: Parameters<typeof go>[0]) => { setPanel(null); go(to); }} me={me} isAdmin={!!me.is_admin} onAdmin={() => go('/admin')}
+          onArchived={() => { setPanel(null); toCircles(); sessionStorage.setItem('thikra:filter', 'archived'); window.dispatchEvent(new CustomEvent('thikra:filter', { detail: 'archived' })); }}
+          onStarred={() => setPanel('starred')} onBroadcast={() => setPanel('broadcast')} />
+        <aside aria-label={inPane ? t.tabYou : t.tabChats} className="relative w-[400px] xl:w-[440px] shrink-0 flex flex-col min-h-0 border-e border-line">
+          {panel === 'starred' ? (
+            <StarredPane meId={me.id} onBack={() => setPanel(null)} />
+          ) : panel === 'broadcast' ? (
+            <BroadcastLists pane onClose={() => setPanel(null)} />
+          ) : inPane ? (
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 animate-slide-in [--slide-from:-0.75rem]">
+              <Suspense fallback={null}>
+                {/* Sealed messages is a long form: it opens in the big pane, with the settings it came from left here. */}
+                <You me={me} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} onBack={toCircles} />
+              </Suspense>
+            </div>
+          ) : (
+            <>
+              <div className="px-4 pt-2"><Notices /></div>
+              <div className="flex-1 min-h-0 flex flex-col">
+                <ChatList onOpen={id => go(`/circle/${id}`)} activeId={openId} onCount={setChatCount} docked />
+              </div>
+            </>
+          )}
         </aside>
-        <main id="main" tabIndex={-1} aria-label={t.appName} className="flex-1 min-w-0 bg-card outline-none">
+        <main id="main" tabIndex={-1} aria-label={t.appName} className="flex-1 min-w-0 bg-[var(--color-wall)] outline-none">
           <Suspense fallback={null}>
             {route.name === 'circle' ? <div key={route.id} className="h-full animate-fade-in"><ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView docked id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash((route as { id: number }).id, t))} /></ScreenGuard></div>
-              : route.name === 'memory' ? page(<Memory onOpenArchive={id => go(`/circle/${id}/archive`)} />)
-              : route.name === 'you' ? page(<You me={me} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} />)
-              : route.name === 'sealed' ? page(<SealedPage meId={me.id} onBack={() => go('/you')} />)
-              : route.name === 'plans' ? page(<Plans circleId={route.id} onBack={() => go(circleHash((route as { id: number }).id, 'settings'))} />)
+              : route.name === 'memory' ? <div key="memory" className="h-full overflow-y-auto animate-fade-in bg-paper"><Memory docked onOpenArchive={id => go(`/circle/${id}/archive`)} /></div>
+              : route.name === 'sealed' ? (
+                <div key="sealed" className="h-full overflow-y-auto animate-fade-in bg-paper">
+                  <div className="sticky top-0 z-10 h-[60px] px-4 flex items-center gap-5 bg-[var(--color-rail)] border-b border-line">
+                    <button type="button" onClick={() => go('/you')} aria-label={t.back} title={t.back}
+                      className="w-9 h-9 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+                      <Icon name="arrow-start" className="w-5 h-5" />
+                    </button>
+                    <h1 className="min-w-0 flex-1 truncate text-title font-medium text-ink">{t.sealedTitle}</h1>
+                  </div>
+                  <div className="mx-auto w-full max-w-[760px] px-8 pt-6"><SealedPage docked meId={me.id} onBack={() => go('/you')} /></div>
+                </div>
+              )
+              : inPane ? <ChatWelcome empty={chatCount === 0} />
+              : route.name === 'plans' ? <div key="plans" className="h-full overflow-y-auto animate-fade-in bg-paper"><Plans docked circleId={route.id} onBack={() => go(circleHash((route as { id: number }).id, 'settings'))} /></div>
               : <ChatWelcome empty={chatCount === 0} />}
           </Suspense>
         </main>
@@ -198,25 +241,22 @@ function App() {
   return (
     // The admin area is tables and dense lists: a 5xl column left most of a desktop screen
     // empty while its own rows were cramped.
-    <div className={`${route.name === 'admin' ? 'max-w-[1400px]' : route.name === 'plans' ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4`}>
+    <div className={route.name === 'admin' ? 'w-full px-5 xl:px-7' : `${route.name === 'plans' ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4`}>
       <ReminderAlarm meId={me.id} onOpen={id => go(`/circle/${id}`)} />
       <ConfirmHost />
-      {route.name !== 'circle' && (
+      {route.name !== 'circle' && !(route.name === 'admin' && me.is_admin) && (
         <header className="h-16 pt-1 flex items-center gap-3">
           <button onClick={toCircles} aria-label={t.appName}><Wordmark name={t.appName} /></button>
           <span className="flex-1" />
-          {route.name === 'admin' && <button className="text-sm text-green underline" onClick={() => go('/you')}>{t.back}</button>}
           {/* !! matters: is_admin is a number, and `0 && <jsx>` renders a literal "0"
               in the header for every non-admin. */}
-          {!!me.is_admin && route.name !== 'admin' && <button className="flex items-center gap-1.5 text-sm text-green rounded-full border border-line px-3 py-1.5 transition-colors duration-[var(--dur-instant)] hover:bg-green-soft" onClick={() => go('/admin')} aria-label={t.rowAdmin}><Icon name="tools" className="w-4 h-4" /><span>{t.rowAdmin}</span></button>}
+          {!!me.is_admin && <button className="flex items-center gap-1.5 text-body text-green rounded-full border border-line px-3 py-1.5 transition-colors duration-[var(--dur-instant)] hover:bg-green-soft" onClick={() => go('/admin')} aria-label={t.rowAdmin}><Icon name="tools" className="w-4 h-4" /><span>{t.rowAdmin}</span></button>}
           {/* Same Memory shortcut as the desktop sidebar header, so the two layouts match. */}
-          {route.name !== 'admin' && (
-            <button onClick={() => go('/memory')} aria-label={t.tabMemory} title={t.tabMemory} aria-current={route.name === 'memory' ? 'page' : undefined}
+          <button onClick={() => go('/memory')} aria-label={t.tabMemory} title={t.tabMemory} aria-current={route.name === 'memory' ? 'page' : undefined}
               className={`w-11 h-11 rounded-xl flex items-center justify-center transition-colors duration-[var(--dur-instant)]
                 ${route.name === 'memory' ? 'bg-green-soft text-green' : 'text-muted hover:bg-green-soft hover:text-green'}`}>
-              <Icon name="memory" className="w-5 h-5" />
-            </button>
-          )}
+            <Icon name="memory" className="w-5 h-5" />
+          </button>
         </header>
       )}
       {route.name !== 'circle' && <Notices />}
@@ -231,7 +271,7 @@ function App() {
         {/* Rendering null here left a blank page, which reads as a broken app rather
             than as a door that is closed. */}
         {route.name === 'admin' && (me.is_admin
-          ? <Admin />
+          ? <Admin onBack={() => go('/you')} onHome={toCircles} />
           : <EmptyState icon="ban" title={t.errors.forbidden} action={<button className="btn btn-primary" onClick={toCircles}>{t.tabChats}</button>} />)}
         </Suspense>
       </main>
@@ -241,7 +281,7 @@ function App() {
             {tabs.map(([name, label, icon, hash]) => (
               <li key={name}>
                 <button onClick={() => go(hash)} aria-current={route.name === name ? 'page' : undefined}
-                  className={`w-full py-2 flex flex-col items-center gap-0.5 text-xs ${route.name === name ? 'text-green font-bold' : 'text-muted'}`}>
+                  className={`w-full py-2 flex flex-col items-center gap-0.5 text-preview ${route.name === name ? 'text-green font-bold' : 'text-muted'}`}>
                   <span aria-hidden className={`px-4 py-1 rounded-full ${route.name === name ? 'bg-green-soft' : ''}`}><Icon name={icon} className="w-6 h-6" /></span>{label}
                 </button>
               </li>

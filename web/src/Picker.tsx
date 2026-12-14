@@ -50,12 +50,12 @@ export function Picker<T extends string | number>(
             return (
               <li key={String(o.value)} id={`${id}-${i}`} role="option" aria-selected={sel}
                 onMouseEnter={() => setActive(i)} onClick={() => pick(i)}
-                className={`cursor-pointer select-none rounded-xl px-3 ${inSheet ? 'py-3 text-base' : 'py-2 text-sm'} flex items-center gap-2 tabular-nums
+                className={`cursor-pointer select-none rounded-xl px-3 ${inSheet ? 'py-3 text-header' : 'py-2 text-body'} flex items-center gap-2 tabular-nums
                   transition-colors duration-[var(--dur-instant)]
                   ${columns > 1 ? 'justify-center' : 'justify-between'}
-                  ${sel ? 'bg-brand text-white font-bold' : i === active ? 'bg-green-soft text-green' : 'text-ink'}`}>
+                  ${sel ? 'bg-[var(--color-selected)] text-ink font-medium' : i === active ? 'bg-[var(--color-selected)] text-ink' : 'text-ink'}`}>
                 {o.label}
-                {sel && columns === 1 && <Icon name="check" className="w-4 h-4" />}
+                {sel && columns === 1 && <Icon name="check" className="w-4 h-4 text-green" />}
               </li>
             );
           })}
@@ -78,7 +78,7 @@ export function Picker<T extends string | number>(
         <div className="fixed inset-0 z-[60] bg-black/40 flex items-end animate-fade-in" onMouseDown={() => setOpen(false)}>
           <div className="sheet w-full rounded-t-3xl bg-card border-t border-line elevated-3 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onMouseDown={e => e.stopPropagation()}>
             <span aria-hidden className="block mx-auto mb-3 w-10 h-1.5 rounded-full bg-line" />
-            <p className="px-1 mb-3 text-caption font-bold uppercase tracking-[0.12em] text-muted">{label}</p>
+            <p className="px-1 mb-3 text-preview font-medium text-muted">{label}</p>
             {ul(true)}
           </div>
         </div>,

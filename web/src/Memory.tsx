@@ -7,7 +7,7 @@ import { Icon } from './icons';
 interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string }
 
 /** The "Memory" tab: Tamtim's own addition. One timeline of everything the agent documented across all your family circles. */
-export function Memory({ onOpenArchive }: { onOpenArchive: (id: number) => void }) {
+export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) => void; /** Desktop: its own header bar and a centred column, as the other full pages. */ docked?: boolean }) {
   const { t, lang } = useI18n();
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [circles, setCircles] = useState<CircleSummary[]>([]);
@@ -28,15 +28,37 @@ export function Memory({ onOpenArchive }: { onOpenArchive: (id: number) => void 
   }, []);
 
   const hasEntries = groups.length > 0;
-  return (
-    <div className="space-y-6 pt-2">
-      {/* Same page title pattern as Messages: a quiet eyebrow over a confident heading. */}
-      <div>
-        <p className="text-caption font-bold uppercase tracking-[0.14em] text-muted">{t.memEyebrow}</p>
-        <h1 className="text-3xl font-bold text-ink tracking-tight leading-tight mt-1">{t.memoryTitle}</h1>
-        <p className="text-sm text-muted mt-2">{t.memoryIntro}</p>
-      </div>
-
+  const inner = (
+    <div className="space-y-7">
+      {!docked && <div>
+        <h1 className="text-panel font-semibold text-ink">{t.memoryTitle}</h1>
+        <p className="text-body text-muted mt-1.5">{t.memoryIntro}</p>
+      </div>}
+      {docked && <p className="text-body text-muted">{t.memoryIntro}</p>}
+      {circles.length > 0 && (
+        // The family circles first, as a row of small cards: each opens that circle's archive.
+        <section>
+          <h3 className="text-preview font-medium text-muted mb-3">{t.memoryCircles}</h3>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {circles.map((c, i) => (
+              <li key={c.id} className="animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+                <button className="group/arch w-full px-4 py-3 rounded-2xl bg-card border border-line text-start flex items-center gap-3
+                  transition-[background-color,border-color] duration-[var(--dur-fast)] hover:bg-[var(--color-selected)] hover:border-green/40" onClick={() => onOpenArchive(c.id)}>
+                  <span className="w-11 h-11 rounded-full bg-green-soft text-green flex items-center justify-center font-semibold text-title shrink-0">{c.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="flex-1 min-w-0">
+                    <b className="block truncate font-medium text-ink"><bdi>{c.name}</bdi></b>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-preview text-muted">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${c.agentActive ? 'bg-brand animate-pulse-soft' : 'bg-line'}`} />
+                      <span className="truncate">{c.agentActive ? t.memAgentOnShort : t.memoryAgentOff}</span>
+                    </span>
+                  </span>
+                  <Icon name="chevron" className="w-4 h-4 text-muted -rotate-90 rtl:rotate-90 shrink-0" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {entries === null ? (loadFailed ? <ErrorState onRetry={load} /> : <TimelineSkeleton />) : !hasEntries ? (
         <MemoryEmpty noCircles={circles.length === 0} />
       ) : groups.map(([label, list]) => (
@@ -48,33 +70,17 @@ export function Memory({ onOpenArchive }: { onOpenArchive: (id: number) => void 
         </section>
       ))}
 
-      {circles.length > 0 && (
-        <section>
-          <h3 className="text-caption font-bold uppercase tracking-[0.12em] text-muted px-1 mb-2">{t.memoryCircles}</h3>
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {circles.map((c, i) => (
-              <li key={c.id} className="animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
-                <button className="group/arch w-full p-4 rounded-2xl bg-card border border-line elevated-1 text-start flex items-center gap-3.5
-                  transition-[box-shadow,border-color,transform] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
-                  hover:shadow-[var(--shadow-e2)] hover:border-green/40 hover:-translate-y-0.5" onClick={() => onOpenArchive(c.id)}>
-                  <span className="w-12 h-12 rounded-2xl bg-brand text-white ring-2 ring-gold/50 ring-offset-2 ring-offset-card flex items-center justify-center font-bold text-lg shrink-0">{c.name.slice(0, 1).toUpperCase()}</span>
-                  <span className="flex-1 min-w-0">
-                    <b className="block truncate text-ink"><bdi>{c.name}</bdi></b>
-                    <span className="mt-1 inline-flex items-center gap-1.5 text-caption text-muted">
-                      <span className={`w-2 h-2 rounded-full ${c.agentActive ? 'bg-brand animate-pulse-soft' : 'bg-line'}`} />
-                      {c.agentActive ? t.memAgentOnShort : t.memoryAgentOff}
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-sm text-green shrink-0">
-                    {t.openArchive}
-                    <Icon name="chevron" className="w-4 h-4 -rotate-90 rtl:rotate-90 transition-transform duration-[var(--dur-fast)] group-hover/arch:translate-x-0.5 rtl:group-hover/arch:-translate-x-0.5" />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+    </div>
+  );
+  if (!docked) return <div className="pt-2">{inner}</div>;
+  return (
+    <div className="min-h-full">
+      {/* WhatsApp's page head: a 60px bar on the panel colour with the page's name. */}
+      <div className="sticky top-0 z-10 h-[60px] px-6 flex items-center gap-3 bg-[var(--color-rail)] border-b border-line">
+        <Icon name="memory" className="w-5 h-5 text-green" />
+        <h1 className="text-title font-medium text-ink">{t.memoryTitle}</h1>
+      </div>
+      <div className="mx-auto w-full max-w-[980px] px-8 pt-6 pb-10">{inner}</div>
     </div>
   );
 }
@@ -95,17 +101,17 @@ function MemoryEmpty({ noCircles }: { noCircles: boolean }) {
           <span className="absolute -top-2 -start-2 text-gold-dark animate-pulse-soft"><Icon name="sparkle" className="w-5 h-5" /></span>
         </div>
         <div className="min-w-0 space-y-2">
-          <h2 className="text-xl font-bold !text-ink tracking-tight">{t.memEmptyTitle}</h2>
-          <p className="text-sm text-muted leading-relaxed">{noCircles ? t.memoryEmpty : t.memoryNoEntries}</p>
+          <h2 className="text-title font-bold !text-ink tracking-tight">{t.memEmptyTitle}</h2>
+          <p className="text-body text-muted leading-relaxed">{noCircles ? t.memoryEmpty : t.memoryNoEntries}</p>
         </div>
       </div>
       <div className="mt-6 pt-6 border-t border-line">
-        <p className="text-caption font-bold uppercase tracking-[0.12em] text-muted mb-3">{t.memHowTitle}</p>
+        <p className="text-preview font-medium text-muted mb-3">{t.memHowTitle}</p>
         <ol className="grid gap-3 sm:grid-cols-3">
           {steps.map((s, i) => (
             <li key={i} className="flex sm:flex-col gap-3 p-3.5 rounded-2xl bg-paper/60 border border-line animate-slide-up" style={{ animationDelay: `${120 + i * 70}ms` }}>
               <span className="w-8 h-8 rounded-full bg-green-soft text-green font-bold flex items-center justify-center shrink-0 tabular-nums">{i + 1}</span>
-              <span className="text-sm text-ink leading-snug">{s}</span>
+              <span className="text-body text-ink leading-snug">{s}</span>
             </li>
           ))}
         </ol>
@@ -128,19 +134,19 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
   return (
     <li ref={ref} className="timeline-item reveal">
       <button
-        className="card card-interactive w-full p-3 text-start flex gap-3"
+        className="card card-interactive w-full px-4 py-3.5 text-start flex gap-4"
         onClick={onOpen}>
         <span className="shrink-0 w-11 text-center leading-tight">
-          <span className="block text-lg font-bold text-green">{d.toLocaleDateString(intlLocale(lang), { day: 'numeric' })}</span>
+          <span className="block text-title font-bold text-green">{d.toLocaleDateString(intlLocale(lang), { day: 'numeric' })}</span>
           <span className="block text-caption text-muted uppercase">{d.toLocaleDateString(intlLocale(lang), { month: 'short' })}</span>
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 text-caption text-muted">
-            <span className="truncate">{e.circleName}</span>
+            <span className="truncate"><bdi>{e.circleName}</bdi></span>
             {e.category && <span className="px-1.5 rounded-full bg-green-soft text-green shrink-0">{t.cat[e.category] ?? e.category}</span>}
           </span>
-          <b className="block mt-0.5">{e.title}</b>
-          <span className="block text-sm text-muted line-clamp-2">{e.summary}</span>
+          <b className="block mt-0.5 font-medium text-ink"><bdi>{e.title}</bdi></b>
+          <span className="block text-body text-muted line-clamp-2"><bdi>{e.summary}</bdi></span>
         </span>
       </button>
     </li>

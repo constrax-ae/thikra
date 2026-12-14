@@ -1,4 +1,15 @@
 {
+ "deleteWord": "মুছুন",
+ "linkedDevices": "সংযুক্ত ডিভাইস",
+ "blockedPeople": "ব্লক করা",
+ "contactInfo": "যোগাযোগের তথ্য",
+ "groupsInCommon": "যৌথ গ্রুপ",
+ "groupPermissions": "গ্রুপের অনুমতি",
+ "messageBtn": "বার্তা",
+ "searchInChat": "অনুসন্ধান",
+ "tabFamily": "পরিবার",
+ "muteChat": "মিউট",
+ "moreActions": "আরও",
  "name": "আপনার নাম",
  "chats": "চ্যাট",
  "noChats": "এখনও কোনো চ্যাট নেই",
@@ -134,5 +145,9 @@
  "languageTitle": "ভাষা",
  "searchLanguage": "ভাষা খুঁজুন",
  "restartForDirection": "এই ভাষার লেআউটের দিক বদলাতে অ্যাপটি বন্ধ করে আবার খুলুন।",
- "opensLabel": "খুলবে"
+ "opensLabel": "খুলবে",
+ "starredSkipped": "আপনার {n}টি এনক্রিপ্ট করা চ্যাটের তারকাচিহ্নিত বার্তা এখানে দেখানো হয় না, কারণ সার্ভার সেগুলো পড়তে পারে না: চ্যাট খুলুন, উপরের নামে ট্যাপ করুন এবং সেখানে তারকাচিহ্নিত বার্তা দেখুন।",
+ "storeLarge": "৫ MB-এর বেশি",
+ "pushToggle": "এই ফোনে নোটিফিকেশন",
+ "sendToTitle": "পাঠান"
 }

@@ -9,9 +9,25 @@ export function openChat(c: Chat): void {
   router.push({ pathname: '/chat/[id]', params: { id: String(c.id) } });
 }
 
-/** The address book: the people you know who are on Tamtim. */
-export function openContacts(): void {
-  router.push('/contacts');
+/**
+ * Open a chat with photos already chosen for it (the camera on the chat list: shoot first, choose the chat after). The
+ * chat screen takes them once, on arriving, and opens its usual send screen on them.
+ */
+let handoff: { circleId: number; items: unknown[] } | null = null;
+export function openChatWith(c: Chat, items: unknown[]): void {
+  handoff = { circleId: c.id, items };
+  openChat(c);
+}
+export function takeHandoff<T>(circleId: number): T[] | null {
+  if (!handoff || handoff.circleId !== circleId) return null;
+  const items = handoff.items as T[];
+  handoff = null;
+  return items;
+}
+
+/** New chat: the people you know who are on Tamtim, and every way to start something. `start` opens straight on one of them. */
+export function openNewChat(start?: import('./Contacts').StartAt): void {
+  router.push(start ? { pathname: '/contacts', params: { start } } : '/contacts');
 }
 
 /** Sealed letters, optionally starting on one circle. */
@@ -28,4 +44,9 @@ export function goBack(): void {
 export function openChatAt(c: Chat | null, circleId: number, messageId: number): void {
   if (c) rememberChat(c);
   router.push({ pathname: '/chat/[id]', params: { id: String(circleId), m: String(messageId) } });
+}
+
+/** Settings, from Android's ⋮ on the chat list (on the iPhone it is a tab). */
+export function openSettings(): void {
+  router.navigate('/you');
 }

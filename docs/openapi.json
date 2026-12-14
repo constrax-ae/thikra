@@ -2408,6 +2408,35 @@
     }
    }
   },
+  "/api/storage/large": {
+   "get": {
+    "tags": [
+     "storage"
+    ],
+    "summary": "GET /api/storage/large",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/circles/{id}/media/cleanup": {
    "post": {
     "tags": [
@@ -4386,6 +4415,44 @@
      "circles"
     ],
     "summary": "Report a whole CHAT you are in. Same shape and same rules as reporting a person; no messages are sent with it.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/users/{id}/common": {
+   "get": {
+    "tags": [
+     "users"
+    ],
+    "summary": "GET /api/users/:id/common",
     "parameters": [
      {
       "name": "id",

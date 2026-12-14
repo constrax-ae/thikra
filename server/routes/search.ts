@@ -39,7 +39,9 @@ app.get('/api/circles/:id/search', c => {
 const ACROSS = `m.id, m.seq, m.kind, m.body, m.transcript, m.created_at AS createdAt, m.user_id AS userId, u.name AS author,
   m.audio_path IS NOT NULL AS hasAudio, c.id AS circleId, c.kind AS circleKind,
   CASE WHEN c.kind = 'direct' THEN (SELECT o.name FROM circle_members om JOIN users o ON o.id = om.user_id WHERE om.circle_id = c.id AND om.user_id != cm.user_id) ELSE c.name END AS circleName,
-  (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment`;
+  (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment,
+  (SELECT COALESCE((SELECT th.id FROM media th WHERE th.thumb_of = a.id LIMIT 1), CASE WHEN a.kind = 'image' THEN a.id END)
+     FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video') ORDER BY a.id LIMIT 1) AS preview`;
 const FROM_ACROSS = `FROM messages m
   JOIN circles c ON c.id = m.circle_id AND c.deleted_at IS NULL AND c.encrypted = 0
   JOIN circle_members cm ON cm.circle_id = c.id AND cm.user_id = ? AND cm.request = 0

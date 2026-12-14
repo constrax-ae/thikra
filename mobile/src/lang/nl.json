@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Verwijderen",
+ "linkedDevices": "Gekoppelde apparaten",
+ "blockedPeople": "Geblokkeerd",
+ "contactInfo": "Contactinfo",
+ "groupsInCommon": "Gemeenschappelijke groepen",
+ "groupPermissions": "Groepsrechten",
+ "messageBtn": "Bericht",
+ "searchInChat": "Zoeken",
+ "tabFamily": "Familie",
+ "muteChat": "Dempen",
+ "moreActions": "Meer",
  "name": "Je naam",
  "chats": "Chats",
  "noChats": "Nog geen chats",
@@ -134,5 +145,9 @@
  "languageTitle": "Taal",
  "searchLanguage": "Zoek een taal",
  "restartForDirection": "Sluit de app en open hem opnieuw om de lay-outrichting voor deze taal te wisselen.",
- "opensLabel": "Opent"
+ "opensLabel": "Opent",
+ "starredSkipped": "Berichten met ster in {n} van je versleutelde chats staan hier niet, omdat de server ze niet kan lezen: open de chat, tik bovenaan op de naam en kies daar de berichten met ster.",
+ "storeLarge": "Groter dan 5 MB",
+ "pushToggle": "Meldingen op deze telefoon",
+ "sendToTitle": "Versturen naar"
 }

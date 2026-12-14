@@ -72,16 +72,16 @@ function xml(t: Tile): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">${g}<defs><pattern id="p" width="${t.w}" height="${t.h}" patternUnits="userSpaceOnUse">${t.inner}</pattern></defs><rect width="100%" height="100%" fill="url(#p)"/></svg>`;
 }
 
-/** The app's own wall when nothing is chosen: the logo's world, very faint. Little speech bubbles, smiles and the gold dots
- *  of the wordmark, scattered on a large tile so the repeat is not noticed. */
-const BRAND_TILE: Tile = { w: 180, h: 180, grad: null, inner:
-  "<g fill='none' stroke='#1f4d3f' stroke-opacity='.07' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>" +
+/** The app's own wall when nothing is chosen: the logo's world. Little speech bubbles, smiles and the dots of the
+ *  wordmark, scattered on a large tile so the repeat is not noticed, in the theme's quiet wall colour. */
+const brandTile = (ink: string): Tile => ({ w: 180, h: 180, grad: null, inner:
+  `<g fill='none' stroke='${ink}' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>` +
   "<path d='M30 22a14 14 0 1 1 6 22l-9 3 3-8a14 14 0 0 1 0-17z'/><path d='M27 33q6 6 12 0'/>" +
   "<path d='M128 104a11 11 0 1 1 5 17l-7 2 2-6a11 11 0 0 1 0-13z'/>" +
   "<path d='M70 140c10-8 20-8 30 0s20 8 30 0'/><path d='M110 30c8 6 16 6 24 0'/></g>" +
-  "<g fill='#c79a3b' fill-opacity='.16'><circle cx='26' cy='30' r='1.6'/><circle cx='34' cy='30' r='1.6'/>" +
+  `<g fill='${ink}'><circle cx='26' cy='30' r='1.6'/><circle cx='34' cy='30' r='1.6'/>` +
   "<circle cx='92' cy='70' r='2.2'/><circle cx='100' cy='70' r='2.2'/><circle cx='160' cy='150' r='1.8'/><circle cx='150' cy='60' r='1.4'/>" +
-  "<circle cx='20' cy='120' r='1.4'/><circle cx='60' cy='96' r='1.2'/></g>" };
+  "<circle cx='20' cy='120' r='1.4'/><circle cx='60' cy='96' r='1.2'/></g>" });
 
 /**
  * Behind the conversation: this chat's own wallpaper, or — when it has chosen none — the person's wallpaper for
@@ -101,13 +101,13 @@ export function Wallpaper({ value, mine }: { value: string | null | undefined; m
   }
   const value2 = chosen;
   const colour = value2 && value2.startsWith('#') ? value2 : null;
-  const tile = value2 && value2 !== 'none' ? TILES[value2] : !colour ? BRAND_TILE : undefined;
+  const tile = value2 && value2 !== 'none' ? TILES[value2] : !colour ? brandTile(p.wallInk) : undefined;
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colour && !dark ? colour : p.wall }]}>
       {/* Dark mode: the pale colour as a faint tint over the dark wall, so choosing it visibly does something (#23) without
           lighting the screen up. */}
       {!!colour && dark && <View style={[StyleSheet.absoluteFill, { backgroundColor: colour, opacity: 0.16 }]} />}
-      {!!tile && <View style={[StyleSheet.absoluteFill, { opacity: dark ? (tile === BRAND_TILE ? 0 : 0.55) : 1 }]}><SvgXml xml={xml(tile)} width="100%" height="100%" /></View>}
+      {!!tile && <View style={[StyleSheet.absoluteFill, { opacity: dark && TILES[value2 ?? ''] ? 0.55 : 1 }]}><SvgXml xml={xml(tile)} width="100%" height="100%" /></View>}
     </View>
   );
 }

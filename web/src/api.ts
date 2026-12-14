@@ -26,7 +26,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
-export interface Me { id: number; phone: string; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: 'everyone' | 'family' | 'nobody'; keep_archived?: number;
+/** Who may see something of yours, or do something to you. */
+export type Audience = 'everyone' | 'family' | 'nobody';
+export interface Me { id: number; phone: string; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: Audience; photo_privacy?: Audience; about_privacy?: Audience; group_add_privacy?: Audience; keep_archived?: number;
   /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
   link_previews?: number;
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's. */

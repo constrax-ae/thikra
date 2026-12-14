@@ -4,14 +4,13 @@
 // encrypted message). GIF search goes through our own server; without a provider key it says so; encrypted chats
 // cannot send GIFs (the server would have to fetch them), as on the web.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { EmojiTab } from './EmojiTab';
 import { Storage } from 'expo-sqlite/kv-store';
 import { STICKER_PACKS, findSticker } from '../../core/stickers';
 import { api, mediaSource } from './api';
-import { isRtl, t } from './i18n';
+import { t } from './i18n';
 import { Icon } from './icons';
-import { Sheet } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 
 /** A sticker: a greeting badge (emoji over the words), or one large face. */
@@ -37,35 +36,35 @@ const remember = <T,>(key: string, item: T, same: (a: T, b: T) => boolean) => {
   try { Storage.setItemSync(key, JSON.stringify([item, ...recent<T>(key).filter(x => !same(x, item))].slice(0, 12))); } catch { /* not remembered */ }
 };
 
-export function SharePanel({ open, enc, onClose, onSticker, onGif, onEmoji }:
-  { open: boolean; enc: boolean; onClose: () => void; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void;
+/** Under the message box, where the keyboard was, so the chat stays in view. */
+export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
+  { height: number; enc: boolean; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void;
     /** An emoji goes into the message box (the panel stays open for more), as on the web. */ onEmoji: (e: string) => void }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<'emoji' | 'stickers' | 'gifs'>('emoji');
   const [q, setQ] = useState('');
   const [gifs, setGifs] = useState<{ configured: boolean; items: GifItem[] } | null>(null);
-  const [recentStickers, setRecentStickers] = useState(() => recent<{ pack: string; id: string }>('tamtim_recent_stickers'));
+  const [recentStickers] = useState(() => recent<{ pack: string; id: string }>('tamtim_recent_stickers'));
   const recentGifs = recent<GifItem>('tamtim_recent_gifs');
-  useEffect(() => { if (open) setRecentStickers(recent('tamtim_recent_stickers')); }, [open]);
   useEffect(() => {
-    if (!open || tab !== 'gifs' || enc) return;
+    if (tab !== 'gifs' || enc) return;
     let gone = false;
     const timer = setTimeout(() => {
       api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(q.trim())}`)
         .then(r => { if (!gone) setGifs(r); }).catch(() => { if (!gone) setGifs({ configured: true, items: [] }); });
     }, q ? 350 : 0);
     return () => { gone = true; clearTimeout(timer); };
-  }, [open, tab, q, enc]);
+  }, [tab, q, enc]);
 
   const sticker = (pack: string, id: string) => { remember('tamtim_recent_stickers', { pack, id }, (a, b) => a.pack === b.pack && a.id === b.id); onSticker(pack, id); };
   const gif = (g: GifItem) => { remember('tamtim_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id); };
-  const inner = width - space.lg * 2;
-  const head = (label: string) => <Text style={{ fontSize: 12, ...font.heavy, letterSpacing: isRtl ? 0 : 0.8, textTransform: 'uppercase', color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>;
+  const inner = width - space.md * 2;
+  const head = (label: string) => <Text style={{ fontSize: 13, ...font.medium, color: p.muted, marginTop: space.md, marginBottom: space.sm }}>{label}</Text>;
   const tile = (pack: string, id: string, label: string, words: boolean) => (
     <Pressable key={`${pack}/${id}`} onPress={() => sticker(pack, id)} accessibilityRole="button" accessibilityLabel={label}
       style={({ pressed }) => ({ width: words ? inner / 4 : inner / 8, height: words ? inner / 4 : inner / 8, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md,
-        backgroundColor: pressed ? p.greenSoft : 'transparent', transform: [{ scale: pressed ? 0.92 : 1 }] })}>
+        backgroundColor: pressed ? p.pressed : 'transparent', transform: [{ scale: pressed ? 0.92 : 1 }] })}>
       <StickerView pack={pack} id={id} small />
     </Pressable>
   );
@@ -82,27 +81,18 @@ export function SharePanel({ open, enc, onClose, onSticker, onGif, onEmoji }:
   );
 
   return (
-    <Sheet open={open} onClose={onClose}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <View accessibilityRole="tablist" style={{ flexDirection: 'row', padding: 4, gap: 2, borderRadius: 24, backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
-          {(['emoji', 'stickers', 'gifs'] as const).map(k => (
-            <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}
-              style={[{ height: 38, paddingHorizontal: space.md + 2, borderRadius: 19, alignItems: 'center', justifyContent: 'center' }, tab === k && { backgroundColor: p.brand, ...elevation(p, 1) }]}>
-              {/* Every label in the same fixed line box, centred: "GIF" (Latin) and the Arabic labels are drawn by different
-                  fonts whose letters sit at different heights, and without it "GIF" stood higher than the others. */}
-              <Text style={{ ...(tab === k ? font.heavy : font.medium), fontSize: 15, lineHeight: 20, height: 20, textAlignVertical: 'center', includeFontPadding: false,
-                color: tab === k ? p.onBrand : p.muted }}>{k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.closePanel} hitSlop={6}
-          style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, backgroundColor: pressed ? p.line : p.paper, alignItems: 'center', justifyContent: 'center' })}>
-          <Icon name="x" size={20} color={p.ink} />
-        </Pressable>
+    <View style={{ height, backgroundColor: p.tray }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', alignSelf: 'center', padding: 2, marginTop: 2, marginBottom: 4, borderRadius: 10, backgroundColor: p.pressed }}>
+        {(['emoji', 'gifs', 'stickers'] as const).map(k => (
+          <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}
+            style={[{ height: 30, minWidth: 84, paddingHorizontal: space.md, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, tab === k && { backgroundColor: p.composer, ...elevation(p, 1) }]}>
+            {/* Every label in the same fixed line box, centred: "GIF" (Latin) and the Arabic labels are drawn by different
+                fonts whose letters sit at different heights, and without it "GIF" stood higher than the others. */}
+            <Text style={{ ...font.medium, fontSize: 14, lineHeight: 19, height: 19, textAlignVertical: 'center', includeFontPadding: false, color: tab === k ? p.ink : p.muted }}>{k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}</Text>
+          </Pressable>
+        ))}
       </View>
-
-      <ScrollView style={{ height: 380 }} contentContainerStyle={{ paddingBottom: space.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
         {tab === 'emoji' ? <EmojiTab onPick={onEmoji} width={inner} /> : tab === 'stickers' ? (
           <>
             {recentStickers.filter(x => findSticker(x.pack, x.id)).length > 0 && (
@@ -125,7 +115,7 @@ export function SharePanel({ open, enc, onClose, onSticker, onGif, onEmoji }:
           </View>
         ) : (
           <View style={{ paddingTop: space.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 48, paddingHorizontal: space.md, borderRadius: 24, backgroundColor: p.paper, borderWidth: 1, borderColor: p.line, marginBottom: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 40, paddingHorizontal: space.md, borderRadius: 12, backgroundColor: p.composer, marginBottom: space.sm }}>
               <Icon name="search" size={18} color={p.muted} />
               <TextInput value={q} onChangeText={setQ} placeholder={t.searchGifs} placeholderTextColor={p.muted} accessibilityLabel={t.searchGifs}
                 style={{ flex: 1, fontSize: 16, ...font.regular, color: p.ink }} returnKeyType="search" autoCorrect={false} />
@@ -137,6 +127,6 @@ export function SharePanel({ open, enc, onClose, onSticker, onGif, onEmoji }:
           </View>
         )}
       </ScrollView>
-    </Sheet>
+    </View>
   );
 }

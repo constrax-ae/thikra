@@ -1,4 +1,15 @@
 {
+ "deleteWord": "Sil",
+ "linkedDevices": "Bağlı cihazlar",
+ "blockedPeople": "Engellenenler",
+ "contactInfo": "Kişi bilgisi",
+ "groupsInCommon": "Ortak gruplar",
+ "groupPermissions": "Grup izinleri",
+ "messageBtn": "Mesaj",
+ "searchInChat": "Ara",
+ "tabFamily": "Aile",
+ "muteChat": "Sessize al",
+ "moreActions": "Daha fazla",
  "name": "Adınız",
  "chats": "Sohbetler",
  "noChats": "Henüz sohbet yok",
@@ -134,5 +145,9 @@
  "languageTitle": "Dil",
  "searchLanguage": "Dil ara",
  "restartForDirection": "Bu dil için yerleşim yönünü değiştirmek üzere uygulamayı kapatıp yeniden açın.",
- "opensLabel": "Açılış"
+ "opensLabel": "Açılış",
+ "starredSkipped": "Şifreli sohbetlerinizden {n} tanesindeki yıldızlı mesajlar burada listelenmez, çünkü sunucu onları okuyamaz: sohbeti açın, üstteki ada dokunun ve oradan yıldızlı mesajları seçin.",
+ "storeLarge": "5 MB'tan büyük",
+ "pushToggle": "Bu telefonda bildirimler",
+ "sendToTitle": "Gönder"
 }
