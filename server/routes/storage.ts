@@ -71,7 +71,8 @@ app.get('/api/storage/chats', c => {
        FROM circle_members cm
        JOIN circles c ON c.id = cm.circle_id AND c.deleted_at IS NULL
        LEFT JOIN (SELECT DISTINCT circle_id, blob_hash, id, kind, size, archived FROM media WHERE kind != 'thumb') m ON m.circle_id = c.id
-      WHERE cm.user_id = ? AND cm.request = 0
+       LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id
+      WHERE cm.user_id = ? AND cm.request = 0 AND COALESCE(p.locked, 0) = 0   -- a locked chat shows only behind its lock
       GROUP BY c.id ORDER BY bytes DESC, c.id`, u.id));
 });
 
@@ -91,7 +92,8 @@ app.get('/api/storage/large', c => {
        JOIN circles c ON c.id = cm.circle_id AND c.deleted_at IS NULL
        JOIN media m ON m.circle_id = c.id AND m.kind != 'thumb' AND m.size >= 5242880 AND m.message_id IS NOT NULL
        JOIN messages msg ON msg.id = m.message_id AND msg.deleted_at IS NULL
-      WHERE cm.user_id = ? AND cm.request = 0
+       LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id
+      WHERE cm.user_id = ? AND cm.request = 0 AND COALESCE(p.locked, 0) = 0
       ORDER BY m.size DESC, m.id LIMIT 60`, u.id));
 });
 

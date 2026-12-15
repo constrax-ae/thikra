@@ -202,7 +202,7 @@ export const Bubble = memo(function Bubble(
       <View>
       {tailed && !bare && <Tail colour={mine ? p.mine : p.other} mine={mine} top={!ios} />}
       <View style={[
-        { borderRadius: ios ? 16 : 12, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6,
+        { borderRadius: ios ? 16 : 12, paddingHorizontal: 10, paddingTop: 7, paddingBottom: 7,
           backgroundColor: mine ? p.mine : p.other, overflow: 'hidden' },
         flush && { paddingHorizontal: 3, paddingTop: 3, paddingBottom: onPicture ? 3 : 6 },
         corner, !bare && elevation(p, 1),
@@ -299,7 +299,7 @@ export const Bubble = memo(function Bubble(
             ? <PollBubble msg={msg} mine={mine} meId={meId} circleId={circleId} p={p} onChanged={() => onChanged?.()} />
             : msg.kind === 'voice'
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
-            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} tail={inline ? <Text style={{ fontSize: 11, color: 'transparent' }}>{room}</Text> : undefined}
+            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
                 style={{ fontSize: Math.round(16 * k), ...font.regular, color: mine ? p.mineInk : p.ink, lineHeight: Math.round((startsRtl(msg.body) ? 24 : 21) * k), ...alignOwn(msg.body) }} />}
 
           {msg.card?.type === 'link' && !msg.deleted && previewsOn() && (
@@ -314,7 +314,7 @@ export const Bubble = memo(function Bubble(
             <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: mine ? p.mine : p.other }}>{meta}</View>
           ) : !inline && !onPicture && <View style={{ alignSelf: 'flex-end', marginTop: 2 }}>{meta}</View>}
         </View>
-        {inline && <View style={{ position: 'absolute', end: 10, bottom: 5 }}>{meta}</View>}
+        {inline && <View style={{ position: "absolute", end: 10, bottom: 6 }}>{meta}</View>}
         {onPicture && <View style={{ position: 'absolute', end: 9, bottom: 9, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9, backgroundColor: 'rgba(0,0,0,0.42)' }}>{metaRow('#ffffff', true)}</View>}
       </View>
       </View>

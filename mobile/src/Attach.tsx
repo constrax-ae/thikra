@@ -14,7 +14,7 @@ import { MarkupEditor, type Tool } from './MarkupEditor';
 import { toast } from './feedback';
 import { ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
-import { font, space, usePalette } from './theme';
+import { elevation, font, space, usePalette } from './theme';
 
 // Isolated left-to-right: in Arabic "126 KB" otherwise came out as "KB 126".
 const fmtBytes = (n: number) => ltr(n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -324,7 +324,8 @@ export function usePick(onPick: (items: Picked[]) => void) {
  * The choice of what to attach, in the keyboard's place under the message box, so the chat stays in view (as in
  * WhatsApp). White tiles with the icon in its own colour: round on the iPhone, rounded squares on Android.
  */
-export function AttachPanel({ height, onChoose, onPoll, onLocation, onContact }: { height: number; onChoose: (kind: Source) => void;
+export function AttachPanel({ height, onChoose, onPoll, onLocation, onContact, floating }: { height: number; onChoose: (kind: Source) => void;
+  /** Android: a rounded card floating over the chat, coloured round icons with white marks, three to a row. */ floating?: boolean;
   /** A group: a poll is offered too. */ onPoll?: () => void; onLocation?: () => void; onContact?: () => void }) {
   const p = usePalette();
   const ios = Platform.OS !== 'android';
@@ -336,6 +337,22 @@ export function AttachPanel({ height, onChoose, onPoll, onLocation, onContact }:
     ['files', 'file-fill', t.attachFile, ios ? '#009de2' : '#7f66ff', () => onChoose('files')],
     ...(onPoll ? [['poll', 'chart', t.attachPoll, '#ffb938', onPoll] as [string, IconName, string, string, () => void]] : []),
   ];
+  if (floating) {
+    return (
+      <View style={[{ position: 'absolute', start: 8, end: 8, bottom: 6, borderRadius: 24, backgroundColor: p.menu, flexDirection: 'row', flexWrap: 'wrap',
+        paddingVertical: space.lg + 4, paddingHorizontal: space.sm, rowGap: space.lg + 4 }, elevation(p, 3)]}>
+        {/* WhatsApp for Android's order: document, camera, gallery, then location, contact, poll. */}
+        {['files', 'camera', 'library', 'location', 'contact', 'poll'].map(k => tiles.find(x => x[0] === k)).filter((x): x is typeof tiles[number] => !!x).map(([key, icon, label, tint, go]) => (
+          <Pressable key={key} onPress={go} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => ({ width: '33.33%', alignItems: 'center', gap: 8, opacity: pressed ? 0.7 : 1 })}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: tint, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={icon} size={25} color="#ffffff" cut={tint} strokeWidth={2.1} />
+            </View>
+            <Text numberOfLines={1} style={{ fontSize: 13.5, ...font.regular, color: p.muted }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
   return (
     <View style={{ minHeight: height, backgroundColor: p.tray, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'flex-start', paddingTop: space.lg, paddingHorizontal: space.sm, rowGap: space.lg }}>
       {tiles.map(([key, icon, label, tint, go]) => (

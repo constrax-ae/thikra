@@ -19,7 +19,8 @@ app.get('/api/me/memory', c => {
   const u = c.get('user');
   const circles = all(
     `SELECT c.id, c.name, cm.role FROM circles c JOIN circle_members cm ON cm.circle_id = c.id AND cm.user_id = ?
-      WHERE c.kind = 'circle' AND c.deleted_at IS NULL`, u.id);
+       LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id
+      WHERE c.kind = 'circle' AND c.deleted_at IS NULL AND COALESCE(p.locked, 0) = 0`, u.id);   // a locked family's moments stay behind its lock
   const entries: Row[] = circles.flatMap(ci => archiveFor(ci.id, ci.role, u.id).map(e => ({ ...e, circleId: ci.id, circleName: ci.name })));
   entries.sort((x, y) => String(y.eventDate).localeCompare(String(x.eventDate)) || y.id - x.id);
   return c.json(entries.slice(0, 300));

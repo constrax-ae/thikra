@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -11,7 +11,7 @@ import { getE2ee } from './e2ee';
 import { askConfirm, toast } from './feedback';
 import { Icon, type IconName } from './icons';
 import { t, locale } from './i18n';
-import { Avatar, Button, Sheet } from './ui';
+import { Avatar, Button, DropMenu, PageBar, Sheet, type DropItem } from './ui';
 import { dur, font, move, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 
 /**
@@ -123,6 +123,43 @@ export function MessageActions(
       <MenuItem icon="more" label={t.moreActions} gap onPress={() => setPage('more')} />
     </>
   );
+  // Android (WhatsApp for Android): the chat's top bar turns into the message's actions, reactions sit over the message,
+  // and what is wanted less often is under ⋮. The second pages (pin for how long, delete for whom...) stay as menus.
+  if (Platform.OS === 'android' && m && (page === null || page === 'more')) {
+    const bar: Array<[IconName, string, () => void]> = [
+      ['reply', t.reply, () => { onReply(m); onClose(); }],
+      [m.starred ? 'star-fill' : 'star', m.starred ? t.unstar : t.star, () => { void run(() => api(`/messages/${m.id}/star`, { body: { on: !m.starred } })); }],
+      ['trash', t.deleteWord, () => setPage('delete')],
+      ...(canForward ? [['forward', t.forward, () => { later.current = () => onForward(m); onClose(); }] as [IconName, string, () => void]] : []),
+      ...(m.body || m.transcript ? [['copy', t.copy, () => { void Clipboard.setStringAsync(m.body || m.transcript || ''); onClose(); toast(t.copied); }] as [IconName, string, () => void]] : []),
+    ];
+    const extra: DropItem[] = [
+      ...(mine && onInfo ? [{ label: t.msgInfo, onPress: () => { later.current = () => onInfo(m); onClose(); } }] : []),
+      ...(canEdit ? [{ label: t.edit, onPress: () => { onEdit(m); onClose(); } }] : []),
+      ...(onSelect && m.id > 0 ? [{ label: t.pick.start, onPress: () => { onSelect(m); onClose(); } }] : []),
+      pinned ? { label: t.unpinMessage, onPress: () => { void run(() => api(`/messages/${m.id}/pin`, { method: 'DELETE' }), onPinsChanged); } } : { label: t.pinMessage, onPress: () => setPage('pin') },
+      ...(m.id > 0 ? [{ label: reminded ? t.rem.has : t.rem.title, onPress: () => setPage('remind') }] : []),
+      ...(canArchive ? [{ label: t.archiveThis, onPress: () => { void run(() => api(`/messages/${m.id}/archive`, { body: {} }), () => toast(t.archiveQueued)); } }] : []),
+      ...(!mine ? [{ label: t.report, danger: true, onPress: () => setPage('report') }] : []),
+    ];
+    return (
+      <TopBarActions open onClose={onClose} onClosed={closed} mine={mine} message={children} bar={bar}
+        more={page === 'more'} onMore={() => setPage(page === 'more' ? null : 'more')} extra={extra}
+        reactions={(
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1, paddingHorizontal: 7, height: 54, borderRadius: 27, backgroundColor: p.menu }}>
+            {QUICK_REACTIONS.map(e => (
+              <Pressable key={e} accessibilityRole="button" accessibilityLabel={e} onPress={() => run(() => react(m.id, e === mineReaction && enc ? null : e))}
+                style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }, mineReaction === e && { backgroundColor: p.pressed }, pressed && { transform: [{ scale: 1.2 }] }]}>
+                <Text style={{ fontSize: 28 }}>{e}</Text>
+              </Pressable>
+            ))}
+            <Pressable accessibilityRole="button" accessibilityLabel={t.moreReactions} onPress={() => setPage('emoji')} style={({ pressed }) => ({ width: 36, height: 36, marginStart: 3, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.line : p.pressed })}>
+              <Icon name="plus" size={20} color={p.muted} />
+            </Pressable>
+          </View>
+        )} />
+    );
+  }
   return (
     <Lifted open={!!m} onClose={onClose} onClosed={closed} mine={mine} message={children}
       top={m && (page === 'emoji' ? (
@@ -161,6 +198,48 @@ function MenuItem({ icon, label, onPress, danger, gap }: { icon?: IconName; labe
       style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 45, paddingHorizontal: space.lg, borderTopWidth: gap ? 6 : 0, borderTopColor: p.pressed }, pressed && { backgroundColor: p.pressed }]}>
       <Text numberOfLines={2} style={{ flex: 1, fontSize: 16.5, ...font.regular, color: danger ? p.danger : p.ink }}>{label}</Text>
       {icon && <Icon name={icon} size={21} color={danger ? p.danger : p.ink} />}
+    </Pressable>
+  );
+}
+
+/** Android's message actions: a top bar over the chat's own (close, how many, the actions, ⋮), the message held in view. */
+function TopBarActions({ open, onClose, onClosed, mine, message, reactions, bar, extra, more, onMore }: { open: boolean; onClose: () => void; onClosed: () => void; mine: boolean; message: ReactNode; reactions: ReactNode;
+  bar: Array<[IconName, string, () => void]>; extra: DropItem[]; more: boolean; onMore: () => void }) {
+  const p = usePalette();
+  const inset = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { move(v, 1, { damping: 22, stiffness: 300, mass: 0.8 }).start(); return () => { setTimeout(onClosed, 0); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const side = mine ? 'flex-end' as const : 'flex-start' as const;
+  return (
+    <Modal visible={open} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: v, backgroundColor: 'rgba(0,0,0,0.32)' }]} />
+      <Pressable accessibilityLabel={t.close} onPress={onClose} style={StyleSheet.absoluteFill} />
+      <View style={{ paddingTop: inset.top, backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: space.xs }}>
+          <BarButton icon="arrow-back" label={t.back} onPress={onClose} />
+          <Text style={{ flex: 1, marginStart: space.md, fontSize: 20, ...font.medium, color: p.ink }}>1</Text>
+          {bar.map(([icon, label, go]) => <BarButton key={label} icon={icon} label={label} onPress={go} />)}
+          <BarButton icon="more-v" label={t.moreActions} onPress={onMore} />
+        </View>
+      </View>
+      <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.md, paddingBottom: inset.bottom + space.xl }}>
+        <Animated.View pointerEvents="box-none" style={{ gap: space.sm, opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }}>
+          <View style={{ alignSelf: side, maxWidth: '100%' }}>{reactions}</View>
+          <View pointerEvents="none" style={{ maxHeight: height * 0.4, overflow: 'hidden', paddingHorizontal: 4 }}>{message}</View>
+        </Animated.View>
+      </View>
+      <DropMenu open={more} onClose={onMore} items={extra} />
+    </Modal>
+  );
+}
+
+function BarButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={2}
+      style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+      <Icon name={icon} size={22} color={p.ink} />
     </Pressable>
   );
 }
@@ -262,35 +341,57 @@ export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; o
 /** Who has the message: read by, delivered to, not yet (with times), for the author, as the web's Info shows it. */
 export function InfoSheet({ msg, onClose }: { msg: Msg | null; onClose: () => void }) {
   const p = usePalette();
+  const inset = useSafeAreaInsets();
   type Person = { id: number; name: string; at?: string | null };
   const [info, setInfo] = useState<{ readBy: Person[]; deliveredTo: Person[]; pending: Person[] } | null>(null);
   useEffect(() => { setInfo(null); if (msg) api(`/messages/${msg.id}/info`).then(setInfo).catch(() => setInfo({ readBy: [], deliveredTo: [], pending: [] })); }, [msg]);
   const when = (iso?: string | null) => (iso ? new Date(String(iso).replace(' ', 'T') + (String(iso).includes('Z') ? '' : 'Z')).toLocaleString(locale(), { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' }) : '');
+  // WhatsApp's Message info: a page, the message itself on the chat's wall at the top, then who read it, who has it, and
+  // who does not yet, each a group of its own with the time.
   const group = (title: string, icon: 'check-double' | 'check' | 'clock', people: Person[], tint: string) => people.length > 0 && (
-    <View style={{ marginBottom: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
-        <Icon name={icon} size={16} color={tint} />
-        <Text style={{ ...font.medium, fontSize: 14, color: p.ink }}>{title} · {people.length}</Text>
+    <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, minHeight: 46 }}>
+        <Icon name={icon} size={18} color={tint} />
+        <Text style={{ flex: 1, ...font.medium, fontSize: 16, color: p.ink }}>{title}</Text>
+        <Text style={{ ...font.regular, fontSize: 14, color: p.muted }}>{people.length}</Text>
       </View>
       {people.map(x => (
-        <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 }}>
-          <Avatar name={x.name} size={32} />
-          <Text style={{ flex: 1, ...font.regular, fontSize: 15, color: p.ink }} numberOfLines={1}>{x.name}</Text>
-          {!!x.at && <Text style={{ ...font.regular, fontSize: 12, color: p.muted }}>{when(x.at)}</Text>}
+        <View key={x.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+          <Avatar name={x.name} size={36} />
+          <Text style={{ flex: 1, ...font.regular, fontSize: 16, color: p.ink }} numberOfLines={1}>{x.name}</Text>
+          {!!x.at && <Text style={{ ...font.regular, fontSize: 13, color: p.muted }}>{when(x.at)}</Text>}
         </View>
       ))}
     </View>
   );
+  const words = msg ? (msg.kind === 'voice' ? t.voice : msg.body ? plainText(msg.body) : msg.attachments?.length ? t.photo : '') : '';
   return (
-    <Sheet open={!!msg} onClose={onClose} title={t.msgInfo}>
-      {!info ? <Text style={{ color: p.muted, paddingVertical: space.lg, textAlign: 'center' }}>…</Text> : (
-        <>
-          {group(t.infoReadBy, 'check-double', info.readBy, p.read)}
-          {group(t.infoDeliveredTo, 'check-double', info.deliveredTo, p.muted)}
-          {group(t.infoPending, 'clock', info.pending, p.muted)}
-        </>
-      )}
-      <Button label={t.close} kind="ghost" onPress={onClose} style={{ marginBottom: space.sm }} />
-    </Sheet>
+    <Modal visible={!!msg} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
+        <PageBar title={t.msgInfo} onBack={onClose} />
+        <ScrollView contentContainerStyle={{ paddingBottom: inset.bottom + space.xxl, gap: space.lg }}>
+          <View style={{ backgroundColor: p.wall, paddingVertical: space.xl, paddingHorizontal: space.md }}>
+            {msg && (
+              <View style={{ alignSelf: 'flex-end', maxWidth: '82%', borderRadius: 14, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 5, backgroundColor: p.mine }}>
+                {!!words && <Text numberOfLines={8} style={{ ...font.regular, fontSize: 16, lineHeight: 21, color: p.mineInk }}>{words}</Text>}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 1 }}>
+                  <Text style={{ ...font.regular, fontSize: 11, color: p.mineMuted }}>{when(msg.createdAt)}</Text>
+                  <Icon name={info?.readBy.length ? 'check-double' : 'check'} size={14} color={info?.readBy.length && !info.deliveredTo.length && !info.pending.length ? p.read : p.mineMuted} />
+                </View>
+              </View>
+            )}
+          </View>
+          <View style={{ paddingHorizontal: space.lg, gap: space.lg }}>
+            {!info ? <ActivityIndicator color={p.green} /> : (
+              <>
+                {group(t.infoReadBy, 'check-double', info.readBy, p.read)}
+                {group(t.infoDeliveredTo, 'check-double', info.deliveredTo, p.muted)}
+                {group(t.infoPending, 'clock', info.pending, p.muted)}
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </View>
+    </Modal>
   );
 }

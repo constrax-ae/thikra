@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { BackHandler, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Notices } from './Notices';
+import { FindContacts } from './FindContacts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LockGate, LockedFolder, useChatLock } from './ChatLockUi';
+import { LockGate, LockedFolder, useChatLock, useLockFlow } from './ChatLockUi';
 import { chatLock } from './chatLock';
 import { api, avatarSource, type Chat, mediaSource } from './api';
 import { Storage } from 'expo-sqlite/kv-store';
@@ -30,7 +31,7 @@ import { TAB_SPACE } from './Tabs';
 import { Icon, type IconName } from './icons';
 import {
   Avatar, Button, Chip, FadeIn, HeroArt, ChatListSkeleton, Muted,
-  SectionLabel, Sheet, SheetRow, Txt,
+  MenuGroup, MenuItem, SectionLabel, Sheet, SheetRow, Txt, DropMenu,
 } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 
@@ -59,7 +60,7 @@ const KIND_ICON: Record<string, IconName> = { image: 'image-fill', video: 'video
 type DevicePreview = { text: string; kind: string; userId: number | null };
 const kindWord = (k: string) => (k === 'deleted' ? t.deletedPreview : k === 'voice' ? t.voice : k === 'image' ? t.photo : k === 'video' ? t.attachVideo : k === 'file' ? t.attachFile : cardWord(k));
 
-const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref }: { c: Chat; dp?: DevicePreview; meId?: number; typing?: string; onOpen: (c: Chat) => void; onMenu: (c: Chat) => void; /** Given in the list itself, where a row can be swiped. */ onPref?: (c: Chat, body: object) => void }) {
+const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref, selected }: { c: Chat; dp?: DevicePreview; meId?: number; typing?: string; onOpen: (c: Chat) => void; onMenu: (c: Chat) => void; /** Android: picked by a long press, with the top bar's actions on it. */ selected?: boolean; /** Given in the list itself, where a row can be swiped. */ onPref?: (c: Chat, body: object) => void }) {
   const p = usePalette();
   const unread = c.unread > 0 || !!c.markedUnread;
   const enc = c.lastKind === 'encrypted';
@@ -75,8 +76,16 @@ const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref }: {
     <Pressable onPress={() => onOpen(c)} onLongPress={() => onMenu(c)} delayLongPress={320}
       accessibilityRole="button" accessibilityLabel={c.name} accessibilityHint={unread ? `${c.unread}` : undefined}
       accessibilityActions={[{ name: 'longpress', label: t.moreActions }]} onAccessibilityAction={() => onMenu(c)}
-      style={({ pressed }) => [s.row, { backgroundColor: pressed ? p.pressed : p.paper }]}>
-      <ChatFace c={c} size={ios ? 58 : 52} />
+      accessibilityState={selected ? { selected: true } : undefined}
+      style={({ pressed }) => [s.row, { backgroundColor: selected || pressed ? p.pressed : p.paper }]}>
+      <View>
+        <ChatFace c={c} size={ios ? 58 : 52} />
+        {selected && (
+          <View style={{ position: 'absolute', bottom: -2, end: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: p.brand, borderWidth: 2, borderColor: p.pressed, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="check" size={13} color={p.onBrand} strokeWidth={3} />
+          </View>
+        )}
+      </View>
       <View style={[s.rowBody, ios && { borderBottomColor: p.line, borderBottomWidth: StyleSheet.hairlineWidth }]}>
         <View style={s.line}>
           <Txt numberOfLines={1} style={{ flex: 1, fontSize: 17, lineHeight: 22, ...(ios ? font.bold : font.medium) }}>{c.name}</Txt>
@@ -126,6 +135,17 @@ const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref }: {
       renderLeftActions={side(isRtl ? end : start)} renderRightActions={side(isRtl ? start : end)}>{row}</Swipeable>
   );
 });
+
+/** An icon in Android's top bar (the chosen chats' actions), with the round ripple-like press. */
+function BarIcon({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4}
+      style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+      <Icon name={icon} size={23} color={p.ink} />
+    </Pressable>
+  );
+}
 
 /** A chat's picture: the person's, the group's, or their initial. Always round, as in WhatsApp. */
 function ChatFace({ c, size }: { c: Chat; size: number }) {
@@ -325,6 +345,20 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   }, [all, people, filter, query, counts.archived, lockedChats.length, lists, listId, hits, skipped]);
 
   const [more, setMore] = useState(false);
+  // Android: a long press picks chats (WhatsApp for Android), and the top bar turns into their actions.
+  const [sel, setSel] = useState<number[]>([]);
+  const selRef = useRef(sel); selRef.current = sel;
+  const [selMore, setSelMore] = useState(false);
+  const [selMute, setSelMute] = useState(false);
+  const pickRow = useCallback((c: Chat) => setSel(xs => xs.includes(c.id) ? xs.filter(x => x !== c.id) : [...xs, c.id]), []);
+  const onOpenRow = useCallback((c: Chat) => { if (selRef.current.length) pickRow(c); else onOpen(c); }, [onOpen, pickRow]);
+  useEffect(() => {
+    if (ios || !sel.length) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSel([]); return true; });
+    return () => sub.remove();
+  }, [sel.length]);
+  const picked = (list ?? []).filter(c => sel.includes(c.id));
+  const onAll = (body: object | ((c: Chat) => object)) => { const cs = picked; setSel([]); cs.forEach(c => { void pref(c, typeof body === 'function' ? body(c) : body); }); };
   const leave = (to: 'group' | 'circle' | 'broadcast' | 'join') => { setMore(false); openNewChat(to); };
   // Chat lock: the gate (Face ID / PIN) before the folder opens or before a chat is locked; the folder of locked chats.
   const { unlocked } = useChatLock();
@@ -333,12 +367,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const pendingLock = useRef<Chat | null>(null);
   const openLocked = () => { if (chatLock.isUnlocked()) setFolder(true); else setGate('folder'); };
   // Locking asks for the key first (so it exists before anything hides); removing a lock needs it open too.
+  const lockFlow = useLockFlow<Chat>(c => pref(c, { locked: true }));
   const lockToggle = (c: Chat) => { pendingLock.current = c; setMenu(null); };
   const afterMenu = () => {
     const c = pendingLock.current; pendingLock.current = null;
     if (!c) return;
     if (c.locked) { void pref(c, { locked: false }); return; }
-    if (chatLock.isUnlocked()) void pref(c, { locked: true }); else setGate(c);
+    lockFlow.start(c);   // what locking does, then Face ID / the PIN, then "This chat is locked"
   };
   const openById = async (id: number) => {
     const rows = await api<Chat[]>('/circles').catch(() => all);
@@ -361,6 +396,48 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
     try { await api(`/circles/${c.id}/prefs`, { method: 'PATCH', body }); } catch { /* reload below restores */ }
     load();
   }
+  // The long-press menu. While the locked folder is open it is drawn inside the folder, so a locked chat's name and
+  // actions never show over the chat list behind it.
+  const inFolder = folder && unlocked;
+  const menuSheet = (
+    <Sheet open={!!menu} onClose={() => setMenu(null)} onClosed={() => { setMuting(false); afterMenu(); }}>
+      {menu && (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingBottom: space.md, paddingHorizontal: space.xs }}>
+            <ChatFace c={menu} size={44} />
+            <Txt size="title" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{menu.name}</Txt>
+            {ios && (
+              <Pressable onPress={() => setMenu(null)} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={8}
+                style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 16, backgroundColor: pressed ? p.line : p.fill, alignItems: 'center', justifyContent: 'center' })}>
+                <Icon name="x" size={16} color={p.muted} />
+              </Pressable>
+            )}
+          </View>
+          {muting ? (
+            <MenuGroup>
+              <MenuItem icon="mute" label={t.mute8h} onPress={() => pref(menu, { muted: true, muteHours: 8 })} />
+              <MenuItem icon="mute" label={t.mute1w} onPress={() => pref(menu, { muted: true, muteHours: 168 })} />
+              <MenuItem icon="mute" label={t.muteAlways} onPress={() => pref(menu, { muted: true })} />
+            </MenuGroup>
+          ) : (
+            <>
+              <MenuGroup>
+                {menu.muted ? <MenuItem icon="bell" label={t.unmute} onPress={() => pref(menu, { muted: false })} /> : <MenuItem icon="mute" label={t.muteChat} chevron onPress={() => setMuting(true)} />}
+                {/* A locked chat is never pinned or archived: it lives only in the Locked chats folder. */}
+                {!menu.locked && <MenuItem icon="pin" label={menu.pinned ? t.unpin : t.pin} onPress={() => pref(menu, { pinned: !menu.pinned })} />}
+                {menu.unread === 0 && !menu.markedUnread && <MenuItem icon="chats" label={t.markUnread} onPress={() => pref(menu, { markedUnread: true })} />}
+                <MenuItem icon={menu.favourite ? 'star-fill' : 'star'} label={menu.favourite ? t.removeFavourite : t.addFavourite} onPress={() => pref(menu, { favourite: !menu.favourite })} />
+              </MenuGroup>
+              <MenuGroup>
+                <MenuItem icon="lock" label={menu.locked ? t.priv.unlockChat : t.lockChatRow} onPress={() => lockToggle(menu)} />
+                {!menu.locked && <MenuItem icon="archive" label={menu.archived ? t.unarchiveChat : t.archiveChat} onPress={() => { const was = menu.archived; void pref(menu, { archived: !was }); toast(was ? t.chatUnarchived : t.chatArchived); }} />}
+              </MenuGroup>
+            </>
+          )}
+        </>
+      )}
+    </Sheet>
+  );
   const [shot, setShot] = useState<Picked[] | null>(null);
   const shoot = usePick(setShot);
   const header = (
@@ -381,10 +458,25 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           </View>
           <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginTop: 2 }}>{t.tabChats}</Txt>
         </View>
+      ) : sel.length > 0 ? (
+        <View style={{ paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 2 }}>
+          <BarIcon icon="arrow-back" label={t.back} onPress={() => setSel([])} />
+          <Txt weight="medium" style={{ flex: 1, fontSize: 21, marginStart: space.md }}>{sel.length}</Txt>
+          <BarIcon icon={picked.every(c => c.pinned) ? 'pin-fill' : 'pin'} label={picked.every(c => c.pinned) ? t.unpin : t.pin} onPress={() => { const un = picked.every(c => c.pinned); onAll({ pinned: !un }); }} />
+          <BarIcon icon="mute" label={picked.every(c => c.muted) ? t.unmute : t.muteChat} onPress={() => { if (picked.every(c => c.muted)) onAll({ muted: false }); else setSelMute(true); }} />
+          <BarIcon icon="archive" label={picked.every(c => c.archived) ? t.unarchiveChat : t.archiveChat} onPress={() => { const un = picked.every(c => c.archived); onAll({ archived: !un }); toast(un ? t.chatUnarchived : t.chatArchived); }} />
+          <BarIcon icon="more-v" label={t.moreActions} onPress={() => setSelMore(true)} />
+        </View>
       ) : (
         <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', minHeight: 52 }}>
           <Txt weight="bold" color="green" accessibilityRole="header" style={{ flex: 1, fontSize: 25, lineHeight: 34 }}>{t.appName}</Txt>
-          <Pressable onPress={() => setMore(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={10} style={{ width: 40, height: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
+          {/* WhatsApp for Android: the camera, then ⋮. */}
+          <Pressable onPress={() => { void shoot(hasCamera() ? 'camera' : 'library'); }} accessibilityRole="button" accessibilityLabel={t.attachCamera} hitSlop={8}
+            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+            <Icon name="camera" size={24} color={p.ink} />
+          </Pressable>
+          <Pressable onPress={() => setMore(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={10}
+            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, marginEnd: -10, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
             <Icon name="more-v" size={24} color={p.ink} />
           </Pressable>
         </View>
@@ -493,7 +585,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         ) : item.k === 'label' ? (
           <SectionLabel style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 2 }}>{item.text}</SectionLabel>
         ) : item.k === 'chat' ? (
-          <FadeIn delay={Math.min(item.i, 8) * 35}><Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={onOpen} onMenu={setMenu} onPref={rowPref} /></FadeIn>
+          <FadeIn delay={Math.min(item.i, 8) * 35}><Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={ios ? onOpen : onOpenRow} onMenu={ios ? setMenu : pickRow} onPref={rowPref} selected={!ios && sel.includes(item.c.id)} /></FadeIn>
         ) : (
           <Pressable onPress={() => openPerson(item.person)} accessibilityRole="button"
             style={({ pressed }) => [s.row, pressed && { backgroundColor: p.pressed }]}>
@@ -512,48 +604,46 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         </Pressable>
       )}
 
-      {/* Long press on a chat. */}
-      <Sheet open={!!menu} onClose={() => setMenu(null)} onClosed={() => { setMuting(false); afterMenu(); }}>
-        {menu && (
-          <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingBottom: space.md, paddingHorizontal: space.xs }}>
-              <ChatFace c={menu} size={44} />
-              <Txt size="title" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{menu.name}</Txt>
-            </View>
-            {muting ? (
-              <>
-                <SheetRow icon="mute" label={t.mute8h} onPress={() => pref(menu, { muted: true, muteHours: 8 })} />
-                <SheetRow icon="mute" label={t.mute1w} onPress={() => pref(menu, { muted: true, muteHours: 168 })} />
-                <SheetRow icon="mute" label={t.muteAlways} onPress={() => pref(menu, { muted: true })} />
-              </>
-            ) : (
-              <>
-                {menu.muted ? <SheetRow icon="bell" label={t.unmute} onPress={() => pref(menu, { muted: false })} /> : <SheetRow icon="mute" label={t.muteChat} chevron onPress={() => setMuting(true)} />}
-                <SheetRow icon="pin" label={menu.pinned ? t.unpin : t.pin} onPress={() => pref(menu, { pinned: !menu.pinned })} />
-                {menu.unread === 0 && !menu.markedUnread && <SheetRow icon="chats" label={t.markUnread} onPress={() => pref(menu, { markedUnread: true })} />}
-                <SheetRow icon={menu.favourite ? 'star-fill' : 'star'} label={menu.favourite ? t.removeFavourite : t.addFavourite} onPress={() => pref(menu, { favourite: !menu.favourite })} />
-                <SheetRow icon="lock" label={menu.locked ? t.priv.unlockChat : t.priv.lockChat} onPress={() => lockToggle(menu)} />
-                <SheetRow icon="archive" label={menu.archived ? t.unarchiveChat : t.archiveChat} onPress={() => { const was = menu.archived; void pref(menu, { archived: !was }); toast(was ? t.chatUnarchived : t.chatArchived); }} />
-              </>
-            )}
-          </>
-        )}
-      </Sheet>
+      {/* Long press on a chat (inside the locked folder while it is open, below). */}
+      {!inFolder && menuSheet}
+      {lockFlow.ui}
 
+      {/* The first time on this phone: find the family in the address book (asked once). */}
+      <FindContacts userId={me?.id} />
       <LockGate open={gate !== null} otherDevice={lockedChats.length > 0} onClose={() => setGate(null)}
         onDone={() => { const g = gate; setGate(null); if (g === 'folder') setTimeout(() => setFolder(true), 450); else if (g) void pref(g, { locked: true }); }} />
       <LockedFolder open={folder && unlocked} chats={lockedChats} onClose={() => setFolder(false)} onOpen={c => { setFolder(false); onOpen(c); }}
         renderRow={c => <Row c={c} dp={devicePreview[c.id]} meId={me?.id} typing={typingLabel(typersOf(c.id), t, c.kind !== 'direct')}
-          onOpen={x => { setFolder(false); setTimeout(() => onOpen(x), 280); }} onMenu={x => { setFolder(false); setTimeout(() => setMenu(x), 450); }} />} />
+          onOpen={x => { setFolder(false); setTimeout(() => onOpen(x), 280); }} onMenu={setMenu} />}>
+        {inFolder && menuSheet}
+      </LockedFolder>
       {/* ⋯ (⋮ on Android): starting something other than a chat, and on Android the way to Settings. */}
-      <Sheet open={more} onClose={() => setMore(false)}>
-        <View style={{ paddingBottom: space.sm }}>
-          <SheetRow icon="group" label={t.newGroup} onPress={() => leave('group')} />
-          <SheetRow icon="home" label={t.newFamilyCircle} onPress={() => leave('circle')} />
-          <SheetRow icon="megaphone" label={t.priv.broadcast} onPress={() => leave('broadcast')} />
-          <SheetRow icon="link" label={t.joinWithInvite} onPress={() => leave('join')} />
-          {!ios && <SheetRow icon="gear" label={t.settingsTab} onPress={() => { setMore(false); openSettings(); }} />}
-        </View>
+      {!ios && <DropMenu open={selMore} onClose={() => setSelMore(false)} items={[
+        ...(picked.some(c => c.unread > 0 || c.markedUnread) ? [] : [{ label: t.markUnread, onPress: () => onAll({ markedUnread: true }) }]),
+        { label: picked.every(c => c.favourite) ? t.removeFavourite : t.addFavourite, onPress: () => { const un = picked.every(c => c.favourite); onAll({ favourite: !un }); } },
+        ...(picked.length === 1 ? [{ label: picked[0].locked ? t.priv.unlockChat : t.priv.lockChat, onPress: () => { const c = picked[0]; setSel([]); pendingLock.current = c; afterMenu(); } }] : []),
+      ]} />}
+      {!ios && (
+        <Sheet open={selMute} onClose={() => setSelMute(false)} title={t.muteChat}>
+          <SheetRow icon="mute" label={t.mute8h} onPress={() => { setSelMute(false); onAll({ muted: true, muteHours: 8 }); }} />
+          <SheetRow icon="mute" label={t.mute1w} onPress={() => { setSelMute(false); onAll({ muted: true, muteHours: 168 }); }} />
+          <SheetRow icon="mute" label={t.muteAlways} onPress={() => { setSelMute(false); onAll({ muted: true }); }} />
+        </Sheet>
+      )}
+      {!ios && <DropMenu open={more} onClose={() => setMore(false)} items={[
+        { label: t.newGroup, onPress: () => openNewChat('group') },
+        { label: t.newFamilyCircle, onPress: () => openNewChat('circle') },
+        { label: t.priv.broadcast, onPress: () => openNewChat('broadcast') },
+        { label: t.joinWithInvite, onPress: () => openNewChat('join') },
+        { label: t.settingsTab, onPress: openSettings },
+      ]} />}
+      <Sheet open={more && ios} onClose={() => setMore(false)}>
+        <MenuGroup>
+          <MenuItem icon="group" label={t.newGroup} onPress={() => leave('group')} />
+          <MenuItem icon="home" label={t.newFamilyCircle} onPress={() => leave('circle')} />
+          <MenuItem icon="megaphone" label={t.priv.broadcast} onPress={() => leave('broadcast')} />
+          <MenuItem icon="link" label={t.joinWithInvite} onPress={() => leave('join')} />
+        </MenuGroup>
       </Sheet>
       <DateTimeSheet open={picking !== null} title={picking ? t.facet[picking] : ''} min={new Date(2015, 0, 1)}
         value={picking && custom[picking] ? new Date(`${custom[picking]}T12:00`) : new Date()} onClose={() => setPicking(null)}

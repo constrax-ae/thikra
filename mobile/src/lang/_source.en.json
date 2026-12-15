@@ -149,5 +149,21 @@
  "starredSkipped": "Starred messages in {n} of your encrypted chats are not listed here, because the server cannot read them: open the chat, tap its name at the top and choose Starred messages.",
  "storeLarge": "Larger than 5 MB",
  "pushToggle": "Notifications on this phone",
- "sendToTitle": "Send to"
+ "sendToTitle": "Send to",
+ "seeAll": "See all",
+ "familySealedLine": "Letters that open on a date or at an event",
+ "lockIntroTitle": "Keep this chat locked and hidden",
+ "lockIntroBody": "Use Face ID, your fingerprint or your PIN to open this chat on this phone. Locked chats are kept apart from your other chats, and their messages are not shown in notifications.",
+ "continueWord": "Continue",
+ "lockedDoneTitle": "This chat is locked",
+ "lockedDoneBody": "You will find it under Locked chats at the top of your chat list.",
+ "lockChatRow": "Lock chat",
+ "lockChatSub": "Lock and hide this chat on this device.",
+ "findCt.why": "See who in your contacts already uses Tamtim, so you can message them and invite the rest.",
+ "findCt.go": "Continue",
+ "firstNoneHere": "None of your contacts are on Tamtim yet. Invite your family below.",
+ "firstNotifyTitle": "Turn on notifications",
+ "firstNotifyWhy": "Know the moment your family writes to you, and when a sealed letter opens.",
+ "firstNotifyGo": "Turn on",
+ "firstInvite": "Invite to Tamtim"
 }

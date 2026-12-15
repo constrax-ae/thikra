@@ -82,6 +82,22 @@ export const chatLock = {
       return (await LocalAuthentication.authenticateAsync({ promptMessage: reason, disableDeviceFallback: false })).success;
     } catch { return true; }   // the check itself is unavailable: no worse than before
   },
+  /**
+   * A new code, behind the phone's own lock: the passcode / Face ID prompt is put up first, and the code's hash is worked
+   * out while it is on screen (the prompt is the system's, so the busy JS thread does not slow it). Once the owner is
+   * confirmed the code is saved at once, so the sheet closes straight away instead of coming back with a spinner.
+   * False when the owner was not confirmed.
+   */
+  async chooseWithOwner(pin: string, reason: string): Promise<boolean> {
+    if (!PIN_OK.test(pin)) return false;
+    const salt = new Uint8Array(16); getRandomValues(salt);
+    const asked = this.confirmOwner(reason);
+    await new Promise(r => setTimeout(r, 350));   // let the prompt come up before the hash holds the thread
+    const hash = await derive(pin, salt);
+    if (!(await asked)) return false;
+    await write({ salt: hex(salt), hash, fails: 0, until: 0, c: ITER });
+    open = true; tell(); return true;
+  },
   /** Choose (or change) the PIN. False if it is not 4 to 10 digits. Choosing it opens the locked chats for this visit. */
   async setPin(pin: string): Promise<boolean> {
     if (!PIN_OK.test(pin)) return false;

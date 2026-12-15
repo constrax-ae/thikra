@@ -2,10 +2,11 @@
 // person's colour: the phone's counterpart of web/src/Formatted.tsx, over the same parser (core/format.ts). Every piece
 // is a text node, so whatever a message contains is shown as text and never run as anything else.
 import { Fragment, type ReactNode } from 'react';
-import { Linking, Platform, Text, type TextStyle } from 'react-native';
+import { Platform, Text, type TextStyle } from 'react-native';
 import { parseFormat, type Seg } from '../../core/format';
 import { splitLinks } from '../../core/links';
 import { splitMentions } from '../../core/mentions';
+import { openWeb } from './browser';
 import { colorOf, font, useIsDark, usePalette } from './theme';
 
 // onLinkLongPress: a long press on a link is the message's long press (the menu); without it iOS would open the link on release.
@@ -18,7 +19,7 @@ export function Formatted({ text, style, mentions = [], onLinkLongPress, onMenti
   const leaf = (s: string): ReactNode[] => splitLinks(s).flatMap(part => {
     if (part.href) {
       const href = part.href;
-      return [<Text key={n++} accessibilityRole="link" style={{ color: p.green, textDecorationLine: 'underline' }} onPress={() => { void Linking.openURL(href); }} onLongPress={onLinkLongPress ?? (() => {})}>{part.text}</Text>];
+      return [<Text key={n++} accessibilityRole="link" style={{ color: p.green, textDecorationLine: 'underline' }} onPress={() => { void openWeb(href, p.green).catch(() => {}); }} onLongPress={onLinkLongPress ?? (() => {})}>{part.text}</Text>];
     }
     return splitMentions(part.text, mentions).map(m => (m.id
       ? <Text key={n++} accessibilityRole={onMention ? 'button' : undefined} accessibilityLabel={onMention ? m.text : undefined}

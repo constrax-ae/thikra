@@ -149,5 +149,21 @@
  "starredSkipped": "Wiadomości z gwiazdką z zaszyfrowanych czatów ({n}) nie są tu pokazane, bo serwer nie może ich odczytać: otwórz czat, dotknij nazwy u góry i wybierz tam wiadomości z gwiazdką.",
  "storeLarge": "Większe niż 5 MB",
  "pushToggle": "Powiadomienia na tym telefonie",
- "sendToTitle": "Wyślij do"
+ "sendToTitle": "Wyślij do",
+ "seeAll": "Zobacz wszystko",
+ "familySealedLine": "Listy, które otwierają się w dniu lub przy wydarzeniu",
+ "lockIntroTitle": "Zachowaj ten czat zablokowany i ukryty",
+ "lockIntroBody": "Otwieraj ten czat na tym telefonie za pomocą Face ID, odcisku palca lub kodu PIN. Zablokowane czaty są trzymane osobno, a ich wiadomości nie pojawiają się w powiadomieniach.",
+ "continueWord": "Dalej",
+ "lockedDoneTitle": "Ten czat jest zablokowany",
+ "lockedDoneBody": "Znajdziesz go w sekcji Zablokowane czaty na górze listy czatów.",
+ "lockChatRow": "Zablokuj czat",
+ "lockChatSub": "Zablokuj i ukryj ten czat na tym urządzeniu.",
+ "findCt.why": "Zobacz, kto z Twoich kontaktów już korzysta z Tamtim, aby do nich napisać i zaprosić resztę.",
+ "findCt.go": "Dalej",
+ "firstNoneHere": "Nikogo z Twoich kontaktów nie ma jeszcze w Tamtim. Zaproś rodzinę poniżej.",
+ "firstNotifyTitle": "Włącz powiadomienia",
+ "firstNotifyWhy": "Wiedz od razu, gdy rodzina do Ciebie pisze i gdy otwiera się zapieczętowany list.",
+ "firstNotifyGo": "Włącz",
+ "firstInvite": "Zaproś do Tamtim"
 }

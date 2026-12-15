@@ -149,5 +149,21 @@
  "starredSkipped": "您有 {n} 个加密聊天的星标消息未在此列出，因为服务器无法读取：请打开聊天，点按顶部的名称，在那里查看星标消息。",
  "storeLarge": "大于 5 MB",
  "pushToggle": "此手机上的通知",
- "sendToTitle": "发送给"
+ "sendToTitle": "发送给",
+ "seeAll": "查看全部",
+ "familySealedLine": "在某个日期或事件时开启的信件",
+ "lockIntroTitle": "将此聊天锁定并隐藏",
+ "lockIntroBody": "在这部手机上使用面容 ID、指纹或 PIN 打开此聊天。锁定的聊天与其他聊天分开存放，其消息不会显示在通知中。",
+ "continueWord": "继续",
+ "lockedDoneTitle": "此聊天已锁定",
+ "lockedDoneBody": "你可以在聊天列表顶部的“已锁定的聊天”中找到它。",
+ "lockChatRow": "锁定聊天",
+ "lockChatSub": "在此设备上锁定并隐藏此聊天。",
+ "findCt.why": "看看通讯录里谁已经在用 Tamtim，给他们发消息，并邀请其他人。",
+ "findCt.go": "继续",
+ "firstNoneHere": "你的联系人中还没有人在使用 Tamtim。在下方邀请你的家人。",
+ "firstNotifyTitle": "打开通知",
+ "firstNotifyWhy": "家人给你写信、封存的信件开启时，第一时间知道。",
+ "firstNotifyGo": "打开",
+ "firstInvite": "邀请加入 Tamtim"
 }

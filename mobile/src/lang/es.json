@@ -149,5 +149,21 @@
  "starredSkipped": "Los mensajes destacados de {n} de tus chats cifrados no aparecen aquí, porque el servidor no puede leerlos: abre el chat, toca el nombre de arriba y elige allí los mensajes destacados.",
  "storeLarge": "Más de 5 MB",
  "pushToggle": "Notificaciones en este teléfono",
- "sendToTitle": "Enviar a"
+ "sendToTitle": "Enviar a",
+ "seeAll": "Ver todo",
+ "familySealedLine": "Cartas que se abren en una fecha o en un acontecimiento",
+ "lockIntroTitle": "Mantener este chat bloqueado y oculto",
+ "lockIntroBody": "Usa Face ID, tu huella o tu PIN para abrir este chat en este teléfono. Los chats bloqueados se guardan aparte y sus mensajes no aparecen en las notificaciones.",
+ "continueWord": "Continuar",
+ "lockedDoneTitle": "Este chat está bloqueado",
+ "lockedDoneBody": "Lo encontrarás en Chats bloqueados, arriba de tu lista de chats.",
+ "lockChatRow": "Bloquear chat",
+ "lockChatSub": "Bloquea y oculta este chat en este dispositivo.",
+ "findCt.why": "Mira quién de tus contactos ya usa Tamtim, para escribirles e invitar al resto.",
+ "findCt.go": "Continuar",
+ "firstNoneHere": "Ninguno de tus contactos está aún en Tamtim. Invita a tu familia abajo.",
+ "firstNotifyTitle": "Activa las notificaciones",
+ "firstNotifyWhy": "Entérate en cuanto tu familia te escriba y cuando se abra una carta sellada.",
+ "firstNotifyGo": "Activar",
+ "firstInvite": "Invitar a Tamtim"
 }

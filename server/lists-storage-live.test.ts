@@ -160,6 +160,29 @@ test('the large files list is the biggest single files in my own chats, and nobo
   assert.deepEqual(after.map(r => r.messageId), [big], 'a deleted message drops out');
 });
 
+test('locking a chat unpins it: a locked chat lives only in the Locked chats folder', async () => {
+  const { a, id } = await group('المثبتة');
+  await call(a.cookie, `/api/circles/${id}/prefs`, 'PATCH', { pinned: true });
+  assert.equal(((await call(a.cookie, '/api/circles')).json as any[]).find(c => c.id === id).pinned, true);
+  await call(a.cookie, `/api/circles/${id}/prefs`, 'PATCH', { locked: true });
+  const row = ((await call(a.cookie, '/api/circles')).json as any[]).find(c => c.id === id);
+  assert.deepEqual([row.locked, row.pinned], [true, false]);
+  await call(a.cookie, `/api/circles/${id}/prefs`, 'PATCH', { locked: false });
+  assert.equal(((await call(a.cookie, '/api/circles')).json as any[]).find(c => c.id === id).pinned, false, 'and it stays unpinned after the lock is removed');
+});
+
+test('a chat I locked stays out of Storage, for me only: its name and files show only behind the lock', async () => {
+  const { a, b, id } = await group('المقفلة');
+  const big = await attach(a, id, 'video', 60_000_000, 1);
+  assert.equal((await call(a.cookie, `/api/circles/${id}/prefs`, 'PATCH', { locked: true })).status, 200);
+  const chats = (await call(a.cookie, '/api/storage/chats')).json as any[];
+  assert.ok(!chats.some(r => r.id === id), 'not in my storage list');
+  const large = (await call(a.cookie, '/api/storage/large')).json as any[];
+  assert.ok(!large.some(r => r.messageId === big), 'not in my large files');
+  const theirs = (await call(b.cookie, '/api/storage/large')).json as any[];
+  assert.ok(theirs.some(r => r.messageId === big), 'the lock is mine alone: the other member still sees it');
+});
+
 test('a clear-out counts before it deletes, is for managers only, and never touches the family archive', async () => {
   const { a, b, id } = await group('التنظيف');
   const fresh = await attach(a, id, 'image', 5_000_000, 1);

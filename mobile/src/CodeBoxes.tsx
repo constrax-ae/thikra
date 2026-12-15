@@ -11,8 +11,9 @@ import { font, move, usePalette } from './theme';
  * places are a picture of what was typed; the line of the next one to fill is green.
  */
 export function CodeBoxes(
-  { value, onChange, disabled, invalid, label, autoFocus = true, secure }:
-  { value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean; label: string; autoFocus?: boolean; /** A PIN: dots instead of digits. */ secure?: boolean },
+  { value, onChange, disabled, invalid, label, autoFocus = true, secure, focusKey = 0 }:
+  { value: string; onChange: (v: string) => void; disabled?: boolean; invalid?: boolean; label: string; autoFocus?: boolean; /** A PIN: dots instead of digits. */ secure?: boolean;
+    /** Raised to bring the keyboard up later (after Face ID gives way to the PIN). */ focusKey?: number },
 ) {
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const [focused, setFocused] = useState(false);
@@ -29,6 +30,11 @@ export function CodeBoxes(
     const id = setTimeout(summon, 450);
     return () => clearTimeout(id);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focusKey) return;
+    const id = setTimeout(summon, 350);   // once the system's Face ID window has gone
+    return () => clearTimeout(id);
+  }, [focusKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={summon}>

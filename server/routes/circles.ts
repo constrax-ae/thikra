@@ -52,7 +52,7 @@ app.get('/api/circles', c => {
     }
     const { lastId, ...rest } = r;
     return {
-      ...rest, request: r.request === 1, encrypted: !!r.encrypted, locked: !!r.locked, mentioned: !!r.mentioned, pinned: !!r.pinnedAt, muted: !!r.muted, archived: !!r.archived, favourite: !!r.favourite, markedUnread: !!r.markedUnread,
+      ...rest, request: r.request === 1, encrypted: !!r.encrypted, locked: !!r.locked, mentioned: !!r.mentioned, pinned: !!r.pinnedAt && !r.locked, muted: !!r.muted, archived: !!r.archived, favourite: !!r.favourite, markedUnread: !!r.markedUnread,
       // A locked chat shows nothing of what was said: no text, no kind (the person asked for it to stay out of sight).
       lastMessage: m && !m.deleted && !r.locked ? (m.body || m.transcript || null) : null,   // kept for older clients
       lastKind: r.locked ? null : lastKind, lastText: m && !m.deleted && !r.locked ? (m.body || m.transcript || '') : '', lastAt: m?.created_at ?? r.createdAt,
@@ -98,6 +98,8 @@ app.patch('/api/circles/:id/prefs', async c => {
     const v = flag(key);
     if (v !== null) run(`UPDATE chat_prefs SET ${col} = ? WHERE user_id = ? AND circle_id = ?`, v, a.user.id, a.circleId);
   }
+  // A locked chat lives only in the Locked chats folder, so it cannot stay pinned at the top of the list (as WhatsApp).
+  if (b.locked === true) run('UPDATE chat_prefs SET pinned_at = NULL WHERE user_id = ? AND circle_id = ?', a.user.id, a.circleId);
   return c.json({ ok: true });
 });
 app.post('/api/circles', async c => {

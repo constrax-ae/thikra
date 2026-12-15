@@ -149,5 +149,21 @@
  "starredSkipped": "Hindi nakalista rito ang mga naka-star na mensahe sa {n} sa mga naka-encrypt mong chat dahil hindi ito nababasa ng server: buksan ang chat, i-tap ang pangalan sa itaas at piliin doon ang mga naka-star na mensahe.",
  "storeLarge": "Mas malaki sa 5 MB",
  "pushToggle": "Mga notification sa teleponong ito",
- "sendToTitle": "Ipadala sa"
+ "sendToTitle": "Ipadala sa",
+ "seeAll": "Tingnan lahat",
+ "familySealedLine": "Mga liham na bubukas sa petsa o sa isang pangyayari",
+ "lockIntroTitle": "Panatilihing naka-lock at nakatago ang chat na ito",
+ "lockIntroBody": "Gamitin ang Face ID, fingerprint o iyong PIN para buksan ang chat na ito sa teleponong ito. Hiwalay ang mga naka-lock na chat sa iba mong chat, at hindi lumalabas ang mga mensahe nila sa mga notification.",
+ "continueWord": "Magpatuloy",
+ "lockedDoneTitle": "Naka-lock ang chat na ito",
+ "lockedDoneBody": "Makikita mo ito sa Mga naka-lock na chat sa itaas ng listahan ng chat.",
+ "lockChatRow": "I-lock ang chat",
+ "lockChatSub": "I-lock at itago ang chat na ito sa device na ito.",
+ "findCt.why": "Tingnan kung sino sa iyong mga contact ang gumagamit na ng Tamtim, para ma-message mo sila at maimbitahan ang iba.",
+ "findCt.go": "Magpatuloy",
+ "firstNoneHere": "Wala pa sa mga contact mo ang nasa Tamtim. Imbitahan ang pamilya mo sa ibaba.",
+ "firstNotifyTitle": "I-on ang mga notification",
+ "firstNotifyWhy": "Malaman agad kapag sumulat ang pamilya mo, at kapag bumukas ang isang selyadong liham.",
+ "firstNotifyGo": "I-on",
+ "firstInvite": "Imbitahan sa Tamtim"
 }

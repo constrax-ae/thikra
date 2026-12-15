@@ -149,5 +149,21 @@
  "starredSkipped": "Les messages importants de {n} de vos discussions chiffrées ne figurent pas ici, car le serveur ne peut pas les lire : ouvrez la discussion, touchez le nom en haut, puis les messages importants.",
  "storeLarge": "Plus de 5 Mo",
  "pushToggle": "Notifications sur ce téléphone",
- "sendToTitle": "Envoyer à"
+ "sendToTitle": "Envoyer à",
+ "seeAll": "Tout voir",
+ "familySealedLine": "Des lettres qui s'ouvrent à une date ou lors d'un événement",
+ "lockIntroTitle": "Garder cette discussion verrouillée et masquée",
+ "lockIntroBody": "Utilisez Face ID, votre empreinte ou votre code pour ouvrir cette discussion sur ce téléphone. Les discussions verrouillées sont séparées des autres et leurs messages n’apparaissent pas dans les notifications.",
+ "continueWord": "Continuer",
+ "lockedDoneTitle": "Cette discussion est verrouillée",
+ "lockedDoneBody": "Vous la trouverez dans Discussions verrouillées, en haut de votre liste.",
+ "lockChatRow": "Verrouiller la discussion",
+ "lockChatSub": "Verrouiller et masquer cette discussion sur cet appareil.",
+ "findCt.why": "Voyez qui, parmi vos contacts, utilise déjà Tamtim, pour leur écrire et inviter les autres.",
+ "findCt.go": "Continuer",
+ "firstNoneHere": "Aucun de vos contacts n’est encore sur Tamtim. Invitez votre famille ci-dessous.",
+ "firstNotifyTitle": "Activer les notifications",
+ "firstNotifyWhy": "Sachez dès que votre famille vous écrit, et quand une lettre scellée s’ouvre.",
+ "firstNotifyGo": "Activer",
+ "firstInvite": "Inviter sur Tamtim"
 }

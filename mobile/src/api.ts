@@ -1,4 +1,4 @@
-import { Linking, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { API_URL } from './config';
 
@@ -74,7 +74,8 @@ export interface Chat { id: number; kind: 'circle' | 'group' | 'direct'; name: s
   /** Set by the chat list's "Bring everyone closer" card: open this chat straight on its invite. */
   openInvite?: boolean;
   /** Set by the Memory tab: open this circle straight on its archive. */
-  openArchive?: boolean }
+  openArchive?: boolean;
+  /** Open on the chat's info page (the Family tab's "See all"). */ openInfo?: boolean }
 export interface Attachment { id: number; kind: 'image' | 'video' | 'file'; name: string | null; w: number | null; h: number | null; thumb: number | null;
   mime?: string; size?: number;
   /** An encrypted chat: the server holds ciphertext; `k` is the file's key, `hash` what the server must hand back, `thumb` the preview made on the sender's phone. */
@@ -241,7 +242,8 @@ export async function apiForm<T = any>(path: string, form: FormData): Promise<T>
  */
 export async function openBook(circleId: number, year: number, lang: string) {
   const { url } = await api<{ url: string }>(`/circles/${circleId}/book-link`, { body: { year, lang } });
-  await Linking.openURL(`${API_URL}${url}`);
+  const { openWeb } = await import('./browser');
+  await openWeb(`${API_URL}${url}`);
 }
 
 /**

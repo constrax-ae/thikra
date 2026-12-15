@@ -15,6 +15,7 @@ import type { Card, LinkPreview } from '../../core/chat-types';
 import { api, ApiError, mediaSource } from './api';
 import { Storage } from 'expo-sqlite/kv-store';
 import { toast } from './feedback';
+import { openWeb } from './browser';
 import { locale, ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { isSharing, onShareChange, stopSharing } from './livelocation';
@@ -308,7 +309,7 @@ export function LinkCard({ url, title, description, site, image, mine, p, onRemo
   return (
     <View style={{ flexDirection: 'row', borderRadius: radius.md, overflow: 'hidden', borderStartWidth: 4, borderStartColor: mine ? `${p.mineInk}55` : p.green,
       backgroundColor: mine ? '#0000000d' : p.greenSoft, marginTop: onRemove ? 0 : 6, minWidth: 220 }}>
-      <Pressable onPress={() => { Linking.openURL(url).catch(() => toast(t.failed)); }} onLongPress={onLongPress ?? (() => {})} delayLongPress={280} accessibilityRole="link" accessibilityLabel={`${title}, ${host}`}
+      <Pressable onPress={() => { openWeb(url, p.green).catch(() => toast(t.failed)); }} onLongPress={onLongPress ?? (() => {})} delayLongPress={280} accessibilityRole="link" accessibilityLabel={`${title}, ${host}`}
         style={({ pressed }) => ({ flex: 1, flexDirection: 'row', opacity: pressed ? 0.8 : 1 })}>
         {image && <Image source={mediaSource(image)} style={{ width: 76, height: 76 }} resizeMode="cover" />}
         <View style={{ flex: 1, minWidth: 0, paddingHorizontal: space.md, paddingVertical: space.sm, gap: 2 }}>

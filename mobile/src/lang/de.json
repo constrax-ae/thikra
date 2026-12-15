@@ -149,5 +149,21 @@
  "starredSkipped": "Markierte Nachrichten aus {n} deiner verschlüsselten Chats stehen hier nicht, weil der Server sie nicht lesen kann: Öffne den Chat, tippe oben auf den Namen und wähle dort die markierten Nachrichten.",
  "storeLarge": "Größer als 5 MB",
  "pushToggle": "Mitteilungen auf diesem Telefon",
- "sendToTitle": "Senden an"
+ "sendToTitle": "Senden an",
+ "seeAll": "Alle ansehen",
+ "familySealedLine": "Briefe, die sich an einem Datum oder bei einem Ereignis öffnen",
+ "lockIntroTitle": "Diesen Chat gesperrt und verborgen halten",
+ "lockIntroBody": "Öffne diesen Chat auf diesem Telefon mit Face ID, Fingerabdruck oder deiner PIN. Gesperrte Chats werden getrennt aufbewahrt, und ihre Nachrichten erscheinen nicht in Mitteilungen.",
+ "continueWord": "Weiter",
+ "lockedDoneTitle": "Dieser Chat ist gesperrt",
+ "lockedDoneBody": "Du findest ihn unter Gesperrte Chats oben in deiner Chatliste.",
+ "lockChatRow": "Chat sperren",
+ "lockChatSub": "Diesen Chat auf diesem Gerät sperren und verbergen.",
+ "findCt.why": "Sieh nach, wer aus deinen Kontakten Tamtim schon nutzt, um ihnen zu schreiben und die anderen einzuladen.",
+ "findCt.go": "Weiter",
+ "firstNoneHere": "Noch keiner deiner Kontakte ist bei Tamtim. Lade deine Familie unten ein.",
+ "firstNotifyTitle": "Mitteilungen aktivieren",
+ "firstNotifyWhy": "Erfahre sofort, wenn deine Familie dir schreibt und wenn sich ein versiegelter Brief öffnet.",
+ "firstNotifyGo": "Aktivieren",
+ "firstInvite": "Zu Tamtim einladen"
 }

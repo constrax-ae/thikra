@@ -162,6 +162,30 @@ Memory stays under them.
 
 ---
 
+## 5a. Android, checked on the emulator 15 Dec 👁 (Pixel 9 Pro XL, light, dark, Arabic)
+
+Android-only changes (behind `Platform.OS === 'android'`; the iPhone is unchanged).
+
+- [x] Chat list top bar: green "Tamtim", camera, ⋮ (camera added)
+- [x] ⋮ opens a small drop-down at the top corner, not a bottom sheet (`DropMenu` in `ui.tsx`); also the chat's ⋮
+- [x] Long press on a chat selects it: tick on the picture, top bar becomes back, count, pin, mute, archive, ⋮
+  (mark unread, favourite, lock); tap more rows to add them; back key clears
+- [x] Loading placeholder matches the list (round pictures, pill chips, no headings)
+- [x] Settings: plain list, no chevrons, no grey bands, a line under each row saying what is inside; inner pages
+  show their setting under the name; top bar title in plain large type with no line under it
+- [x] Family tab: plain top-bar title and + icon; each family a white block with no lines (like communities)
+- [x] New chat: no lines between rows
+- [x] Open chat: fixed the time being drawn twice in every bubble (Android drew the hidden spacer); box sits a
+  little above the navigation bar
+- [x] Long press on a message: top bar with back, count, reply, star, delete, forward, copy, ⋮ (info, edit,
+  select, pin, remind, archive, report); reactions above the message
+- [x] Attach: a rounded card floating above the box, coloured round icons, three to a row (file, camera, photo,
+  location, contact, poll)
+- [x] Photo viewer, emoji panel: seen, fine
+- [ ] Emoji button should turn into a keyboard icon while the panel is open; panel tabs sit at the bottom on Android
+- [ ] Not yet looked at on Android: sign-in steps, splash animation, voice recording bar, polls, photo send screen,
+  video player, contact/group info, Starred, Storage, Broadcast, Sealed, Import, family record
+
 ## 6. Website
 
 Not looked at today. Known from the code: wide screens already show the list beside the open chat, and calls are

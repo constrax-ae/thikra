@@ -149,5 +149,21 @@
  "starredSkipped": "I messaggi importanti di {n} delle tue chat cifrate non sono elencati qui, perché il server non può leggerli: apri la chat, tocca il nome in alto e scegli lì i messaggi importanti.",
  "storeLarge": "Più di 5 MB",
  "pushToggle": "Notifiche su questo telefono",
- "sendToTitle": "Invia a"
+ "sendToTitle": "Invia a",
+ "seeAll": "Vedi tutto",
+ "familySealedLine": "Lettere che si aprono in una data o a un evento",
+ "lockIntroTitle": "Tieni questa chat bloccata e nascosta",
+ "lockIntroBody": "Usa Face ID, l’impronta o il tuo PIN per aprire questa chat su questo telefono. Le chat bloccate restano separate dalle altre e i loro messaggi non compaiono nelle notifiche.",
+ "continueWord": "Continua",
+ "lockedDoneTitle": "Questa chat è bloccata",
+ "lockedDoneBody": "La trovi in Chat bloccate, in cima all’elenco delle chat.",
+ "lockChatRow": "Blocca chat",
+ "lockChatSub": "Blocca e nascondi questa chat su questo dispositivo.",
+ "findCt.why": "Scopri chi tra i tuoi contatti usa già Tamtim, per scrivergli e invitare gli altri.",
+ "findCt.go": "Continua",
+ "firstNoneHere": "Nessuno dei tuoi contatti è ancora su Tamtim. Invita la tua famiglia qui sotto.",
+ "firstNotifyTitle": "Attiva le notifiche",
+ "firstNotifyWhy": "Sappi subito quando la tua famiglia ti scrive e quando si apre una lettera sigillata.",
+ "firstNotifyGo": "Attiva",
+ "firstInvite": "Invita su Tamtim"
 }

@@ -97,7 +97,7 @@ function KnownRow({ person, second, right, onPress }: { person: { id: number; na
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={person.name}
       style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
       <Avatar name={person.name} size={44} photo={avatarSource(person.id, person.avatarAt)} />
-      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
           {!!second && <Muted numberOfLines={1} style={{ fontSize: 14 }}>{iso(second)}</Muted>}
@@ -109,7 +109,7 @@ function KnownRow({ person, second, right, onPress }: { person: { id: number; na
 }
 
 /** A number with no account: Invite, then SMS or WhatsApp (the only thing we can offer them is the link). */
-function InviteRow({ person, text }: { person: Unknown; text: string }) {
+export function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
   const [open, setOpen] = useState(false);
   const digits = person.e164.replace(/[^\d+]/g, '');
@@ -119,7 +119,7 @@ function InviteRow({ person, text }: { person: Unknown; text: string }) {
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${t.contacts.invite} ${person.name}`}
         style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
         <Avatar name={person.name} size={44} />
-        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
             <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
@@ -298,9 +298,12 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}><PageBar title={title} onBack={back} /></View>
-        {picking && (
-          <Pressable onPress={() => step('name')} accessibilityRole="button" hitSlop={8} style={{ position: 'absolute', end: space.lg, height: 44, justifyContent: 'center' }}>
-            <Txt weight="medium" color="green" style={{ fontSize: 17 }}>{t.next}</Txt>
+        {(picking || view === 'name') && (
+          // Next, then Create, in the corner of the bar, as WhatsApp has them.
+          <Pressable onPress={() => { if (picking) step('name'); else if (name.trim() && !busy) void create(); }} accessibilityRole="button" accessibilityState={{ disabled: view === 'name' && (!name.trim() || busy) }} hitSlop={8}
+            style={{ position: 'absolute', end: space.lg, height: 44, justifyContent: 'center' }}>
+            {view === 'name' && busy ? <ActivityIndicator color={p.green} />
+              : <Txt weight="medium" style={{ fontSize: 17, color: view === 'name' && !name.trim() ? p.muted : p.green }}>{picking ? t.next : t.create}</Txt>}
           </Pressable>
         )}
       </View>
@@ -333,7 +336,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                   <Pressable key={label} onPress={press} accessibilityRole="button" accessibilityLabel={label}
                     style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
                     <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: ios ? p.greenSoft : p.brand }}><Icon name={icon} size={22} color={ios ? p.onSoft : p.onBrand} /></View>
-                    <View style={{ flex: 1, minHeight: 58, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}><Txt style={{ fontSize: 17 }}>{label}</Txt></View>
+                    <View style={{ flex: 1, minHeight: 58, justifyContent: 'center', borderBottomWidth: Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}><Txt style={{ fontSize: 17 }}>{label}</Txt></View>
                   </Pressable>
                 ))}
                 {!!typed && <Row icon="phone" action label={typed} sub={t.startChat} onPress={() => { void submit('number', typed); }} />}
@@ -368,11 +371,12 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
       {view === 'name' && (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: p.inset }} contentContainerStyle={{ flexGrow: 1, padding: space.lg, gap: space.xl, paddingBottom: Math.max(inset.bottom, space.lg) }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-              <Pressable onPress={() => { void pickPhoto(); }} accessibilityRole="button" accessibilityLabel={t.changePhoto} style={{ width: 64, height: 64, borderRadius: 32, overflow: 'hidden', backgroundColor: p.card, alignItems: 'center', justifyContent: 'center' }}>
-                {photo ? <Image source={{ uri: photo.uri }} style={{ width: 64, height: 64 }} /> : <Icon name="camera" size={26} color={p.green} />}
+            {/* WhatsApp's: the photo and the name together in one white card, no underline. */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 14, backgroundColor: p.card }}>
+              <Pressable onPress={() => { void pickPhoto(); }} accessibilityRole="button" accessibilityLabel={t.changePhoto} style={{ width: 56, height: 56, borderRadius: 28, overflow: 'hidden', backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}>
+                {photo ? <Image source={{ uri: photo.uri }} style={{ width: 56, height: 56 }} /> : <Icon name="camera" size={24} color={p.muted} />}
               </Pressable>
-              <View style={{ flex: 1, borderBottomWidth: 2, borderBottomColor: p.brand }}>
+              <View style={{ flex: 1 }}>
                 <TextInput value={name} onChangeText={setName} autoFocus maxLength={60} placeholder={kind === 'group' ? t.groupNameHint : t.circleName} accessibilityLabel={kind === 'group' ? t.groupNameHint : t.circleName}
                   placeholderTextColor={p.muted} selectionColor={p.brand} returnKeyType="done" onSubmitEditing={() => { void create(); }}
                   style={{ height: 48, fontSize: 18, ...font.regular, color: p.ink, textAlign: isRtl ? 'right' : 'left' }} />
@@ -391,8 +395,6 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                 </View>
               </Group>
             )}
-            <View style={{ flex: 1 }} />
-            <Button label={t.create} onPress={() => { void create(); }} busy={busy} disabled={!name.trim()} style={pill} />
           </ScrollView>
         </KeyboardAvoidingView>
       )}

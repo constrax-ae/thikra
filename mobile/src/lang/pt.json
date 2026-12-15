@@ -149,5 +149,21 @@
  "starredSkipped": "As mensagens favoritas de {n} das suas conversas encriptadas não aparecem aqui, porque o servidor não as consegue ler: abra a conversa, toque no nome em cima e escolha lá as mensagens favoritas.",
  "storeLarge": "Maiores que 5 MB",
  "pushToggle": "Notificações neste telefone",
- "sendToTitle": "Enviar para"
+ "sendToTitle": "Enviar para",
+ "seeAll": "Ver tudo",
+ "familySealedLine": "Cartas que se abrem numa data ou num acontecimento",
+ "lockIntroTitle": "Manter esta conversa trancada e oculta",
+ "lockIntroBody": "Use o Face ID, a impressão digital ou o seu PIN para abrir esta conversa neste telefone. As conversas trancadas ficam separadas das outras e as mensagens não aparecem nas notificações.",
+ "continueWord": "Continuar",
+ "lockedDoneTitle": "Esta conversa está trancada",
+ "lockedDoneBody": "Você a encontra em Conversas trancadas, no topo da sua lista.",
+ "lockChatRow": "Trancar conversa",
+ "lockChatSub": "Trancar e ocultar esta conversa neste dispositivo.",
+ "findCt.why": "Veja quem dos seus contatos já usa o Tamtim, para mandar mensagem e convidar os outros.",
+ "findCt.go": "Continuar",
+ "firstNoneHere": "Nenhum dos seus contatos está no Tamtim ainda. Convide sua família abaixo.",
+ "firstNotifyTitle": "Ative as notificações",
+ "firstNotifyWhy": "Saiba na hora quando sua família escrever e quando uma carta selada abrir.",
+ "firstNotifyGo": "Ativar",
+ "firstInvite": "Convidar para o Tamtim"
 }

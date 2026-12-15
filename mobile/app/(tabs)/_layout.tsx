@@ -26,6 +26,10 @@ export default function TabsLayout() {
     return (
       <NativeTabs tintColor={p.ink} iconColor={{ default: p.muted, selected: p.ink }} badgeBackgroundColor={p.brand}
         labelStyle={{ default: { color: p.muted }, selected: { color: p.ink } }} minimizeBehavior="never">
+        <NativeTabs.Trigger name="memories">
+          <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' }} />
+          <NativeTabs.Trigger.Label>{wide(t.memoryTitle)}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
         <NativeTabs.Trigger name="memory">
           <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
           <NativeTabs.Trigger.Label>{wide(t.tabFamily)}</NativeTabs.Trigger.Label>
@@ -53,6 +57,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" />
       <Tabs.Screen name="memory" options={{ sceneStyle: { backgroundColor: p.inset } }} />
       <Tabs.Screen name="you" options={{ sceneStyle: { backgroundColor: p.inset } }} />
+      {/* The iPhone's Memory tab; on Android the timeline sits on the Family tab. */}
+      <Tabs.Screen name="memories" options={{ href: null }} />
     </Tabs>
   );
 }

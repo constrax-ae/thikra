@@ -2,7 +2,7 @@
 // its own page. One page for a person, a group and a family circle; what a kind does not have is simply not there.
 // The rules (who may change what) are the server's; only what it allows is shown.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type CircleDetail, type Me, type Member } from './api';
 import { openDirect } from './e2ee';
@@ -152,7 +152,11 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
 
       <Group>
         {!family && <Row icon="clock" label={t.priv.disappearing} value={timer} onPress={() => setPage('timer')} />}
-        <Row icon="lock" label={d.locked ? t.priv.unlockChat : t.priv.lockChat} onPress={() => onLock(!d.locked)} />
+        {/* As WhatsApp's: a switch, with what it does under it. */}
+        <Row icon="lock" label={t.lockChatRow} sub={t.lockChatSub} onPress={() => onLock(!d.locked)}
+          // The switch only shows the state: a tap on the row (or on it) opens the lock sheet first, and the switch turns on
+          // once the chat is really locked, instead of flicking on and back while the sheet comes up.
+          right={<View pointerEvents="none"><Switch value={!!d.locked} accessibilityLabel={t.lockChatRow} trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} /></View>} />
         {manager && !direct && <Row icon="shield" label={t.groupPermissions} value={d.joinRequests ? String(d.joinRequests) : undefined} onPress={() => setPage('permissions')} />}
         {family && <Row icon="storage" label={t.rowStorage} onPress={() => setPage('storage')} />}
         <Row icon="key" label={chat.encrypted ? t.encPrivate : t.e2ee.headerMore} sub={chat.encrypted ? (direct ? t.e2ee.headerDirect : t.e2ee.headerGroup) : family ? t.e2ee.headerCircle : undefined} onPress={onSecurity} />

@@ -149,5 +149,21 @@
  "starredSkipped": "Stjärnmärkta meddelanden i {n} av dina krypterade chattar visas inte här, eftersom servern inte kan läsa dem: öppna chatten, tryck på namnet högst upp och välj stjärnmärkta meddelanden där.",
  "storeLarge": "Större än 5 MB",
  "pushToggle": "Aviseringar på den här telefonen",
- "sendToTitle": "Skicka till"
+ "sendToTitle": "Skicka till",
+ "seeAll": "Visa alla",
+ "familySealedLine": "Brev som öppnas ett visst datum eller vid en händelse",
+ "lockIntroTitle": "Håll den här chatten låst och dold",
+ "lockIntroBody": "Använd Face ID, fingeravtryck eller din PIN-kod för att öppna chatten på den här telefonen. Låsta chattar hålls åtskilda från dina andra chattar och deras meddelanden visas inte i aviseringar.",
+ "continueWord": "Fortsätt",
+ "lockedDoneTitle": "Den här chatten är låst",
+ "lockedDoneBody": "Du hittar den under Låsta chattar högst upp i chattlistan.",
+ "lockChatRow": "Lås chatt",
+ "lockChatSub": "Lås och dölj den här chatten på den här enheten.",
+ "findCt.why": "Se vilka av dina kontakter som redan använder Tamtim, så att du kan skriva till dem och bjuda in resten.",
+ "findCt.go": "Fortsätt",
+ "firstNoneHere": "Ingen av dina kontakter finns på Tamtim än. Bjud in din familj nedan.",
+ "firstNotifyTitle": "Slå på aviseringar",
+ "firstNotifyWhy": "Få veta direkt när familjen skriver till dig och när ett förseglat brev öppnas.",
+ "firstNotifyGo": "Slå på",
+ "firstInvite": "Bjud in till Tamtim"
 }

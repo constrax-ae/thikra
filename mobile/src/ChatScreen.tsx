@@ -18,7 +18,7 @@ import { discard as discardUpload, retry as retryUpload, useUploads } from './up
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
 import { ContactSheet, LinkCard, LocationSheet, previewsOn, useLinkPreview } from './Cards';
-import { LockGate, useChatLock } from './ChatLockUi';
+import { LockGate, useChatLock, useLockFlow } from './ChatLockUi';
 import { chatLock } from './chatLock';
 import { firstLink } from '../../core/links';
 import { beginShare } from './livelocation';
@@ -43,7 +43,7 @@ import { cardWord, iso, systemText, t, locale, ltr, lang, isRtl } from './i18n';
 import { usePresence } from './presence';
 import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
-import { Avatar, Button, IconButton, Muted, Sheet, Txt, SheetRow } from './ui';
+import { Avatar, Button, DropMenu, IconButton, Muted, Sheet, Txt, SheetRow } from './ui';
 import { dur, elevation, font, radius, space, useIsDark, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 type Tab = 'chat' | 'archive' | 'settings';
@@ -94,7 +94,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // The box rides on the keyboard frame by frame (react-native-keyboard-controller); while the keyboard is up it covers the
   // home indicator / navigation bar, so the room kept for them shrinks away in step with it.
   const kb = useReanimatedKeyboardAnimation();
-  const restPad = Math.max(inset.bottom, space.sm);
+  // Android: the box floats a little above the navigation bar, as in WhatsApp for Android.
+  const restPad = Platform.OS === 'android' ? inset.bottom + 6 : Math.max(inset.bottom, space.sm);
   // Shrink only by what the keyboard really covers: a floating keyboard bar (Android) covers nothing, so the room stays.
   const barPad = useAnimatedStyle(() => ({ paddingBottom: Math.max(space.sm, restPad - Math.abs(kb.height.value)) }));
   useEffect(() => {
@@ -206,10 +207,12 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const { unlocked: unlockedNow } = useChatLock();
   const [gate, setGate] = useState<null | 'lock' | 'open'>(null);
   const lockedHere = !!(detail?.locked ?? chat.locked);
-  async function setLocked(lock: boolean) {
-    try { await api(`/circles/${chat.id}/prefs`, { method: 'PATCH', body: { locked: lock } }); await loadDetail(); toast(lock ? t.priv.lockChat : t.priv.unlockChat); }
+  async function setLocked(lock: boolean, quiet = false) {
+    try { await api(`/circles/${chat.id}/prefs`, { method: 'PATCH', body: { locked: lock } }); await loadDetail(); if (!quiet) toast(lock ? t.priv.lockChat : t.priv.unlockChat); }
     catch { toast(t.failed); }
   }
+  // Locking from chat info: what it does, then Face ID / the PIN, then "This chat is locked" (that alert says it, so no toast).
+  const lockFlow = useLockFlow<true>(() => setLocked(true, true));
   const [placing, setPlacing] = useState(false);   // the location sheet
   const [carding, setCarding] = useState(false);   // the contact sheet
   // A recording left unsent in this chat comes back, ready to listen to and send or delete (the web's voice drafts).
@@ -240,7 +243,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // Scrolled up into the past: a round "jump to the latest" button, as on the web.
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const [page, setPage] = useState<InfoPage>(chat.openInvite ? 'invite' : 'home');
-  const [tab, setTab] = useState<Tab>(chat.openInvite ? 'settings' : chat.openArchive ? 'archive' : 'chat');
+  const [tab, setTab] = useState<Tab>(chat.openInvite || chat.openInfo ? 'settings' : chat.openArchive ? 'archive' : 'chat');
   const list = useRef<FlatList<Msg>>(null);
   const sending = useRef(false);
   const lastId = useRef(0);
@@ -601,7 +604,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
 
       {tab === 'settings' ? (
         <ChatInfo chat={chat} detail={detail} me={me} page={page} setPage={setPage} reload={() => { void loadDetail(); }} presenceLine={presenceLine} blocked={blocked} onBlock={other ? toggleBlock : undefined}
-          onLock={lock => { if (!lock || chatLock.isUnlocked()) void setLocked(lock); else setGate('lock'); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
+          onLock={lock => { if (!lock) void setLocked(false); else lockFlow.start(true); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
           onSecurity={() => setSecurity(true)} onStarred={() => { setTab('chat'); setStarredOnly(true); setSearching(true); }} onCleared={() => { setTab('chat'); void reload(); toast(t.priv.clearHistory); }}
           onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} />
       ) : tab === 'archive' ? (
@@ -752,6 +755,14 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 <Txt size="small" color="danger">{t.offline}</Txt>
               </View>
             )}
+            {/* Android (WhatsApp for Android): the attach choices float in a card over the chat, just above the box. */}
+            {!ios && attachOpen && !recording && (
+              <>
+                <Pressable accessibilityLabel={t.close} onPress={() => setAttachOpen(false)} style={StyleSheet.absoluteFill} />
+                <AttachPanel floating height={0} onChoose={k => { void pickFrom(k); }} onPoll={kind !== 'direct' ? () => { setAttachOpen(false); setPolling(true); } : undefined}
+                  onLocation={() => { setAttachOpen(false); setPlacing(true); }} onContact={() => { setAttachOpen(false); setCarding(true); }} />
+              </>
+            )}
           </View>
 
           {/* @mentions: while a name is being typed after "@", the members it could be, above the box (the web's picker). */}
@@ -814,7 +825,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 image={linkPreview.found.image ? `/api/link-preview/image/${linkPreview.found.image}` : null} p={p} onRemove={linkPreview.dismiss} />
             </View>
           )}
-          <Reanimated.View style={[s.bar, attachOpen || sharing ? { paddingBottom: space.sm } : barPad]}>
+          <Reanimated.View style={[s.bar, (attachOpen && ios) || sharing ? { paddingBottom: space.sm } : barPad]}>
             {recording ? (
               <Recorder enc={enc} circleId={chat.id} draft={voiceDraft} holding={holding} end={recEnd}
                 onSent={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); void reload(); }} onCancel={() => { setRecording(false); setHolding(false); setRecEnd(null); setVoiceDraft(null); }} />
@@ -853,7 +864,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           {sharing && !recording && (
             <SharePanel height={restPad + 300} enc={enc} onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }} onEmoji={e => setText(v => v + e)} />
           )}
-          {attachOpen && !recording && (
+          {ios && attachOpen && !recording && (
             <AttachPanel height={restPad + 226} onChoose={k => { void pickFrom(k); }} onPoll={kind !== 'direct' ? () => { setAttachOpen(false); setPolling(true); } : undefined}
               onLocation={() => { setAttachOpen(false); setPlacing(true); }} onContact={() => { setAttachOpen(false); setCarding(true); }} />
           )}
@@ -880,7 +891,16 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       <InfoSheet msg={infoFor} onClose={() => setInfoFor(null)} />
       <ChatSecuritySheet open={security} onClose={() => setSecurity(false)} circle={detail} meId={me.id} encrypted={enc} />
       {/* ⋯: the few things wanted often, each a shortcut into the info pages. */}
-      <Sheet open={options} onClose={() => setOptions(false)}>
+      {Platform.OS === 'android' && <DropMenu open={options} onClose={() => setOptions(false)} items={[
+        { label: infoTitle('home', kind), onPress: () => openInfo() },
+        { label: t.searchInChat, onPress: () => setSearching(true) },
+        ...(kind === 'circle' ? [{ label: t.archiveTab, onPress: () => setTab('archive') }] : []),
+        { label: t.infoMedia, onPress: () => openInfo('media') },
+        { label: t.infoNotifications, onPress: () => openInfo('notify') },
+        ...(kind !== 'circle' ? [{ label: t.priv.disappearing, onPress: () => openInfo('timer') }] : []),
+        { label: t.priv.wallpaper, onPress: () => openInfo('wallpaper') },
+      ]} />}
+      <Sheet open={options && Platform.OS !== 'android'} onClose={() => setOptions(false)}>
         <View style={{ paddingBottom: space.sm }}>
           <SheetRow icon="you" label={infoTitle('home', kind)} onPress={() => openInfo()} />
           <SheetRow icon="search" label={t.searchInChat} onPress={() => { setOptions(false); setTimeout(() => setSearching(true), 420); }} />
@@ -891,6 +911,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           <SheetRow icon="palette" label={t.priv.wallpaper} onPress={() => openInfo('wallpaper')} />
         </View>
       </Sheet>
+      {lockFlow.ui}
       <LockGate open={gate !== null} onClose={() => { if (gate === 'open') onBack(); setGate(null); }}
         onDone={() => { const g = gate; setGate(null); if (g === 'lock') void setLocked(true); }} />
       {/* A locked chat that is not unlocked on this phone (opened from a link or a notification): nothing shows until Face ID / the PIN. */}

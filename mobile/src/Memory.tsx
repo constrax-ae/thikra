@@ -1,4 +1,5 @@
-import { useCallback, useRef, useEffect, useState } from 'react';
+import { useCallback, useRef, useEffect, useState, type ReactNode } from 'react';
+import { plainText } from '../../core/format';
 import { useFocusEffect } from 'expo-router';
 import { live } from './live';
 import { Aurora, BRAND_DEEP } from './Aurora';
@@ -7,16 +8,16 @@ import { TAB_SPACE } from './Tabs';
 
 const MEM_KEY = 'thekra.memory';
 import { alignOwn } from './textDir';
-import { Animated, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
-import { openSealed } from './nav';
-import { locale, t } from './i18n';
+import { openNewChat, openSealed } from './nav';
+import { cardWord, locale, t } from './i18n';
 import { Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
-import { elevation, radius, space, usePalette, NATIVE_DRIVER } from './theme';
+import { elevation, font, radius, space, usePalette, NATIVE_DRIVER } from './theme';
 
 export interface Entry {
   id: number; title: string; summary: string; category: string | null;
@@ -33,7 +34,10 @@ const monthOf = (iso: string) => {
  * product exists. The web's page, laid out for a phone: the timeline by month, then a card
  * per circle that opens its archive.
  */
-export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
+export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => void;
+  /** The iPhone has a Family tab and a Memory tab, each with its half of this page; Android keeps both on one page. */
+  part?: 'family' | 'memory' }) {
+  const families = part !== 'memory', memory = part !== 'family';
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const [list, setList] = useState<Entry[] | null>(null);
@@ -53,7 +57,8 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
       const saved = await Storage.getItem(MEM_KEY).then(x => (x ? JSON.parse(x) as Entry[] : null)).catch(() => null);
       setList(l => l ?? saved);
     }
-    api<Chat[]>('/circles').then(l => setCircles(l.filter(c => c.kind === 'circle'))).catch(() => {});
+    // A locked family is left out here, as on the chat list: it shows only under Locked chats, behind the lock.
+    api<Chat[]>('/circles').then(l => setCircles(l.filter(c => c.kind === 'circle' && !c.locked))).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
   // Up to date the moment it is looked at: again every time the tab is opened, and, while it is open, a moment after any
@@ -83,61 +88,67 @@ export function Memory({ onOpenCircle }: { onOpenCircle?: (c: Chat) => void }) {
   }, []);
   const open = (id: number) => { const c = circles.find(x => x.id === id); if (c) onOpenCircle?.({ ...c, openArchive: true }); };
 
+  const droid = Platform.OS === 'android';
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.inset, marginTop: inset.top }}
-      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl + TAB_SPACE, gap: space.lg }}
+      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl + TAB_SPACE, gap: Platform.OS === 'android' ? space.md : space.lg }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
 
-      <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{t.tabFamily}</Txt>
-      <Notices />
-
-      {/* The family's chats and letters first; the archive they build up is below. */}
-      <Card padded={false} style={{ overflow: 'hidden' }}>
-        {circles.map(c => (
-          <Pressable key={c.id} onPress={() => onOpenCircle?.(c)} accessibilityRole="button" accessibilityLabel={c.name}
-            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.md }, pressed && { backgroundColor: p.pressed }]}>
-            <Avatar name={c.name} kind="circle" round size={46} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.md, paddingEnd: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
-              <View style={{ flex: 1 }}>
-                <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{c.name}</Txt>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                  <AgentDot on={!!c.agentActive} />
-                  <Muted>{c.agentActive ? t.memAgentOnShort : t.memoryAgentOff}</Muted>
-                </View>
-              </View>
-              <Pressable onPress={() => onOpenCircle?.({ ...c, openArchive: true })} accessibilityRole="button" accessibilityLabel={`${t.openArchive} ${c.name}`} hitSlop={10}
-                style={{ paddingVertical: space.sm }}><Txt size="small" weight="medium" color="green">{t.openArchive}</Txt></Pressable>
-            </View>
-          </Pressable>
-        ))}
-        <Pressable onPress={() => openSealed()} accessibilityRole="button" accessibilityLabel={t.sealedTitle}
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md }, pressed && { backgroundColor: p.pressed }]}>
-          <View style={{ width: 46, alignItems: 'center' }}><Icon name="envelope" size={24} color={p.muted} /></View>
-          <Txt weight="medium" style={{ flex: 1, fontSize: 17 }}>{t.sealedTitle}</Txt>
-          <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />
-        </Pressable>
-      </Card>
-
-      <View style={{ gap: 2 }}>
-        <Txt weight="bold" accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30 }}>{t.memoryTitle}</Txt>
-        <Muted>{t.memoryIntro}</Muted>
+      {/* The large title with the green + beside it, then each family as its own section. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: droid ? 0 : space.sm, minHeight: droid ? 52 : undefined }}>
+        {/* Android (WhatsApp for Android): the tab's name as a plain top-bar title, and a plain + icon beside it. */}
+        <Txt weight={droid ? 'medium' : 'heavy'} accessibilityRole="header" style={droid ? { flex: 1, fontSize: 23, lineHeight: 32 } : { flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{families ? t.tabFamily : t.memoryTitle}</Txt>
+        {families && <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button" accessibilityLabel={t.newFamilyCircle} hitSlop={8}
+          style={({ pressed }) => droid
+            ? { width: 44, height: 44, borderRadius: 22, marginEnd: -10, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' }
+            : { width: 36, height: 36, borderRadius: 18, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 }}>
+          <Icon name="plus" size={droid ? 25 : 20} color={droid ? p.ink : p.onBrand} strokeWidth={droid ? 1.9 : 2.4} />
+        </Pressable>}
       </View>
+      {families && <Notices />}
+      {!memory && list !== null && circles.length === 0 && <MemoryEmpty noCircles />}
+
+      {families && circles.map(c => (
+        // Android (WhatsApp for Android's communities): each family is its own full-width white block, without lines.
+        <View key={c.id} style={[{ gap: space.xs }, droid && { marginHorizontal: -space.lg, paddingHorizontal: space.lg, paddingBottom: space.sm, backgroundColor: p.card }]}>
+          {/* The family's name, and "See all": its page, with everything it holds. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm }}>
+            <Txt weight="bold" numberOfLines={1} accessibilityRole="header" style={{ flex: 1, fontSize: droid ? 19 : 22, lineHeight: 28 }}>{c.name}</Txt>
+            <Pressable onPress={() => onOpenCircle?.({ ...c, openInfo: true })} accessibilityRole="button" accessibilityLabel={`${t.seeAll}, ${c.name}`} hitSlop={6}
+              style={({ pressed }) => ({ height: 34, paddingHorizontal: 16, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? p.line : p.inset === p.fill ? p.line : p.fill })}>
+              <Txt weight="medium" style={{ fontSize: 15 }}>{t.seeAll}</Txt>
+            </Pressable>
+          </View>
+          <FamilyRow face={<Avatar name={c.name} kind="circle" size={50} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />}
+            title={c.name} line={lastLine(c)} time={c.lastAt ? whenShort(c.lastAt) : ''} unread={c.unread || 0} muted={!!c.muted} onPress={() => onOpenCircle?.(c)} />
+          <FamilyRow face={<Mark icon="envelope" />} title={t.sealedTitle} line={t.familySealedLine} onPress={() => openSealed(c.id)} />
+          <FamilyRow face={<Mark icon="archive" />} title={t.archiveTab} line={c.agentActive ? t.memAgentOnShort : t.memoryAgentOff} dot={!!c.agentActive}
+            onPress={() => onOpenCircle?.({ ...c, openArchive: true })} last />
+        </View>
+      ))}
+
+      {memory && (families ? (
+        <View style={{ gap: 2 }}>
+          <Txt weight="bold" accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30 }}>{t.memoryTitle}</Txt>
+          <Muted>{t.memoryIntro}</Muted>
+        </View>
+      ) : <Muted style={{ marginTop: -space.sm }}>{t.memoryIntro}</Muted>)}
 
       {/* At a glance: how much the family has kept so far. */}
-      {!!list?.length && (
+      {memory && !!list?.length && (
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           <Summary entries={list} />
         </View>
       )}
 
-      {offline && (
+      {memory && offline && (
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Icon name="alert" size={20} color={p.danger} />
           <Txt style={{ flex: 1 }}>{t.offline}</Txt>
           <Press onPress={() => { void load(); }} label={t.upl.retry}><Txt weight="heavy" color="green">{t.upl.retry}</Txt></Press>
         </Card>
       )}
-      {list === null ? (offline ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
+      {!memory ? null : list === null ? (offline ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
         <MemoryEmpty noCircles={circles.length === 0} />
       )) : groups.map(([month, entries], gi) => (
         <View key={month}>
@@ -290,3 +301,52 @@ function MemoryEmpty({ noCircles }: { noCircles: boolean }) {
   );
 }
 
+/** One line of a family's section, as a community's groups are drawn: picture, name, a grey line, the time. */
+function FamilyRow({ face, title, line, time, unread = 0, muted, dot, onPress, last }: { face: ReactNode; title: string; line: string; time?: string; unread?: number; muted?: boolean; dot?: boolean; onPress: () => void; last?: boolean }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: pressed ? p.pressed : undefined, borderRadius: 12 })}>
+      {face}
+      <View style={{ flex: 1, minWidth: 0, minHeight: 72, justifyContent: 'center', gap: 2, borderBottomWidth: last || Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Txt weight="medium" numberOfLines={1} style={{ flex: 1, fontSize: 17 }}>{title}</Txt>
+          {!!time && <Txt style={{ fontSize: 14, color: unread && !muted ? p.green : p.muted }}>{time}</Txt>}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {dot !== undefined && <AgentDot on={dot} />}
+          <Muted numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>{line}</Muted>
+          {muted && <Icon name="mute" size={16} color={p.muted} />}
+          {unread > 0 && (
+            <View style={{ minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: muted ? p.mutedFill : p.tick }}>
+              <Txt style={{ fontSize: 12, color: p.onBrand, ...font.bold }}>{unread > 99 ? '99+' : unread}</Txt>
+            </View>
+          )}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+/** The round mark of a family's own part (its letters, its archive), as WhatsApp marks a community's announcements. */
+function Mark({ icon }: { icon: IconName }) {
+  const p = usePalette();
+  return <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={24} color={p.onSoft} /></View>;
+}
+
+/** The family chat's last message in a few words. An encrypted one cannot be read here, so it says only that there is one. */
+function lastLine(c: Chat): string {
+  if (!c.lastKind) return (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`;
+  const who = c.lastFromMe ? `${t.you}: ` : c.lastAuthor ? `${c.lastAuthor}: ` : '';
+  const what = c.lastKind === 'encrypted' ? t.encNewMessage : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice
+    : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo : c.lastKind === 'file' ? t.attachFile : plainText(c.lastText ?? '') || cardWord(c.lastKind) || '';
+  return c.lastKind === 'encrypted' ? what : who + what;
+}
+
+/** Today's time, a weekday this week, else the date, as the chat list writes it. */
+function whenShort(iso: string): string {
+  const d = new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
+  if (now.getTime() - d.getTime() < 6 * 864e5) return d.toLocaleDateString(locale(), { weekday: 'long' });
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', year: 'numeric' });
+}

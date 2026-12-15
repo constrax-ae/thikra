@@ -17,7 +17,7 @@ export async function loadChat(id: number): Promise<Chat | null> {
   if (!hit) return null;
   // Keep the one-off flags of a remembered row, but take the server's fresh numbers.
   const prev = rows.get(id);
-  const next = prev ? { ...hit, openInvite: prev.openInvite, openArchive: prev.openArchive } : hit;
+  const next = prev ? { ...hit, openInvite: prev.openInvite, openArchive: prev.openArchive, openInfo: prev.openInfo } : hit;
   rows.set(id, next);
   return next;
 }
@@ -25,5 +25,5 @@ export async function loadChat(id: number): Promise<Chat | null> {
 /** One-off flags are acted on once; clear them so coming back to the chat does not reopen the sheet. */
 export function consumeFlags(id: number): void {
   const c = rows.get(id);
-  if (c && (c.openInvite || c.openArchive)) rows.set(id, { ...c, openInvite: undefined, openArchive: undefined });
+  if (c && (c.openInvite || c.openArchive || c.openInfo)) rows.set(id, { ...c, openInvite: undefined, openArchive: undefined, openInfo: undefined });
 }

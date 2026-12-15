@@ -149,5 +149,21 @@
  "starredSkipped": "Şifreli sohbetlerinizden {n} tanesindeki yıldızlı mesajlar burada listelenmez, çünkü sunucu onları okuyamaz: sohbeti açın, üstteki ada dokunun ve oradan yıldızlı mesajları seçin.",
  "storeLarge": "5 MB'tan büyük",
  "pushToggle": "Bu telefonda bildirimler",
- "sendToTitle": "Gönder"
+ "sendToTitle": "Gönder",
+ "seeAll": "Tümünü gör",
+ "familySealedLine": "Bir tarihte ya da bir olayda açılan mektuplar",
+ "lockIntroTitle": "Bu sohbeti kilitli ve gizli tut",
+ "lockIntroBody": "Bu sohbeti bu telefonda açmak için Face ID, parmak izi veya PIN’inizi kullanın. Kilitli sohbetler diğerlerinden ayrı tutulur ve mesajları bildirimlerde görünmez.",
+ "continueWord": "Devam",
+ "lockedDoneTitle": "Bu sohbet kilitlendi",
+ "lockedDoneBody": "Sohbet listenizin en üstündeki Kilitli sohbetler bölümünde bulabilirsiniz.",
+ "lockChatRow": "Sohbeti kilitle",
+ "lockChatSub": "Bu sohbeti bu cihazda kilitle ve gizle.",
+ "findCt.why": "Kişilerinizden kimlerin Tamtim kullandığını görün; onlara mesaj atın, diğerlerini davet edin.",
+ "findCt.go": "Devam",
+ "firstNoneHere": "Kişilerinizden henüz kimse Tamtim’de değil. Ailenizi aşağıdan davet edin.",
+ "firstNotifyTitle": "Bildirimleri aç",
+ "firstNotifyWhy": "Aileniz size yazdığı anda ve mühürlü bir mektup açıldığında haberiniz olsun.",
+ "firstNotifyGo": "Aç",
+ "firstInvite": "Tamtim’e davet et"
 }

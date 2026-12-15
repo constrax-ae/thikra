@@ -149,5 +149,21 @@
  "starredSkipped": "Berichten met ster in {n} van je versleutelde chats staan hier niet, omdat de server ze niet kan lezen: open de chat, tik bovenaan op de naam en kies daar de berichten met ster.",
  "storeLarge": "Groter dan 5 MB",
  "pushToggle": "Meldingen op deze telefoon",
- "sendToTitle": "Versturen naar"
+ "sendToTitle": "Versturen naar",
+ "seeAll": "Alles bekijken",
+ "familySealedLine": "Brieven die opengaan op een datum of bij een gebeurtenis",
+ "lockIntroTitle": "Deze chat vergrendeld en verborgen houden",
+ "lockIntroBody": "Gebruik Face ID, je vingerafdruk of je pincode om deze chat op deze telefoon te openen. Vergrendelde chats staan los van je andere chats en hun berichten verschijnen niet in meldingen.",
+ "continueWord": "Doorgaan",
+ "lockedDoneTitle": "Deze chat is vergrendeld",
+ "lockedDoneBody": "Je vindt hem bij Vergrendelde chats, bovenaan je chatlijst.",
+ "lockChatRow": "Chat vergrendelen",
+ "lockChatSub": "Vergrendel en verberg deze chat op dit apparaat.",
+ "findCt.why": "Zie wie van je contacten Tamtim al gebruikt, zodat je ze een bericht kunt sturen en de rest kunt uitnodigen.",
+ "findCt.go": "Doorgaan",
+ "firstNoneHere": "Nog geen van je contacten zit op Tamtim. Nodig hieronder je familie uit.",
+ "firstNotifyTitle": "Meldingen aanzetten",
+ "firstNotifyWhy": "Weet meteen wanneer je familie je schrijft en wanneer een verzegelde brief opengaat.",
+ "firstNotifyGo": "Aanzetten",
+ "firstInvite": "Uitnodigen voor Tamtim"
 }

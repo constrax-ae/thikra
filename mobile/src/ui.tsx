@@ -1,4 +1,4 @@
-import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
@@ -305,10 +305,29 @@ export function SectionLabel({ children, style }: { children: ReactNode; style?:
  * A block of plain rows, the way each phone's own settings (and WhatsApp's) draw them: on the iPhone a rounded white card
  * with thin lines between its rows; on Android the rows run the full width with space between blocks.
  */
+/**
+ * Android settings pages: WhatsApp for Android draws them as one plain list on the page, with a thin line between blocks
+ * and grey headings, instead of bands. Wrapped round Settings and its inner pages; contact info keeps its bands.
+ */
+const PlainCtx = createContext(false);
+export function PlainGroups({ children }: { children: ReactNode }) {
+  return <PlainCtx.Provider value={Platform.OS === 'android'}>{children}</PlainCtx.Provider>;
+}
+
 export function Group({ children, title, note, style }: { children: ReactNode; title?: string; note?: string; style?: StyleProp<ViewStyle> }) {
   const p = usePalette();
   const ios = Platform.OS !== 'android';
+  const plain = useContext(PlainCtx);
   const rows = Children.toArray(children);
+  if (plain) {
+    return (
+      <View style={[{ marginHorizontal: -space.lg, paddingBottom: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }, style]}>
+        {!!title && <Txt style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg + 2, paddingTop: space.md, paddingBottom: 4, ...font.medium }}>{title}</Txt>}
+        {rows}
+        {!!note && <Muted style={{ fontSize: 13.5, lineHeight: 19, paddingHorizontal: space.lg + 2, paddingTop: 4 }}>{note}</Muted>}
+      </View>
+    );
+  }
   return (
     <View style={style}>
       {!!title && <Txt style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: ios ? space.lg : space.xs, paddingBottom: 7 }}>{title}</Txt>}
@@ -325,15 +344,18 @@ export function Row({ icon, label, sub, value, onPress, danger, action, right }:
   /** Does something rather than opens something: green words, no chevron. */ action?: boolean; right?: ReactNode }) {
   const p = usePalette();
   const ink = danger ? p.danger : action ? p.green : p.ink;
+  // Android (WhatsApp for Android): no chevrons, and what a row is set to is written under its name.
+  const android = Platform.OS === 'android';
+  const under = android ? [sub, value].filter(Boolean).join(' · ') : sub;
   const inner = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg, paddingVertical: 9 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: android ? space.lg + 4 : space.md, minHeight: android ? 56 : 50, paddingHorizontal: android ? space.lg + 2 : space.lg, paddingVertical: android ? 11 : 9 }}>
       {icon && <View style={{ width: 26, alignItems: 'center' }}><Icon name={icon} size={23} color={danger || action ? ink : p.muted} /></View>}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Txt style={{ fontSize: 17, lineHeight: 22, color: ink }}>{label}</Txt>
-        {!!sub && <Muted style={{ fontSize: 13.5, lineHeight: 18 }}>{sub}</Muted>}
+        <Txt style={{ fontSize: android ? 16.5 : 17, lineHeight: 22, color: ink }}>{label}</Txt>
+        {!!under && <Muted style={{ fontSize: android ? 14 : 13.5, lineHeight: android ? 19 : 18 }}>{under}</Muted>}
       </View>
-      {!!value && <Txt numberOfLines={1} style={{ fontSize: 16, color: p.muted, maxWidth: '45%' }}>{value}</Txt>}
-      {right ?? (onPress && !danger && !action ? <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} /> : null)}
+      {!android && !!value && <Txt numberOfLines={1} style={{ fontSize: 16, color: p.muted, maxWidth: '45%' }}>{value}</Txt>}
+      {right ?? (!android && onPress && !danger && !action ? <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} /> : null)}
     </View>
   );
   if (!onPress) return inner;
@@ -344,11 +366,14 @@ export function Row({ icon, label, sub, value, onPress, danger, action, right }:
 export function PageBar({ title, onBack }: { title: string; onBack: () => void }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 50, paddingHorizontal: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
-      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10} style={{ width: 34, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 50, paddingHorizontal: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line },
+      // Android's top bar (WhatsApp for Android): taller, no line under it, the title in plain large type.
+      Platform.OS === 'android' && { minHeight: 60, gap: space.lg, borderBottomWidth: 0 }]}>
+      <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10}
+        style={({ pressed }) => [{ width: 34, height: 44, alignItems: 'center', justifyContent: 'center' }, Platform.OS === 'android' && { width: 44, borderRadius: 22, backgroundColor: pressed ? p.pressed : 'transparent' }]}>
         {Platform.OS === 'android' ? <Icon name="arrow-back" size={24} color={p.ink} /> : <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={30} color={p.ink} strokeWidth={2} /></View>}
       </Pressable>
-      <Txt weight="bold" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 18 }}>{title}</Txt>
+      <Txt weight={Platform.OS === 'android' ? 'medium' : 'bold'} accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: Platform.OS === 'android' ? 21 : 18 }}>{title}</Txt>
     </View>
   );
 }
@@ -517,6 +542,25 @@ export function ChatListSkeleton() {
   );
   // the real section label: a caption-size line (about 15pt tall) with space.md above and space.sm below
   const label = (w: number) => <View style={{ paddingHorizontal: space.lg + 4, marginTop: space.md + 4, marginBottom: space.sm + 5, height: 15, justifyContent: 'center' }}><Skeleton height={10} width={w} /></View>;
+  // Android: the list as it now is, one run of rows with round pictures under pill-shaped chips (no headings, no cards).
+  if (Platform.OS === 'android') {
+    return (
+      <View accessibilityRole="progressbar" accessibilityLabel={t.loading}>
+        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: space.lg, marginTop: space.sm + 3, marginBottom: space.sm }}>
+          {[56, 104, 116, 90].map((w, i) => <Skeleton key={i} height={34} width={w} radius={17} />)}
+        </View>
+        {(['42%', '36%', '40%', '34%', '44%', '38%', '30%'] as const).map((w, i) => (
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingHorizontal: space.lg, minHeight: 70 }}>
+            <Skeleton width={52} height={52} radius={26} />
+            <View style={{ flex: 1, gap: 9 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Skeleton height={15} width={w} /><Skeleton height={10} width={46} /></View>
+              <Skeleton height={12} width={i % 2 ? '70%' : '60%'} />
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={t.loading}>
       <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: space.lg, marginTop: space.sm + 3 }}>
@@ -751,7 +795,8 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
           <Pressable accessibilityLabel={t.close} onPress={onClose} style={{ flex: 1 }} />
         </Animated.View>
         <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, maxHeight: '90%',
-          paddingBottom: Math.max(inset.bottom, space.lg), transform: [{ translateY: y }] }, elevation(p, 3)]}>
+          // Down to the home bar and no further: the full safe area under the last row read as an empty band.
+          paddingBottom: Math.max(inset.bottom - space.md, space.lg), transform: [{ translateY: y }] }, elevation(p, 3)]}>
           {/* The grip and the header take the drag. */}
           <View {...drag.panHandlers}>
             <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: p.muted + '40', marginTop: 9 }} />
@@ -774,6 +819,33 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
 }
 
 /** One row in a sheet: a line icon and a label, the phone's menu item. */
+/**
+ * A menu in a sheet, as WhatsApp's iPhone menus are drawn: rows in rounded blocks, the words first and a plain icon at
+ * the end. Android keeps its plain rows (WhatsApp for Android has no blocks).
+ */
+export function MenuGroup({ children }: { children: ReactNode }) {
+  const p = usePalette();
+  const rows = Children.toArray(children).filter(Boolean);
+  if (Platform.OS === 'android') return <>{rows}</>;
+  return (
+    <View style={{ backgroundColor: p.fill, borderRadius: 14, overflow: 'hidden', marginBottom: space.md }}>
+      {rows.map((r, i) => <View key={i}>{r}{i < rows.length - 1 && <View style={{ height: StyleSheet.hairlineWidth, marginStart: space.lg, backgroundColor: p.line }} />}</View>)}
+    </View>
+  );
+}
+export function MenuItem({ icon, label, onPress, danger, chevron }: { icon: IconName; label: string; onPress: () => void; danger?: boolean; chevron?: boolean }) {
+  const p = usePalette();
+  if (Platform.OS === 'android') return <SheetRow icon={icon} label={label} onPress={onPress} danger={danger} chevron={chevron} />;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => [{ minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg }, pressed && { backgroundColor: p.pressed }]}>
+      <Txt color={danger ? 'danger' : 'ink'} style={{ flex: 1, fontSize: 17 }}>{label}</Txt>
+      {chevron && <Icon name="chevron" size={16} color={p.muted} rotate={FORWARD} />}
+      <Icon name={icon} size={22} color={danger ? p.danger : p.ink} />
+    </Pressable>
+  );
+}
+
 export function SheetRow({ icon, label, onPress, danger, chevron, selected }: { icon?: IconName; label: string; onPress: () => void; danger?: boolean; chevron?: boolean; selected?: boolean }) {
   const p = usePalette();
   return (
@@ -825,4 +897,35 @@ export function Picker<T extends string | number>(
 export function ask(title: string, body: string, ok: string, cancel: string, onOk: () => void) {
   if (Platform.OS === 'web') { if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${body}`)) onOk(); return; }
   Alert.alert(title, body, [{ text: cancel, style: 'cancel' }, { text: ok, style: 'destructive', onPress: onOk }]);
+}
+
+/** One choice in an Android drop-down menu. */
+export interface DropItem { label: string; onPress: () => void; danger?: boolean }
+
+/**
+ * Android's overflow menu, as WhatsApp for Android opens its ⋮: a small card at the top corner, text-only rows, no dimming.
+ * Android only; the iPhone keeps its own sheets. The chosen action runs once the menu has gone, so a screen it opens is not
+ * hidden behind the menu's window.
+ */
+export function DropMenu({ open, onClose, items, top = 8 }: { open: boolean; onClose: () => void; items: DropItem[]; /** Distance from the top of the screen, under the status bar. */ top?: number }) {
+  const p = usePalette();
+  const inset = useSafeAreaInsets();
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => { if (open) { v.setValue(0); Animated.timing(v, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(); } }, [open, v]);
+  if (!open) return null;
+  const pick = (f: () => void) => { onClose(); setTimeout(f, 30); };
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <Pressable accessibilityLabel={t.close} onPress={onClose} style={StyleSheet.absoluteFill} />
+      <Animated.View style={[{ position: 'absolute', top: inset.top + top, end: 8, minWidth: 220, maxWidth: 300, paddingVertical: 8, borderRadius: 16,
+        backgroundColor: p.menu, opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }, elevation(p, 3)]}>
+        {items.map(it => (
+          <Pressable key={it.label} onPress={() => pick(it.onPress)} accessibilityRole="menuitem" accessibilityLabel={it.label}
+            style={({ pressed }) => [{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 20 }, pressed && { backgroundColor: p.pressed }]}>
+            <Txt numberOfLines={1} style={{ fontSize: 16, color: it.danger ? p.danger : p.ink }}>{it.label}</Txt>
+          </Pressable>
+        ))}
+      </Animated.View>
+    </Modal>
+  );
 }

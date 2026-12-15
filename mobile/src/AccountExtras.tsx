@@ -123,7 +123,7 @@ export function SessionsPanel({ onSignedOut }: { onSignedOut: () => void }) {
         {rows.map(s => (
           <Row key={s.id} icon={/iPhone|Android/.test(deviceName(s.userAgent)) ? 'phone' : 'globe'} label={deviceName(s.userAgent)}
             sub={s.current ? t.sess.thisOne : t.sess.lastUsed.replace('{when}', when(s.lastSeenAt ?? s.createdAt))}
-            onPress={() => { void end(s); }} right={<Txt color="green" style={{ fontSize: 15 }}>{s.current ? t.sess.endThis : t.sess.end}</Txt>} />
+            onPress={() => { void end(s); }} />
         ))}
       </Group>
       {rows.some(s => !s.current) && <Group><Row danger icon="arrow-back" label={t.sess.endOthers} onPress={busy ? undefined : () => { void endOthers(); }} /></Group>}

@@ -21,7 +21,7 @@ import { isRtl, LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
-import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, Row, Sheet, SheetRow, ToggleRow, Txt } from './ui';
+import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, PlainGroups, Row, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 import { askConfirm, toast } from './feedback';
 import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 
@@ -99,9 +99,26 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   };
   const devicesRow = e2eeOn || e2eeProblem() === 'device_revoked';
 
+  const droid = Platform.OS === 'android';
   const pages: Record<Page, [string, () => ReactNode]> = {
     home: [t.settingsTab, () => (
       <>
+        {Platform.OS !== 'android' && !onBack ? (
+          // WhatsApp's "You" page on the iPhone: the edit button in the corner, then the picture large and the name under it.
+          <View style={{ alignItems: 'center', gap: space.sm, marginTop: -space.sm }}>
+            <View style={{ alignSelf: 'stretch', alignItems: 'flex-end' }}>
+              <Pressable onPress={() => setPage('profile')} accessibilityRole="button" accessibilityLabel={t.editWord} hitSlop={8}
+                style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : p.card })}>
+                <Icon name="pen" size={20} color={p.ink} />
+              </Pressable>
+            </View>
+            <Pressable onPress={() => setPage('profile')} accessibilityRole="imagebutton" accessibilityLabel={`${t.profilePhoto}, ${me.name}`}>
+              <Avatar name={me.name} size={128} photo={avatarSource(me.id, me.avatar_at)} />
+            </Pressable>
+            <Txt weight="heavy" numberOfLines={1} style={{ fontSize: 28, lineHeight: 34, marginTop: space.xs }}>{me.name}</Txt>
+            <Txt numberOfLines={2} style={[{ fontSize: 16, color: p.muted, textAlign: 'center' }, !me.about && { writingDirection: 'ltr' }]}>{me.about || ltr(prettyPhone(me.phone))}</Txt>
+          </View>
+        ) : (
         <Group>
           <Pressable onPress={() => setPage('profile')} accessibilityRole="button" accessibilityLabel={`${t.profilePhoto}, ${me.name}`} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: 13 }, pressed && { backgroundColor: p.pressed }]}>
             <Avatar name={me.name} size={62} photo={avatarSource(me.id, me.avatar_at)} />
@@ -110,19 +127,20 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
               {/* 'left' is the starting side in either direction: React Native swaps it in a right-to-left layout. */}
               <Txt numberOfLines={1} style={[{ fontSize: 15, color: p.muted }, !me.about && { writingDirection: 'ltr', textAlign: 'left' }]}>{me.about || ltr(prettyPhone(me.phone))}</Txt>
             </View>
-            <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />
+            {Platform.OS !== 'android' && <Icon name="chevron" size={18} color={p.muted} rotate={FORWARD} />}
           </Pressable>
         </Group>
+        )}
         <Group>
-          <Row icon="star" label={t.rowStarred} onPress={() => setPage('starred')} />
-          <Row icon="phone" label={t.linkedDevices} onPress={() => setPage('devices')} />
+          <Row icon="star" label={t.rowStarred} sub={droid ? t.setSub.starred : undefined} onPress={() => setPage('starred')} />
+          <Row icon="phone" label={t.linkedDevices} sub={droid ? t.setSub.devices : undefined} onPress={() => setPage('devices')} />
         </Group>
         <Group>
-          <Row icon="key" label={t.rowAccount} onPress={() => setPage('account')} />
-          <Row icon="lock" label={t.rowPrivacy} onPress={() => setPage('privacy')} />
-          <Row icon="chats" label={t.tabChats} onPress={() => setPage('chats')} />
-          <Row icon="bell" label={t.rowNotifications} onPress={() => setPage('notifications')} />
-          <Row icon="storage" label={t.rowStorage} onPress={() => setPage('storage')} />
+          <Row icon="key" label={t.rowAccount} sub={droid ? t.setSub.account : undefined} onPress={() => setPage('account')} />
+          <Row icon="lock" label={t.rowPrivacy} sub={droid ? t.setSub.privacy : undefined} onPress={() => setPage('privacy')} />
+          <Row icon="chats" label={t.tabChats} sub={droid ? t.setSub.chats : undefined} onPress={() => setPage('chats')} />
+          <Row icon="bell" label={t.rowNotifications} sub={droid ? t.setSub.notifications : undefined} onPress={() => setPage('notifications')} />
+          <Row icon="storage" label={t.rowStorage} sub={droid ? t.setSub.storage : undefined} onPress={() => setPage('storage')} />
           <Row icon="globe" label={t.languageTitle} value={LANG_INFO[current].name} onPress={() => setLangOpen(true)} />
         </Group>
         {deleted.length > 0 && (
@@ -132,10 +150,10 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
           </Group>
         )}
         <Group>
-          <Row icon="help" label={t.rowHelp} onPress={() => setPage('help')} />
+          <Row icon="help" label={t.rowHelp} sub={droid ? t.setSub.help : undefined} onPress={() => setPage('help')} />
           <Row icon="heart" label={t.rowInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
         </Group>
-        <Muted style={{ textAlign: 'center', fontSize: 12.5 }}>{t.aboutApp}</Muted>
+        <Muted style={{ textAlign: 'center', fontSize: 12.5, marginTop: droid ? space.xl : 0 }}>{t.aboutApp}</Muted>
       </>
     )],
     profile: [t.profilePhoto, () => <Profile me={me} onChanged={onChanged} onAbout={() => setPage('about')} />],
@@ -202,11 +220,12 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   const [title, draw] = pages[page];
 
   return (
-    <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
+    <PlainGroups>
+    <View style={{ flex: 1, backgroundColor: droid ? p.paper : p.inset, paddingTop: inset.top }}>
       {page !== 'home' ? <PageBar title={title} onBack={back} /> : onBack && <PageBar title={title} onBack={onBack} />}
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
-        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE), gap: Platform.OS === 'android' ? space.md : space.xl }}>
-          {page === 'home' && !onBack && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
+        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
+          {page === 'home' && !onBack && Platform.OS === 'android' && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
           {page === 'home' && <Notices />}
           {draw()}
         </ScrollView>
@@ -214,6 +233,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
       <PinSheet open={pinOpen} hasPin={!!me.has_pin} onClose={() => setPinOpen(false)} onDone={() => { setPinOpen(false); onChanged(); }} />
       <LangSheet open={langOpen} onClose={() => setLangOpen(false)} signedIn />
     </View>
+    </PlainGroups>
   );
 }
 

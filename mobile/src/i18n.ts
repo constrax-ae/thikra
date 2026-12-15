@@ -21,6 +21,14 @@ const ar = {
     },
   linkPreviews: 'معاينة الروابط',
   linkPreviewsNote: 'الرابط الذي ترسله يظهر ببطاقة فيها عنوان الصفحة وصورتها. بإيقافها لا يفتح خادم تمتم الصفحة أبداً، فلا يعرف ما تشاركه.',
+  // The first-run "find your family" screen (the web's FindContacts, same words); why and go are the phone's own.
+  findCt: {
+    title: 'اعثر على عائلتك في تمتم',
+    why: 'نرى من في جهات اتصالك يستخدم تمتم، لتراسلهم مباشرة وتدعو البقية.',
+    privacy: 'يبقى دفتر العناوين على جهازك. لا يحتفظ تمتم بأي رقم تتحقق منه.',
+    go: 'متابعة', looking: 'جارٍ التحقق…', later: 'ليس الآن',
+    onTamtim: 'على تمتم ({n})', notYet: 'ليسوا على تمتم بعد', chat: 'محادثة', inviteOne: 'دعوة', done: 'تم',
+  },
   contacts: {
     title: 'جهات الاتصال', sub: 'من تعرفهم، وهم على تمتم', fromContacts: 'من جهات الاتصال',
     allow: 'اسمح بالوصول إلى جهات الاتصال',
@@ -452,7 +460,7 @@ const ar = {
   attachCamera: 'الكاميرا',
   cameraOffTitle: 'الكاميرا مغلقة',
   cameraOffBody: 'لالتقاط صورة أو فيديو، اسمح لتمتم باستخدام الكاميرا من الإعدادات.',
-  noCamera: 'لا توجد كاميرا على هذا الجهاز.', sendToTitle: 'إرسال إلى',
+  noCamera: 'لا توجد كاميرا على هذا الجهاز.', sendToTitle: 'إرسال إلى', seeAll: 'عرض الكل', firstNoneHere: 'لا أحد من جهات اتصالك على تمتم بعد. ادعُ عائلتك من القائمة أدناه.', firstNotifyTitle: 'فعّل الإشعارات', firstNotifyWhy: 'اعرف فور أن تكتب لك عائلتك، وحين تُفتح رسالة مختومة.', firstNotifyGo: 'تفعيل', firstInvite: 'ادعُ إلى تمتم', lockIntroTitle: 'أبقِ هذه المحادثة مقفلة ومخفية', lockIntroBody: 'افتح هذه المحادثة على هذا الهاتف ببصمة الوجه أو الإصبع أو برمزك السري. تبقى المحادثات المقفلة منفصلة عن بقية محادثاتك، ولا تظهر رسائلها في الإشعارات.', continueWord: 'متابعة', lockedDoneTitle: 'قُفلت هذه المحادثة', lockedDoneBody: 'تجدها في «المحادثات المقفلة» أعلى قائمة محادثاتك.', lockChatRow: 'قفل المحادثة', lockChatSub: 'اقفل هذه المحادثة وأخفها على هذا الجهاز.', familySealedLine: 'رسائل تُفتح في تاريخ أو عند مناسبة',
   voiceEmptyTitle: 'تعذّر إرسال الرسالة الصوتية',
   voiceEmptyBody: 'لم يقبل الخادم هذا التسجيل. سجّل مرة أخرى.',
   micOffTitle: 'الميكروفون مغلق',
@@ -538,6 +546,8 @@ const ar = {
   rowAppearance: 'المظهر',
   rowPrivacy: 'الخصوصية',
   rowAccount: 'الحساب',
+  // Android's settings rows say what is inside each (WhatsApp for Android).
+  setSub: { account: 'البريد، رمز PIN، تغيير الرقم', privacy: 'الحظر، آخر ظهور، إيصالات القراءة', chats: 'المظهر، حجم الخط، الأرشيف', notifications: 'إشعارات الرسائل والمعاينة', storage: 'المساحة المستخدمة، الملفات الكبيرة', help: 'مركز المساعدة، تواصل معنا، سياسة الخصوصية', starred: 'الرسائل التي ميّزتها بنجمة', devices: 'الأجهزة التي سجّلت الدخول منها' },
   rowNotifications: 'الإشعارات',
   youTitle: 'أنت',
   rowInvite: 'ادعُ صديقاً',
@@ -663,6 +673,13 @@ const en: typeof ar = {
     },
   linkPreviews: 'Link previews',
   linkPreviewsNote: 'A link you send shows a card with the page title and picture. With this off, the Tamtim server never opens the page, so it never learns what you link to.',
+  findCt: {
+    title: 'Find your family on Tamtim',
+    why: 'See who in your contacts already uses Tamtim, so you can message them and invite the rest.',
+    privacy: 'Your address book stays on your device. Tamtim keeps none of the numbers it checks.',
+    go: 'Continue', looking: 'Checking…', later: 'Not now',
+    onTamtim: 'On Tamtim ({n})', notYet: 'Not on Tamtim yet', chat: 'Chat', inviteOne: 'Invite', done: 'Done',
+  },
   contacts: {
     title: 'Contacts', sub: 'People you know who are on Tamtim', fromContacts: 'From my contacts',
     allow: 'Allow access to contacts',
@@ -1093,7 +1110,7 @@ const en: typeof ar = {
   attachCamera: 'Camera',
   cameraOffTitle: 'Camera is off',
   cameraOffBody: 'To take a photo or video, allow Tamtim to use the camera in Settings.',
-  noCamera: 'This device has no camera.', sendToTitle: 'Send to',
+  noCamera: 'This device has no camera.', sendToTitle: 'Send to', seeAll: 'See all', firstNoneHere: 'None of your contacts are on Tamtim yet. Invite your family below.', firstNotifyTitle: 'Turn on notifications', firstNotifyWhy: 'Know the moment your family writes to you, and when a sealed letter opens.', firstNotifyGo: 'Turn on', firstInvite: 'Invite to Tamtim', lockIntroTitle: 'Keep this chat locked and hidden', lockIntroBody: 'Use Face ID, your fingerprint or your PIN to open this chat on this phone. Locked chats are kept apart from your other chats, and their messages are not shown in notifications.', continueWord: 'Continue', lockedDoneTitle: 'This chat is locked', lockedDoneBody: 'You will find it under Locked chats at the top of your chat list.', lockChatRow: 'Lock chat', lockChatSub: 'Lock and hide this chat on this device.', familySealedLine: 'Letters that open on a date or at an event',
   voiceEmptyTitle: 'The voice message could not be sent',
   voiceEmptyBody: 'The recording was not accepted. Please record it again.',
   micOffTitle: 'Microphone is off',
@@ -1179,6 +1196,7 @@ const en: typeof ar = {
   rowAppearance: 'Appearance',
   rowPrivacy: 'Privacy',
   rowAccount: 'Account',
+  setSub: { account: 'Email, PIN, change number', privacy: 'Blocked, last seen, read receipts', chats: 'Theme, text size, archive', notifications: 'Message notifications and preview', storage: 'Space used, large files', help: 'Help centre, contact us, privacy policy', starred: 'Messages you starred', devices: 'Where you are signed in' },
   rowNotifications: 'Notifications',
   youTitle: 'You',
   rowInvite: 'Invite a friend',
