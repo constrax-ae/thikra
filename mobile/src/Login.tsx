@@ -28,7 +28,7 @@ type Step = 'welcome' | 'phone' | 'code' | 'name' | 'pin';
  * picker and live formatting, "is this your number?", the six-digit code that submits itself, a name and a picture for
  * a new account, and the PIN when two-step verification is on.
  */
-export function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('welcome');
@@ -90,7 +90,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         form.append('file', { uri: photo.uri, name: 'avatar.jpg', type: photo.type } as unknown as Blob);
         await apiForm('/me/avatar', form).catch(e => console.warn('[avatar]', (e as Error)?.message));
       }
-      onDone();
+      await onDone();   // the spinner stays while the first screen is made ready
     } catch (e) { fail(e); setCode(''); setStep('code'); } finally { setBusy(false); }
   }
   /** "Is this your number?", in the phone's own dialog: a wrong number costs an SMS and a wait, so it is checked first. */
@@ -107,7 +107,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   }
   async function submitPin(value: string) {
     setBusy(true); setError('');
-    try { await api('/auth/pin', { body: { ticket, pin: value } }); onDone(); }
+    try { await api('/auth/pin', { body: { ticket, pin: value } }); await onDone(); }
     catch (e) { setPin(''); fail(e); } finally { setBusy(false); }
   }
   async function forgotPin() {

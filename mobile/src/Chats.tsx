@@ -589,7 +589,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         ) : item.k === 'label' ? (
           <SectionLabel style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 2 }}>{item.text}</SectionLabel>
         ) : item.k === 'chat' ? (
-          <FadeIn delay={Math.min(item.i, 8) * 35}><Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={ios ? onOpen : onOpenRow} onMenu={ios ? setMenu : pickRow} onPref={rowPref} selected={!ios && sel.includes(item.c.id)} /></FadeIn>
+          // Every row at once, as WhatsApp draws its list: no fade or stagger, which read as the list arriving piece by piece.
+          <Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={ios ? onOpen : onOpenRow} onMenu={ios ? setMenu : pickRow} onPref={rowPref} selected={!ios && sel.includes(item.c.id)} />
         ) : (
           <Pressable onPress={() => openPerson(item.person)} accessibilityRole="button"
             style={({ pressed }) => [s.row, pressed && { backgroundColor: p.pressed }]}>
