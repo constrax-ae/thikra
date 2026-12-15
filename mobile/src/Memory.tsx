@@ -306,33 +306,44 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
     catch { setOn(o => ({ ...o, [c.id]: !v })); }
     finally { setBusy(null); }
   }
-  const chips: Array<[IconName, string]> = [['star', t.cat.graduation ?? 'Graduation'], ['heart', t.cat.marriage ?? 'Marriage'], ['heart', t.cat.birth ?? 'Birth']];
   return (
     <View style={{ gap: space.xl, paddingTop: space.md }}>
       <View style={{ alignItems: 'center', gap: space.md }}>
-        {/* The picture: the memory mark in a soft circle, with the kind of moments the keeper writes down. */}
-        <View style={{ width: 220, height: 168, alignItems: 'center', justifyContent: 'center' }}>
-          <View style={{ width: 132, height: 132, borderRadius: 66, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="sparkle" size={54} color={p.green} />
-          </View>
-          {chips.map(([icon, label], i) => (
-            <View key={i} style={[{ position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: p.card },
-              i === 0 ? { top: 4, left: 0 } : i === 1 ? { top: 34, right: 0 } : { bottom: 6, left: 18 }, elevation(p, 1)]}>
-              <Icon name={icon} size={13} color={p.green} />
-              <Txt size="caption" weight="heavy" color="green">{label}</Txt>
-            </View>
-          ))}
-        </View>
+        {/* What the page will hold: a few moments on the gold rail, drawn as an example that fades out. */}
+        <ExampleTimeline />
         <Txt weight="bold" style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>{t.memEmptyTitle}</Txt>
         <Muted style={{ textAlign: 'center', fontSize: 15.5, lineHeight: 22, paddingHorizontal: space.md }}>{noCircles ? t.memoryEmptyBody : t.memStep3}</Muted>
       </View>
 
       {noCircles ? (
-        <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button"
-          style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 48, paddingHorizontal: space.xl, borderRadius: 24, backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 })}>
-          <Icon name="plus" size={18} color={p.onBrand} strokeWidth={2.4} />
-          <Txt weight="bold" style={{ color: p.onBrand, fontSize: 16 }}>{t.newFamilyCircle}</Txt>
-        </Pressable>
+        <View style={{ gap: space.lg }}>
+          {/* How it comes to life, in three short steps. */}
+          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+            {([['home', t.memStep1], ['sparkle', t.memStep2], ['star', t.memStep3]] as Array<[IconName, string]>).map(([icon, line], i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
+                <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name={icon} size={17} color={p.onSoft} />
+                </View>
+                <View style={{ flex: 1, minHeight: 56, justifyContent: 'center', paddingEnd: space.lg, paddingVertical: space.sm,
+                  borderBottomWidth: i < 2 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
+                  <Txt style={{ fontSize: 15.5, lineHeight: 21 }}>{line}</Txt>
+                </View>
+              </View>
+            ))}
+          </View>
+          <View style={{ gap: space.sm }}>
+            <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button"
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 50, borderRadius: 25, backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 })}>
+              <Icon name="plus" size={18} color={p.onBrand} strokeWidth={2.4} />
+              <Txt weight="bold" style={{ color: p.onBrand, fontSize: 16.5 }}>{t.newFamilyCircle}</Txt>
+            </Pressable>
+            <Pressable onPress={() => openNewChat('join')} accessibilityRole="button"
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 50, borderRadius: 25, backgroundColor: pressed ? p.pressed : p.card })}>
+              <Icon name="link" size={17} color={p.green} />
+              <Txt weight="bold" color="green" style={{ fontSize: 16.5 }}>{t.joinWithInvite}</Txt>
+            </Pressable>
+          </View>
+        </View>
       ) : (
         <View style={{ gap: 7 }}>
           <Muted style={{ fontSize: 13.5, paddingHorizontal: space.lg, ...font.medium }}>{t.agentMode}</Muted>
@@ -361,6 +372,41 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
           <Muted style={{ fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg }}>{t.agentModeHelp}</Muted>
         </View>
       )}
+    </View>
+  );
+}
+
+/** Three example moments on the gold rail, each fainter than the one above: a preview, not real entries (no text). */
+function ExampleTimeline() {
+  const p = usePalette();
+  const day = (m: number, d: number) => new Date(new Date().getFullYear(), m, d).toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
+  const rows: Array<[IconName, string, string, number]> = [
+    ['star', t.cat.graduation ?? 'Graduation', day(5, 12), 0.92],
+    ['heart', t.cat.birth ?? 'Birth', day(2, 3), 0.62],
+    ['heart', t.cat.marriage ?? 'Marriage', day(0, 21), 0.32],
+  ];
+  return (
+    <View style={{ alignSelf: 'stretch', paddingStart: 22 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={{ position: 'absolute', left: 6, top: 26, bottom: 30, width: 2, backgroundColor: '#c79a3b59' }} />
+      {rows.map(([icon, label, date, op], i) => (
+        <View key={i} style={{ opacity: op, marginBottom: space.md }}>
+          <View style={{ position: 'absolute', left: -21, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
+          <View style={{ backgroundColor: p.card, borderRadius: 16, padding: 14, gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 24, borderRadius: 12, backgroundColor: p.greenSoft }}>
+                <Icon name={icon} size={12} color={p.onSoft} />
+                <Txt size="caption" weight="heavy" style={{ color: p.onSoft }}>{label}</Txt>
+              </View>
+              <View style={{ flex: 1 }} />
+              <Muted style={{ fontSize: 12.5 }}>{date}</Muted>
+            </View>
+            <View style={{ gap: 7 }}>
+              <View style={{ height: 10, width: '88%', borderRadius: 5, backgroundColor: p.fill }} />
+              <View style={{ height: 10, width: '56%', borderRadius: 5, backgroundColor: p.fill }} />
+            </View>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
