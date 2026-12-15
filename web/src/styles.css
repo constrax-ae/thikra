@@ -523,6 +523,11 @@ html[data-theme="dark"] {
   box-shadow: none;
 }
 .btn-ghost:active:not(:disabled) { background: color-mix(in srgb, var(--color-green) 14%, transparent); }
+/* A ghost button marked text-danger is a destructive one (ban, delete, refund): .btn-ghost's green colour above sits outside
+   Tailwind's layers and so beat text-danger, painting "delete for good" the same green as "save". */
+.btn-ghost.text-danger { color: var(--color-danger); }
+.btn-ghost.text-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--color-danger) 8%, transparent); border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-line)); }
+.btn-ghost.text-danger:active:not(:disabled) { background: color-mix(in srgb, var(--color-danger) 14%, transparent); }
 
 /* In dark mode the primary button is a tonal gold wash, so it darkens the other way. */
 html[data-theme="dark"] .btn:not(.btn-ghost):not([class*="bg-red"]):not(.btn-danger):hover:not(:disabled) {
@@ -867,12 +872,21 @@ html[data-motion="off"] .animate-menu-in { animation: none; }
 html[data-theme="dark"] .wa-react .wa-react-more, html[data-theme="dark"] .wa-react button[aria-pressed="true"] { background: rgb(255 255 255 / 0.1); }
 @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .wa-react .wa-react-more { background: rgb(255 255 255 / 0.1); } }
 
-/* The ⌄ inside a bubble's top corner: it takes the bubble's own colour and fades into it, so it never
-   sits on the text as a hard box (WhatsApp Web draws it the same way). */
-.msg-chev { background: inherit; }
-.msg-chev::before { content: ''; position: absolute; inset-block: 0; inset-inline-end: 100%; width: 14px; background: inherit;
-  -webkit-mask-image: linear-gradient(to left, #000, transparent); mask-image: linear-gradient(to left, #000, transparent); pointer-events: none; }
-[dir="rtl"] .msg-chev::before { -webkit-mask-image: linear-gradient(to right, #000, transparent); mask-image: linear-gradient(to right, #000, transparent); }
+/* The ⌄ inside a bubble's top corner: just the arrow, with no disc and no fade behind it. */
+.msg-chev { background: transparent; }
+
+/* A one-line message: while its ⌄ shows (hover or keyboard focus), the time and ticks move out from under it. Only when the
+   message runs the same way as the page: an Arabic line in the English app keeps its time on the other side, away from the ⌄. */
+.msg-meta { transition: transform var(--dur-fast) var(--ease-standard); }
+html:not([dir="rtl"]) .group\/row:is(:hover, :focus-within) p[data-one="1"]:dir(ltr) .msg-meta { transform: translateX(-1.25rem); }
+html[dir="rtl"] .group\/row:is(:hover, :focus-within) p[data-one="1"]:dir(rtl) .msg-meta { transform: translateX(1.25rem); }
+/* A one-line message written the other way (English in the Arabic app, Arabic in the English app) starts where the ⌄ is:
+   it keeps the ⌄'s room there for good, so the first letters never sit under it. */
+html:not([dir="rtl"]) p[data-one="1"]:dir(rtl) { padding-right: 1.25rem; }
+html[dir="rtl"] p[data-one="1"]:dir(ltr) { padding-left: 1.25rem; }
+
+/* The same ⌄ over a photo: just the arrow, no disc, no fade, no shadow. */
+.msg-chev-photo { background: transparent; color: #fff; mix-blend-mode: difference; }   /* inverts what is under it: dark on a light photo, light on a dark one */
 
 /* WhatsApp Web's confirm box and its buttons (measured): pills 40px tall, 1px hairline, 14px text,
    the destructive choice in red, the others in green, Cancel without a border. */

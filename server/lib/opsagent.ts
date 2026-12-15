@@ -15,6 +15,9 @@ import { scrub } from './scrub.ts';
 import { usageTop } from './rollups.ts';
 import { anomalies, forecast, suggestSupport, triageReports } from './insights.ts';
 
+/** "1 report", "3 reports": the English line, not "report(s)". */
+const en = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 // ---- the operations agent -----------------------------------------------------------------------------------------------------
 // One owner runs the platform with this agent. It READS metadata (never message text, never a full phone number), explains, ranks what needs a decision, and PROPOSES actions.
 // It cannot act: a proposal runs only when a signed-in staff member approves it, and then through the real admin endpoint with that person's own session
@@ -106,25 +109,25 @@ export async function digest(): Promise<{ at: string; items: Item[]; numbers: Re
   const items: Item[] = [];
   const add = (code: string, sev: Sev, count: number, ar: string, en: string) => { if (count > 0) items.push({ code, sev, count, ar, en }); };
   const reports = TOOLS.open_reports.run(), old = reports.filter(r => r.ageHours >= 24).length;
-  add('reports', old ? 'high' : 'medium', reports.length, `${reports.length} بلاغ ينتظر قراراً${old ? ` (${old} منها أقدم من يوم)` : ''}`, `${reports.length} report(s) waiting${old ? ` (${old} older than a day)` : ''}`);
+  add('reports', old ? 'high' : 'medium', reports.length, `${reports.length} بلاغ ينتظر قراراً${old ? ` (${old} منها أقدم من يوم)` : ''}`, `${en(reports.length, 'report', 'reports')} waiting${old ? ` (${old} older than a day)` : ''}`);
   const support = TOOLS.open_support.run(), slow = support.filter(k => k.ageHours >= 24).length;
-  add('support', slow ? 'high' : 'medium', support.length, `${support.length} رسالة دعم تنتظر رداً${slow ? ` (${slow} منها أقدم من يوم)` : ''}`, `${support.length} support case(s) waiting${slow ? ` (${slow} older than a day)` : ''}`);
+  add('support', slow ? 'high' : 'medium', support.length, `${support.length} رسالة دعم تنتظر رداً${slow ? ` (${slow} منها أقدم من يوم)` : ''}`, `${en(support.length, 'support case', 'support cases')} waiting${slow ? ` (${slow} older than a day)` : ''}`);
   const sr = TOOLS.storage_requests.run();
-  add('storage_requests', 'medium', sr.length, `${sr.length} طلب مساحة إضافية`, `${sr.length} storage request(s)`);
+  add('storage_requests', 'medium', sr.length, `${sr.length} طلب مساحة إضافية`, `${en(sr.length, 'storage request', 'storage requests')}`);
   const q = nearQuota(), ro = q.filter(f => f.status === 'readonly').length;
   add('quota', ro ? 'high' : 'medium', q.length, `${q.length} عائلة قاربت سعتها${ro ? ` (${ro} منها للقراءة فقط)` : ''}`, `${q.length} family(ies) near their storage limit${ro ? ` (${ro} read-only)` : ''}`);
   for (const a of anomalies()) add(`anomaly_${a.code}`, 'high', a.today, `غير معتاد: ${a.ar} اليوم ${a.today} (المعتاد ${a.typical})`, `Unusual: ${a.en} today ${a.today} (usually ${a.typical})`);
   const soon = forecast().fullWithin30Days.filter(f => f.daysToFull <= 14);
   add('forecast_full', 'medium', soon.length, `${soon.length} عائلة ستمتلئ مساحتها خلال أسبوعين بوتيرتها الحالية`, `${soon.length} family(ies) will fill their space within two weeks at the current pace`);
   const cap = capacitySummary();
-  add('plan_expiring', 'medium', cap.expiring.filter(e => e.status === 'active').length, `${cap.expiring.filter(e => e.status === 'active').length} اشتراك ينتهي خلال أسبوع`, `${cap.expiring.filter(e => e.status === 'active').length} plan(s) end within a week`);
+  add('plan_expiring', 'medium', cap.expiring.filter(e => e.status === 'active').length, `${cap.expiring.filter(e => e.status === 'active').length} اشتراك ينتهي خلال أسبوع`, `${en(cap.expiring.filter(e => e.status === 'active').length, 'plan ends', 'plans end')} within a week`);
   add('plan_grace', 'medium', cap.grace, `${cap.grace} عائلة في مهلة السماح بعد انتهاء اشتراكها (14 يوماً ثم للقراءة فقط)`, `${cap.grace} family(ies) in the grace period after their plan ended (14 days, then read-only)`);
   add('plan_readonly', 'high', cap.readonly, `${cap.readonly} عائلة للقراءة فقط بسبب انتهاء الاشتراك`, `${cap.readonly} family(ies) read-only because the plan lapsed`);
   add('maintenance', 'high', maintenanceActive() ? 1 : 0, 'وضع الصيانة يعمل: التطبيق للقراءة فقط الآن', 'Maintenance is on: the app is read-only right now');
   const ops = overview();
   const badJobs = ops.jobs.filter(j => j.overdue || j.failing);
   add('jobs', 'high', badJobs.length, `مهام خلفية متعثرة: ${badJobs.map(j => j.name).join('، ')}`, `Background jobs in trouble: ${badJobs.map(j => j.name).join(', ')}`);
-  add('errors', ops.errors1h >= 10 ? 'high' : 'medium', ops.errors1h >= 5 ? ops.errors1h : 0, `${ops.errors1h} خطأ في الخادم خلال الساعة الأخيرة`, `${ops.errors1h} server error(s) in the last hour`);
+  add('errors', ops.errors1h >= 10 ? 'high' : 'medium', ops.errors1h >= 5 ? ops.errors1h : 0, `${ops.errors1h} خطأ في الخادم خلال الساعة الأخيرة`, `${en(ops.errors1h, 'server error', 'server errors')} in the last hour`);
   const pct = ops.costs.percentOfBudget ?? 0;
   add('budget', pct >= 100 ? 'high' : 'medium', pct >= 80 ? pct : 0, `التكلفة التقديرية هذا الشهر ${pct}% من الميزانية`, `Estimated cost this month is ${pct}% of the budget`);
   add('restore_pending', 'high', ops.restore.pending ? 1 : 0, 'استعادة نسخة احتياطية مجدولة وتنتظر إعادة تشغيل الخادم', 'A backup restore is staged and waits for a server restart');

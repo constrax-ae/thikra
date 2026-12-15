@@ -77,13 +77,21 @@ const recent = <T,>(key: string): T[] => { try { const v = JSON.parse(localStora
 const remember = <T,>(key: string, item: T, same: (a: T, b: T) => boolean) => { try { localStorage.setItem(key, JSON.stringify([item, ...recent<T>(key).filter(x => !same(x, item))].slice(0, 12))); } catch { /* not remembered */ } };
 
 /** Stickers and GIFs, above the message box. GIF search goes through our own server; without a provider key it says so. */
-export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (emoji: string) => void; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void; onClose: () => void }) {
+// Whether this server has a GIF provider: asked once per page load, so the GIF tab is not offered as a dead end.
+let gifsOn: boolean | null = null;
+
+export function SharePanel({ onEmoji, onSticker, onGif, onClose, emojiOnly = false }: { emojiOnly?: boolean; onEmoji: (emoji: string) => void; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void; onClose: () => void }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'emoji' | 'stickers' | 'gifs'>('emoji');
   const [q, setQ] = useState('');
   const [gifs, setGifs] = useState<{ configured: boolean; items: GifItem[] } | null>(null);
   const recentStickers = recent<{ pack: string; id: string }>('thikra_recent_stickers').filter(s => findSticker(s.pack, s.id));
   const recentGifs = recent<GifItem>('thikra_recent_gifs');
+  const [gifTab, setGifTab] = useState(gifsOn !== false);
+  useEffect(() => {
+    if (gifsOn !== null) return;
+    api<{ configured: boolean }>('/gifs').then(r => { gifsOn = r.configured; setGifTab(r.configured); }).catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (tab !== 'gifs') return;
     let gone = false;
@@ -114,7 +122,7 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
       </ul>
     );
   };
-  const head = (label: string) => <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-caption font-bold uppercase tracking-[0.08em] text-muted">{label}</h3>;
+  const head = (label: string) => <h3 className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm px-1 pt-2 pb-1.5 text-preview font-medium text-muted">{label}</h3>;
   return (
     // A popover above the message box, not a block in the page: opening it never pushes the conversation up.
     <section aria-label={t.stickersAndGifs}
@@ -143,9 +151,9 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
         )}
       </div>}
       {/* Emoji, GIF and stickers switch at the bottom, as three icons in one pill (WhatsApp Web). */}
-      <div className="shrink-0 flex justify-center py-2">
+      {!emojiOnly && <div className="shrink-0 flex justify-center py-2">
         <div role="tablist" aria-label={t.stickersAndGifs} className="inline-flex gap-1 p-1 rounded-full bg-[rgb(194_189_184/0.15)]">
-          {(['emoji', 'gifs', 'stickers'] as const).map(k => (
+          {(gifTab ? ['emoji', 'gifs', 'stickers'] as const : ['emoji', 'stickers'] as const).map(k => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} aria-label={k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}
               title={k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab} onClick={() => setTab(k)}
               className={`h-8 w-11 rounded-full flex items-center justify-center text-meta font-bold transition-colors duration-[var(--dur-instant)] ${tab === k ? 'bg-[var(--color-menu,#fff)] text-ink elevated-1' : 'text-muted hover:text-ink'}`}>
@@ -153,7 +161,7 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose }: { onEmoji: (e
             </button>
           ))}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

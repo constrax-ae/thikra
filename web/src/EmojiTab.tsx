@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EMOJI_GROUPS, TONES, addRecent, applyTone, readTone, withTone, type EmojiItem } from '../../core/emoji';
 import { EMOJI_NAMES } from '../../core/emoji-names';
+import type { FullEmojiGroup } from '../../core/emoji-full';
 import { Icon } from './icons';
 import { useI18n } from './i18n';
 
@@ -18,8 +19,16 @@ const readRecent = (): string[] => { try { const v = JSON.parse(store.get(RECENT
 
 interface Open { item: EmojiItem; left: number; top: number }
 
+// The full set (1,870 emoji, about 80 KB) comes in its own file the first time a panel opens, so a chat that never opens the
+// panel never loads it. Until it arrives (a moment, once) the small built-in set is shown.
+type Group = { id: string; icon: string; items: Array<EmojiItem & { n?: string }> };
+let full: FullEmojiGroup[] | null = null;
+const loadFull = () => import('../../core/emoji-full').then(m => (full = m.EMOJI_ALL));
+
 export function EmojiTab({ onPick }: { onPick: (emoji: string) => void }) {
   const { t } = useI18n();
+  const [groups, setGroups] = useState<Group[]>(() => full ?? EMOJI_GROUPS);
+  useEffect(() => { if (!full) loadFull().then(setGroups).catch(() => { /* the small set stays */ }); }, []);
   const [group, setGroup] = useState(EMOJI_GROUPS[0]!.id);
   const [tone, setTone] = useState(() => readTone(store.get(TONE_KEY)));
   const [recent, setRecent] = useState<string[]>(readRecent);
@@ -89,7 +98,7 @@ export function EmojiTab({ onPick }: { onPick: (emoji: string) => void }) {
     return () => { document.removeEventListener('keydown', esc, true); document.removeEventListener('pointerdown', away); };
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const g = EMOJI_GROUPS.find(x => x.id === group) ?? EMOJI_GROUPS[0]!;
+  const g = groups.find(x => x.id === group) ?? groups[0]!;
   const cell = (item: EmojiItem, shown: string, key: string) => (
     <li key={key} className="flex justify-center">
       <button type="button" data-emoji={item.e} aria-label={shown} onPointerDown={e => down(e, item)}
@@ -102,14 +111,14 @@ export function EmojiTab({ onPick }: { onPick: (emoji: string) => void }) {
   const recentItems = recent.slice(0, 22);
   // WhatsApp's search: by the emoji's name (Unicode's English names) or its category, across every group.
   const needle = q.trim().toLowerCase();
-  const found = needle ? EMOJI_GROUPS.flatMap(x => x.items.filter(i => (EMOJI_NAMES[i.e] ?? '').includes(needle) || (t.emojiCats[x.id] ?? x.id).toLowerCase().includes(needle))) : [];
+  const found = needle ? groups.flatMap(x => x.items.filter(i => (i.n ?? EMOJI_NAMES[i.e] ?? '').includes(needle) || (t.emojiCats[x.id] ?? x.id).toLowerCase().includes(needle))).slice(0, 240) : [];
   const head = (label: string) => <h3 className="sticky top-0 z-10 bg-[var(--color-menu,#fff)] px-1.5 pt-3 pb-2 text-body text-muted">{label}</h3>;
   const gridCls = 'grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-y-1';
   return (
     <div ref={root} className="relative flex flex-col h-full min-h-0">
       {/* As in WhatsApp Web: the categories across the top, the search under them, then the grid. */}
       <div role="tablist" aria-label={t.emojiTab} className="flex px-2">
-        {EMOJI_GROUPS.map(x => (
+        {groups.map(x => (
           <button key={x.id} type="button" role="tab" aria-selected={!needle && x.id === g.id} aria-label={t.emojiCats[x.id] ?? x.id} title={t.emojiCats[x.id] ?? x.id}
             onClick={() => { setQ(''); setGroup(x.id); }}
             style={{ fontSize: 19 }} className={`flex-1 h-11 border-b-[3px] transition-[border-color,opacity] duration-[var(--dur-instant)] ${!needle && x.id === g.id ? 'border-green' : 'border-transparent opacity-50 grayscale hover:opacity-90 hover:grayscale-0'}`}>{x.icon}</button>

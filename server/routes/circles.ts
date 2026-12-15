@@ -298,6 +298,11 @@ app.delete('/api/circles/:id/members/:uid', c => {
     if (!isManager(a.role)) return c.json({ error: 'forbidden' }, 403);
     if (target.role === 'admin' && a.role !== 'owner') return c.json({ error: 'forbidden' }, 403);
   }
+  // A group says who left or who removed whom, as it says who joined; an invitation nobody answered was never a member, so it goes quietly.
+  const gone = one("SELECT u.name, cm.request, c.kind FROM circle_members cm JOIN users u ON u.id = cm.user_id JOIN circles c ON c.id = cm.circle_id WHERE cm.circle_id = ? AND cm.user_id = ?", a.circleId, uid);
+  if (gone && gone.kind !== 'direct' && !gone.request) {
+    if (uid === a.user.id) systemMessage(a.circleId, 'left', { name: gone.name, uid }); else systemMessage(a.circleId, 'removed', { name: a.user.name, who: gone.name, uid });   // uid: so later notes about them can still name them
+  }
   circleChanged(a.circleId);   // told BEFORE the row goes, so the person leaving hears it too and their screen closes the chat
   run('DELETE FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, uid);
   evict(a.circleId, uid);   // their open connections stop hearing this chat now, not at the next reconnect

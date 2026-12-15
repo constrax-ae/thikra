@@ -14,7 +14,7 @@
 1. في Stripe (وضع Sandbox) افتح Developers ثم API keys وانسخ **Secret key** (`sk_test_…`).
 2. في Stripe افتح Developers ثم Webhooks ثم Add endpoint:
    - الرابط: `https://thikra-naser1966.replit.app/api/stripe/webhook`
-   - الأحداث: `checkout.session.completed`، `invoice.paid`، `invoice.payment_failed`، `customer.subscription.deleted`، `charge.refunded`
+   - الأحداث: `checkout.session.completed`، `invoice.paid`، `invoice.payment_failed`، `customer.subscription.updated`، `customer.subscription.deleted`، `invoice_payment.paid`، `charge.refunded` (الحدثان `customer.subscription.updated` و`invoice_payment.paid` جديدان في 15 ديسمبر: الأول ليتبع تغيير الخطة من صفحة Stripe، والثاني ليُعرف أي دفعة يُسترد مبلغها)
    - بعد الإنشاء انسخ **Signing secret** (`whsec_…`).
 3. في Stripe افتح Settings ثم Billing ثم Customer portal وفعّله واحفظ (مرة واحدة، لتعمل «إدارة الاشتراك»).
 4. في Replit Secrets لمشروع **thikra** أضف:

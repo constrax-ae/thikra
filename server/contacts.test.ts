@@ -132,9 +132,13 @@ test('a stranger is invited, not pulled in: they answer first, and only then joi
   assert.equal(mine.request, true);
   const detail = (await call(stranger.cookie, `/api/circles/${id}`)).json;
   assert.deepEqual([detail.request, detail.requestFrom], [true, 'ناصر']);
-  // Accepting is the moment they join.
+  // Accepting is the moment they join, and an owner with the chat open hears it then (its header and member list follow).
+  const ownerLive = await socket(owner);
+  await ownerLive.wait(200); ownerLive.frames.length = 0;
   assert.equal((await call(stranger.cookie, `/api/requests/${id}/accept`, 'POST', {})).status, 200);
   assert.deepEqual(await names(owner.cookie, id), ['خالد', 'ناصر'].sort());
+  const heard = await ownerLive.wait();
+  assert.ok(heard.some(f => f.t === 'circle' && f.circle === id), `the owner is told the group changed; heard ${JSON.stringify(heard.map(f => f.t))}`);
   assert.match((await notices(owner.cookie, id)).join(' '), /"k":"joined".*"name":"خالد"/);
 });
 
@@ -313,4 +317,28 @@ test('a locked private chat keeps its person out of the contact list too', async
   assert.equal(((await call(me.cookie, '/api/people')).json as any[]).length, 1);
   await call(me.cookie, `/api/circles/${chat}/prefs`, 'PATCH', { locked: true });
   assert.deepEqual((await call(me.cookie, '/api/people')).json, [], 'a chat the person hid shows nothing of itself here');
+});
+
+test('a group made while my app is open is heard live from the start: someone accepting my invitation shows at once', async () => {
+  const owner = await person('سلمى');
+  const live = await socket(owner);                     // the app is already open...
+  const id = (await call(owner.cookie, '/api/circles', 'POST', { name: 'جديدة', kind: 'group' })).json.id as number;   // ...when the group is made
+  const stranger = await person('رامي');
+  await call(owner.cookie, `/api/circles/${id}/members`, 'POST', { phones: [stranger.phone] });
+  await live.wait(200); live.frames.length = 0;
+  assert.equal((await call(stranger.cookie, `/api/requests/${id}/accept`, 'POST', {})).status, 200);
+  const heard = await live.wait();
+  assert.ok(heard.some(f => f.t === 'circle' && f.circle === id), `heard ${JSON.stringify(heard.map(f => [f.t, f.circle]))}`);
+});
+
+test('a group says who removed whom and who left, naming them by id; an invitation taken back goes quietly; a private chat says nothing', async () => {
+  const { owner, id } = await group();
+  const a = await person('هالة'), b = await person('مازن'), c = await person('نور');
+  for (const p of [a, b, c]) await call(owner.cookie, `/api/circles/${id}/members`, 'POST', { phones: [p.phone] });
+  for (const p of [a, b]) await call(p.cookie, `/api/requests/${id}/accept`, 'POST', {});
+  assert.equal((await call(owner.cookie, `/api/circles/${id}/members/${a.id}`, 'DELETE')).status, 200);
+  assert.equal((await call(b.cookie, `/api/circles/${id}/members/${b.id}`, 'DELETE')).status, 200);
+  assert.equal((await call(owner.cookie, `/api/circles/${id}/members/${c.id}`, 'DELETE')).status, 200);   // c never accepted
+  const said = (await notices(owner.cookie, id)).filter(x => /"k":"(removed|left)"/.test(x)).map(x => JSON.parse(x.slice(4)));
+  assert.deepEqual(said, [{ k: 'removed', a: { name: 'ناصر', who: 'هالة', uid: a.id } }, { k: 'left', a: { name: 'مازن', uid: b.id } }]);
 });

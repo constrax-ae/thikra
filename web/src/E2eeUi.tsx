@@ -162,7 +162,7 @@ export function useNotices(circle: number, enabled: boolean): Notice[] {
   }, [circle, enabled, e2ee]);
   return list;
 }
-export function NoticeLine({ n, names, me, circle, onCompare }: { n: Notice; names: Map<number, string>; me: number; circle?: number; onCompare?: () => void }) {
+export function NoticeLine({ n, names, me, circle, onCompare, group = false }: { n: Notice; names: Map<number, string>; me: number; circle?: number; onCompare?: () => void; /** a group: someone leaving does not stop the chat */ group?: boolean }) {
   const { t } = useI18n();
   const { e2ee } = useE2ee();
   const [more, setMore] = useState(false);
@@ -185,7 +185,7 @@ export function NoticeLine({ n, names, me, circle, onCompare }: { n: Notice; nam
   // A warning is a small card, not a pill: the width is held to something readable, the words sit on the
   // start edge, and the buttons line up under them instead of floating in the middle of a wide bar.
   const warn = 'notice-card text-body text-ink mx-auto w-fit max-w-[min(32rem,100%)] my-2 p-3 animate-fade-in';
-  if (n.kind === 'gone') return <p role="status" className={`${cls} ${row}`}><Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.goneNote}</p>;
+  if (n.kind === 'gone') return <p role="status" className={`${cls} ${row}`}><Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{!group ? t.e2ee.goneNote : names.has(n.userId) ? t.e2ee.goneGroupNote.replaceAll('{name}', names.get(n.userId)!) : t.e2ee.goneGroupSomeone}</p>;
   if (n.kind === 'new_device_waiting' && state === 'gone') return null;
   if (n.kind === 'new_device_unconfirmed') return unconf === false ? null : (
     <div role="status" className={warn}>

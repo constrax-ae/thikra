@@ -1,3 +1,4 @@
+import { shareOrCopy } from './share';
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Audience, type Me } from './api';
 import { withCountry } from './country';
@@ -292,7 +293,7 @@ function Shortcuts() {
 }
 
 /** One privacy question with the same three answers everywhere: everyone, my family, nobody. */
-function AudiencePick({ me, field, title, note, onChanged }: { me: Me; field: 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy'; title: string; note?: string; onChanged: () => void }) {
+function AudiencePick({ me, field, title, ask, note, onChanged }: { me: Me; field: 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy'; title: string; ask?: string; note?: string; onChanged: () => void }) {
   const { t } = useI18n();
   const [value, setValue] = useState<Audience>(me[field] ?? 'everyone');
   async function save(next: Audience) {
@@ -300,7 +301,7 @@ function AudiencePick({ me, field, title, note, onChanged }: { me: Me; field: 'l
     try { await api('/me', { method: 'PATCH', body: { [field]: next } }); onChanged(); } catch { setValue(before); }
   }
   const options = ([['everyone', t.lastSeenEveryone], ['family', t.lastSeenFamily], ['nobody', t.lastSeenNobody]] as const);
-  return <ChoiceRow title={title} note={note} value={value} options={options} onPick={k => { void save(k as Audience); }} />;
+  return <ChoiceRow title={title} ask={ask} note={note} value={value} options={options} onPick={k => { void save(k as Audience); }} />;
 }
 
 /** A settings page laid over the pane: its own header with a back arrow; Esc goes back. */
@@ -336,7 +337,7 @@ function PageRow({ title, sub, children }: { title: string; sub?: React.ReactNod
 }
 
 /** WhatsApp's choice: a row with the current value under its name; it opens a page of radio buttons. */
-function ChoiceRow<K extends string>({ title, note, value, options, onPick }: { title: string; note?: string; value: K; options: ReadonlyArray<readonly [K, string]>; onPick: (k: K) => void }) {
+function ChoiceRow<K extends string>({ title, ask, note, value, options, onPick }: { title: string; ask?: string; note?: string; value: K; options: ReadonlyArray<readonly [K, string]>; onPick: (k: K) => void }) {
   const [choosing, setChoosing] = useState(false);
   const current = options.find(([k]) => k === value)?.[1] ?? '';
   return (
@@ -350,7 +351,8 @@ function ChoiceRow<K extends string>({ title, note, value, options, onPick }: { 
       </button>
       {choosing && (
         <SubPage title={title} onBack={() => setChoosing(false)}>
-          <p className="ps-2 pt-3 pb-4 text-preview font-medium text-muted">{title}</p>
+          {/* The question, not the page title again ("Profile photo" over "Profile photo"). */}
+          {ask && <p className="ps-2 pt-3 pb-4 text-preview font-medium text-muted">{ask}</p>}
           <ul role="radiogroup" aria-label={title} className="-mx-2">
             {options.map(([k, label]) => (
               <li key={k}>
@@ -410,7 +412,7 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
   const [voiceNext, setVoiceNext] = usePref('voiceNext');
   const themes: Array<[Theme, string]> = [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]];
   const [receipts, setReceipts] = useState(me.read_receipts === 1);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<false | 'copied' | 'failed'>(false);   // the invite row's answer: copied, or the browser refused even that
   const [push, setPush] = useState<'unsupported' | 'denied' | 'off' | 'on'>('off');
   const [pushMsg, setPushMsg] = useState('');
   const [preview, setPreview] = useState(me.push_preview === 1);
@@ -458,10 +460,8 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
   const saveLang = (next: string) => { api('/me', { method: 'PATCH', body: { lang: next } }).catch(() => {}); };
   async function invite() {
     const text = `${t.inviteText}${location.origin}`;
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }
-    } catch { /* cancelled or blocked */ }
+    const r = await shareOrCopy(text);
+    if (r === 'copied' || r === 'failed') { setCopied(r); setTimeout(() => setCopied(false), 2500); }
   }
 
   // WhatsApp Web's Settings list: plain rows (a 24px icon in the text colour, the name, a quiet line under it), no cards,
@@ -471,12 +471,22 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
   const subs: Partial<Record<Exclude<Row, null>, string>> = {
     account: t.subAccount, privacy: t.subPrivacy, chats: t.subChats, notifications: t.subNotifications,
     devices: t.subDevices, storage: t.subStorage, help: t.subHelp,
+    encryption: t.subEncryption, install: t.subInstall, rights: t.subRights,
+  };
+  // What each page holds, so the search finds a setting by its own name ("blocked", "wallpaper", "last seen"), as WhatsApp's does.
+  const str = (...v: unknown[]) => v.flat().filter((x): x is string => typeof x === 'string');
+  const terms: Partial<Record<Exclude<Row, null>, string[]>> = {
+    account: str(t.twoStep, t.changeMyNumber, t.yourEmail, t.exportData, t.deleteAccount),
+    privacy: str(t.lastSeenTitle, t.privPhoto, t.privAbout, t.privGroups, t.readReceipts, t.blockedContacts),
+    chats: str(t.themeLabel, t.chatWallpaper, t.chatBubble, t.textSize, t.languageTitle, t.animations, t.dataSaver, t.linkPreviews, t.uploadQuality, t.keepArchived, t.keys.title, t.voiceNext.label),
+    notifications: str(t.inAppSound, t.pushPreview, t.pushEnable),
+    encryption: str(t.e2ee.devicesTitle),
   };
   // A row opens its own page, as in WhatsApp Web: "← Privacy" and the settings under it. Starred messages opens the Starred panel.
   let page: { label: string; body: React.ReactNode } | null = null;
   const row = (k: Exclude<Row, null>, icon: IconName, label: string, body: React.ReactNode) => {
     if (open === k) page = { label, body };
-    if (needle && !`${label} ${subs[k] ?? ''}`.toLowerCase().includes(needle)) return null;
+    if (needle && !`${label} ${subs[k] ?? ''} ${(terms[k] ?? []).join(' ')}`.toLowerCase().includes(needle)) return null;
     return (
       <li key={k}>
         <button className="wa-set-row"
@@ -518,10 +528,10 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
         ))}
         {row('privacy', 'lock', t.rowPrivacy, (
           <>
-            <AudiencePick me={me} field="last_seen_privacy" title={t.lastSeenTitle} note={t.lastSeenNote} onChanged={onChanged} />
-            <AudiencePick me={me} field="photo_privacy" title={t.privPhoto} onChanged={onChanged} />
-            <AudiencePick me={me} field="about_privacy" title={t.privAbout} onChanged={onChanged} />
-            <AudiencePick me={me} field="group_add_privacy" title={t.privGroups} note={t.privGroupsNote} onChanged={onChanged} />
+            <AudiencePick me={me} field="last_seen_privacy" title={t.lastSeenTitle} ask={t.askLastSeen} note={t.lastSeenNote} onChanged={onChanged} />
+            <AudiencePick me={me} field="photo_privacy" title={t.privPhoto} ask={t.askPhoto} onChanged={onChanged} />
+            <AudiencePick me={me} field="about_privacy" title={t.privAbout} ask={t.askAbout} onChanged={onChanged} />
+            <AudiencePick me={me} field="group_add_privacy" title={t.privGroups} ask={t.askGroups} note={t.privGroupsNote} onChanged={onChanged} />
             {/* WhatsApp's order: who sees what, then read receipts, then the blocked list. */}
             <Toggle checked={receipts} onChange={setReceiptsOn} label={t.readReceipts} note={t.readReceiptsNote} />
             <BlockedRow />
@@ -632,10 +642,10 @@ export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChange
       {!needle && <>
       <ul className="-mx-4">
         <li><button className="wa-set-row" onClick={invite}>
-          <Icon name="heart" className="w-6 h-6 shrink-0 text-muted" /><span className="flex-1 text-title text-ink">{t.rowInvite}</span>{copied && <span className="text-preview text-green">{t.inviteCopied}</span>}
+          <Icon name="heart" className="w-6 h-6 shrink-0 text-muted" /><span className="min-w-0 flex-1"><span className="block text-title text-ink">{t.rowInvite}</span><span className="block truncate text-preview text-muted">{t.subInvite}</span></span>{copied && <span role="status" className={`text-preview ${copied === 'copied' ? 'text-green' : 'text-danger'}`}>{copied === 'copied' ? t.inviteCopied : t.errors.generic}</span>}
         </button></li>
-        <li><button className="wa-set-row" onClick={onSealed}><Icon name="envelope" className="w-6 h-6 shrink-0 text-muted" /><span className="flex-1 text-title text-ink">{t.rowSealed}</span></button></li>
-        {me.is_admin ? <li><button className="wa-set-row" onClick={onAdmin}><Icon name="tools" className="w-6 h-6 shrink-0 text-muted" /><span className="flex-1 text-title text-ink">{t.rowAdmin}</span></button></li> : null}
+        <li><button className="wa-set-row" onClick={onSealed}><Icon name="envelope" className="w-6 h-6 shrink-0 text-muted" /><span className="min-w-0 flex-1"><span className="block text-title text-ink">{t.rowSealed}</span><span className="block truncate text-preview text-muted">{t.subSealed}</span></span></button></li>
+        {me.is_admin ? <li><button className="wa-set-row" onClick={onAdmin}><Icon name="tools" className="w-6 h-6 shrink-0 text-muted" /><span className="min-w-0 flex-1"><span className="block text-title text-ink">{t.rowAdmin}</span><span className="block truncate text-preview text-muted">{t.subAdmin}</span></span></button></li> : null}
       </ul>
 
       </>}

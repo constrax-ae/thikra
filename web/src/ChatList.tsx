@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { api, ApiError, toDate, type Across, type CircleSummary, type Kind, type MessageHit } from './api';
 import { useI18n, intlLocale, systemText } from './i18n';
 import { withCountry } from './country';
+import { memberCount } from './plural';
 import { Dialog } from './Dialog';
 import { live } from './live';
 import { ChatListSkeleton, ErrorState } from './States';
@@ -243,7 +244,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
         </>
       );
     }
-    if (!c.lastKind) return <>{c.members === 1 ? t.oneMember : `${c.members} ${t.members}`}</>;
+    if (!c.lastKind) return <>{c.members === 1 ? t.oneMember : memberCount(c.members, lang, t.members)}</>;
     const word = KIND_WORD(c.lastKind);
     const body = c.lastKind === 'deleted' ? word : (c.lastText.startsWith('sys:') ? systemText(c.lastText, t) : plainText(c.lastText)) || word;
     const who = c.lastFromMe ? t.youLabel : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
@@ -346,7 +347,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
               {e2on && <span className="w-3.5 shrink-0 flex justify-center"><ChatTypeBadge encrypted={c.encrypted} kind={c.kind} /></span>}
             </span>
             <span className="flex items-center gap-2 mt-1">
-              <span className={`flex items-center gap-1.5 min-w-0 flex-1 text-preview ${unread ? 'text-ink' : 'text-muted'}`}>
+              <span className={`flex items-center gap-1 min-w-0 flex-1 text-preview ${unread ? 'text-ink' : 'text-muted'}`}>
                 <Preview c={c} />
               </span>
               {c.mentioned && <span role="img" aria-label={t.mentionedYou} title={t.mentionedYou} className="shrink-0 w-5 h-5 rounded-full bg-brand text-white text-caption font-bold flex items-center justify-center">@</span>}
@@ -392,6 +393,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   // column, so there it stays the sheet it already was.
   if (docked && sheet === 'new') {
     const needle = newQ.trim().toLowerCase();
+    const asPhone = /^\+?[\d\s()-]{7,}$/.test(newQ.trim()) && newQ.replace(/\D/g, '').length >= 7;
     const found = needle ? people.filter(p => p.name.toLowerCase().includes(needle) || p.via.toLowerCase().includes(needle)) : people;
     const start = (icon: IconName, label: string, go: () => void) => (
       <li key={label}>
@@ -433,8 +435,17 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
               {start('arrow-out', t.inviteToTamtim, () => { setSheet(null); goInvite(); })}
             </ul>
           )}
+          {/* A typed phone number can always be messaged, as in WhatsApp: nobody outside your chats is otherwise reachable from here. */}
+          {asPhone && (
+            <ul className="wa-list">
+              {start('chats', t.messageNumber.replace('{n}', newQ.trim()), async () => {
+                setError('');
+                try { const r = await openDirect({ phone: withCountry(newQ, lang) }); setSheet(null); setNewQ(''); await load(); onOpen(r.id); } catch (e) { fail(e); }
+              })}
+            </ul>
+          )}
           {/* People in name order under a letter each, as WhatsApp lists contacts; a name that does not start with a letter goes under "#". */}
-          {found.length === 0
+          {asPhone && found.length === 0 ? null : found.length === 0
             ? <p className="px-4 py-6 text-preview text-muted text-center">{t.noResults}</p>
             : letterGroups(found, lang).map(([letter, list]) => (
                 <section key={letter} aria-label={letter}>
@@ -586,7 +597,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
             <span className="text-caption font-medium text-green">{counts.archived}</span>
           </button>
         )}
-        {lockedChats.length > 0 && (
+        {lockedChats.length > 0 && filter === 'all' && (
           <button className={`wa-top-row ${docked ? '' : '-mx-2'}`} onClick={() => setFolder(true)}>
             <span aria-hidden className="wa-top-icon"><Icon name="lock" className="w-6 h-6" /></span>
             <span className="min-w-0 flex-1 text-title text-ink">{t.priv.lockedChats}</span>
@@ -987,3 +998,4 @@ function letterGroups<T extends { name: string }>(list: T[], lang: string): [str
   // "#" first, as WhatsApp lists numbers and symbols before the letters.
   return [...groups].sort(([a], [b]) => (a === '#' ? -1 : b === '#' ? 1 : 0));
 }
+

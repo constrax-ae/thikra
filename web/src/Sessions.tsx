@@ -7,8 +7,11 @@ import { Icon } from './icons';
 interface Sess { id: number; userAgent: string | null; createdAt: string | null; lastSeenAt: string | null; current: boolean }
 
 /** What a browser calls itself, said in words a person recognises. Nothing clever: the name of the app and the system. */
-function deviceName(ua: string | null, unknown: string): string {
+export function deviceName(ua: string | null, unknown: string): string {
   if (!ua) return unknown;
+  // The phone app does not send a browser's name: iOS says "Tamtim/… CFNetwork … Darwin", Android's HTTP library "okhttp".
+  if (/^Tamtim\/.*(CFNetwork|Darwin)/.test(ua)) return 'Tamtim · iPhone';
+  if (/^okhttp\//.test(ua) || /^Tamtim\/.*Android/.test(ua)) return 'Tamtim · Android';
   const sys = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
   const app = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
   return [app, sys].filter(Boolean).join(' · ') || unknown;

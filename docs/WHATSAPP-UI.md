@@ -131,12 +131,12 @@ are in `mobile/src/theme.ts` (each with WhatsApp's name for it) and `web/src/sty
 | Chat options 👁 | Rows inside contact info | Same; ⋯ is a short menu of shortcuts into it | [x] Done |
 | Group info 👁 `ChatInfo.tsx` | One scrolling page | Same, with members in the list; a family circle adds its archive, memory keeper, family record, story and letters | [x] Done |
 | New group 👁 `Contacts.tsx` | Choose people first, then name and picture | Same, for groups and family circles | [x] Done |
-| Settings 👁 `Account.tsx` | Small picture and name at the top; plain rows | Same | [x] Done. [ ] QR button: needs feature |
+| Settings 👁 `Account.tsx` | "You" page: big round picture in the middle, name, number, edit button; plain rows | Same on the iPhone (15 Dec). Android keeps the small picture row, as WhatsApp Android does | [x] Done. [ ] QR button and settings search: needs feature |
 | Settings order 👁 | Account, Privacy, Chats, Notifications, Storage, Help, Invite | Same; sign out and delete are inside Account | [x] Done |
 | Profile page 👁 | Own page: picture, name, about, number | Same | [x] Done |
 | Account 👁 | Rows, each its own page | Same | [x] Done |
 | Privacy 👁 | Rows showing the current answer | Same, with a list of blocked people | [x] Done |
-| Chats settings 📄 | Theme, text size, keep archived, backup | Same, without backup | [x] Done. Backup: **needs feature** |
+| Chats settings 👁 | Theme, text size, keep archived, backup | Same, without backup | [x] Done. Backup: **needs feature** |
 | Notifications 👁 | Sound, preview, reactions, per messages and groups | Turn on, and preview | [ ] More rows; sounds: **needs feature** |
 | Storage 👁 `Storage.tsx` | Usage bar, large files, then chats by size | Total, coloured usage bar, then chats by size | [x] Done. [x] Large files list (5 MB and over) |
 | Linked devices 👁 | One page with the list | One page: sessions, and a row to the encryption devices | [x] Done. [ ] Plainer rows |
@@ -154,7 +154,11 @@ are in `mobile/src/theme.ts` (each with WhatsApp's name for it) and `web/src/sty
 Communities, Event, camera screen.
 
 **Family screens, kept and restyled to the new colours:** Memory 👁, Archive 👁, sealed letters, albums, family
-record, import from WhatsApp, story book 📄.
+record, import from WhatsApp, story book 👁 (opens inside the app since 15 Dec, like WhatsApp's links).
+
+**Family tab 👁 `Memory.tsx` (15 Dec):** laid out like WhatsApp's Communities page. Green + in the corner, then for each
+family its name, a "See all" button to the family's page, and three rows: the family chat, Sealed messages and Archive.
+Memory stays under them.
 
 ---
 

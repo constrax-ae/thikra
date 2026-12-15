@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { askConfirm } from './confirm';
-import { api, ApiError, type CircleDetail, type Message } from './api';
-import { useI18n } from './i18n';
-import { Dialog } from './Dialog';
+import { api, ApiError, toDate, type CircleDetail, type Message } from './api';
+import { useI18n, intlLocale } from './i18n';
+import { Dialog, SheetHead } from './Dialog';
 import { deviceLock } from './lock';
 import { Icon } from './icons';
 import { getE2ee } from './e2ee';
@@ -119,7 +119,7 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
       rather than in the header, where a text button sat among the icons. */
   blocked?: boolean; onBlock?: () => void;
   /** Opened from one item of the ⋮ menu: that part of the sheet is scrolled to and lit up. */ focus?: ChatOptionsPart }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { unlocked } = useLock();
   const [error, setError] = useState('');
   const [pinFor, setPinFor] = useState<null | 'lock'>(null);
@@ -131,6 +131,11 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
   async function timer(seconds: number | null) { setError(''); try { await api(`/circles/${circle.id}/disappearing`, { method: 'PUT', body: { seconds } }); reload(); } catch (e) { fail(e); } }
   async function prefs(body: object) { setError(''); try { await api(`/circles/${circle.id}/prefs`, { method: 'PATCH', body }); reload(); } catch (e) { fail(e); } }
   const wall = circle.wallpaper ?? null;
+  const title = !focus ? t.priv.chatOptions : ({ disappear: t.priv.disappearing, wallpaper: t.chatWallpaper, block: blocked ? t.unblock : t.block,
+    notify: t.infoNotifications, lock: circle.locked ? t.unlockChatShort : t.lockChatShort, clear: t.clearChat, report: t.priv.reportHead } as Record<ChatOptionsPart, string>)[focus];
+  const vis = (part: ChatOptionsPart) => !focus || focus === part;
+  const muteFor = async (hours: number | null | 'off') => { await prefs(hours === 'off' ? { muted: false } : { muted: true, ...(hours ? { muteHours: hours } : {}) }); };
+  const muteNow: 'off' | 'timed' | 'always' = !circle.muted ? 'off' : circle.mutedUntil ? 'timed' : 'always';
   useEffect(() => { if (focus) requestAnimationFrame(() => document.querySelector(`[data-sec="${focus}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }, [focus]);
   // The pictures this person has uploaded. Only they can list or fetch them (GET /api/me/wallpapers).
   const [mine, setMine] = useState<Array<{ id: number; value: string }>>([]);
@@ -157,10 +162,13 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
     try { await api('/me', { method: 'PATCH', body: { wallpaper: wall } }); setSaidAll(true); setTimeout(() => setSaidAll(false), 2500); } catch (e) { fail(e); }
   }
   return (
-    <Dialog onClose={onClose} label={t.priv.chatOptions}>
-      <h2 className="text-title font-bold">{t.priv.chatOptions}</h2>
-      <div className="mt-3 space-y-4 max-h-[70vh] overflow-y-auto">
-        <section data-sec="disappear" className={focus === 'disappear' ? 'sec-focus' : undefined}>
+    <Dialog onClose={onClose} label={title}>
+      {/* Opened from one ⋮ item, the box holds that one thing under its own title, as WhatsApp's menu does; the whole
+          sheet (every part, each under its heading) is only for the phone layout's single "Chat options" button. */}
+      <SheetHead title={title} onClose={onClose} />
+      <div className={`mt-3 space-y-4 max-h-[70vh] overflow-y-auto ${focus ? '[&>section>h3]:hidden' : ''}`}>
+        {vis('disappear') && (
+        <section data-sec="disappear" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="clock" className="w-4 h-4" /></span>{t.priv.disappearing}</h3>
           {circle.kind === 'circle' ? <p className="text-preview text-muted mt-1">{t.priv.disappearingFamily}</p> : (
             <>
@@ -176,7 +184,9 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
             </>
           )}
         </section>
-        <section data-sec="wallpaper" className={focus === 'wallpaper' ? 'sec-focus' : undefined}>
+        )}
+        {vis('wallpaper') && (
+        <section data-sec="wallpaper" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="image" className="w-4 h-4" /></span>{t.priv.wallpaper}</h3>
           <p className="text-preview text-muted mt-1">{t.priv.wallpaperNote}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -217,15 +227,28 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
             {saidAll && <span role="status" className="text-preview text-green">{t.priv.wallAllDone}</span>}
           </div>
         </section>
-        {onBlock && (
-          <section data-sec="block" className={focus === 'block' ? 'sec-focus' : undefined}>
+        )}
+        {onBlock && vis('block') && (
+          <section data-sec="block">
             <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-danger-soft text-danger flex items-center justify-center shrink-0"><Icon name="ban" className="w-4 h-4" /></span>{blocked ? t.unblock : t.block}</h3>
             <button type="button" className="btn btn-ghost !py-1 mt-2 text-danger" onClick={() => { onBlock(); onClose(); }}>{blocked ? t.unblock : t.block}</button>
           </section>
         )}
-        <section data-sec="notify" className={focus === 'notify' ? 'sec-focus' : undefined}>
+        {vis('notify') && (
+        <section data-sec="notify" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="bell" className="w-4 h-4" /></span>{t.priv.notify}</h3>
-          <p className="text-preview text-muted mt-1">{t.priv.notifyNote}</p>
+          {/* Mute (for a while) and what to be told about (always) are one page, as in WhatsApp's Notifications. */}
+          <p className="text-preview text-muted mt-1">{t.muteHead}</p>
+          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={t.muteHead}>
+            {([['off', t.infoNotMuted], [8, t.mute8h], [168, t.mute1w], [null, t.muteAlways]] as Array<[number | null | 'off', string]>).map(([h, label]) => {
+              // A timed mute shows its end below rather than guessing which length was picked.
+              const on = h === 'off' ? muteNow === 'off' : h === null && muteNow === 'always';
+              return <button key={String(h)} type="button" role="radio" aria-checked={on} onClick={() => void muteFor(h)}
+                className={`btn btn-ghost !py-1 transition-colors duration-[var(--dur-instant)] ${on ? '!border-green !text-green font-bold' : ''}`}>{label}</button>;
+            })}
+          </div>
+          {muteNow === 'timed' && circle.mutedUntil && <p className="text-preview text-muted mt-1">{t.infoMutedUntil} {toDate(circle.mutedUntil).toLocaleString(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+          <p className="text-preview text-muted mt-3">{t.priv.notifyNote}</p>
           <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label={t.priv.notify}>
             {(circle.kind === 'direct' ? ['all', 'none'] : ['all', 'mentions', 'none']).map(k => {
               const on = (circle.notify ?? 'all') === k;
@@ -234,14 +257,18 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
             })}
           </div>
         </section>
-        <section data-sec="lock" className={focus === 'lock' ? 'sec-focus' : undefined}>
+        )}
+        {vis('lock') && (
+        <section data-sec="lock" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="lock" className="w-4 h-4" /></span>{t.priv.lockChat}</h3>
           <p className="text-preview text-muted mt-1">{t.priv.lockNote}</p>
           <button type="button" className="btn btn-ghost mt-2" onClick={() => (circle.locked ? prefs({ locked: false }) : unlocked ? prefs({ locked: true }) : setPinFor('lock'))}>
             {circle.locked ? t.priv.unlockChat : t.priv.lockChat}
           </button>
         </section>
-        <section data-sec="clear" className={focus === 'clear' ? 'sec-focus' : undefined}>
+        )}
+        {vis('clear') && (
+        <section data-sec="clear" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="ban" className="w-4 h-4" /></span>{t.priv.clearHead}</h3>
           <p className="text-preview text-muted mt-1">{t.priv.clearNote}</p>
           <button type="button" className="btn btn-ghost mt-2" onClick={async () => {
@@ -250,7 +277,9 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
             try { await api(`/circles/${circle.id}/clear`, { body: {} }); reload(); onClose(); } catch (e) { fail(e); }
           }}>{t.priv.clearHistory}</button>
         </section>
-        <section data-sec="report" className={focus === 'report' ? 'sec-focus' : undefined}>
+        )}
+        {vis('report') && (
+        <section data-sec="report" >
           <h3 className="font-bold text-body flex items-center gap-2"><span aria-hidden className="w-8 h-8 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name="alert" className="w-4 h-4" /></span>{t.priv.reportHead}</h3>
           <p className="text-preview text-muted mt-1">{t.priv.reportPattern}</p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -258,9 +287,10 @@ export function ChatOptions({ circle, meId, onClose, reload, blocked, onBlock, f
             <button type="button" className="btn btn-ghost !py-1" onClick={() => setReport('chat')}>{t.priv.reportChat}</button>
           </div>
         </section>
+        )}
       </div>
       {error && <p role="alert" className="text-body text-danger mt-2">{error}</p>}
-      <button className="btn w-full mt-4" onClick={onClose}>{t.priv.done}</button>
+      <div className="mt-4 flex justify-end"><button className="btn" onClick={onClose}>{t.priv.done}</button></div>
       {pinFor && <PinGate onClose={() => setPinFor(null)} onDone={() => { setPinFor(null); prefs({ locked: true }); }} />}
       {report && (
         <ReportDialog onClose={() => setReport(null)}

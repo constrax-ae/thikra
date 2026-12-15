@@ -1,7 +1,10 @@
 import { Icon, Wordmark, type IconName } from './icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, ApiError, type Me } from './api';
-import { useI18n } from './i18n';
+import { intlLocale, useI18n } from './i18n';
+import { memberCount } from './plural';
+import { deviceName } from './Sessions';
 import { Dialog } from './Dialog';
 import { TableSkeleton, Badge, Toggle } from './States';
 import { Picker } from './Picker';
@@ -33,7 +36,7 @@ function Overview({ role }: { role: Role }) {
   if (!stats) return <TableSkeleton rows={4} cols={3} />;
 
   const tiles: Array<[string, number]> = [
-    [t.users, stats.users], [t.circles, stats.circles], [t.activeCircles, stats.activeCircles],
+    [t.users, stats.users], [t.admAllChats, stats.circles], [t.activeCircles, stats.activeCircles],
     [t.messages, stats.messages], [t.archivedCount, stats.archived],
   ];
   return (
@@ -245,7 +248,7 @@ function UsersTab({ role, onFamily }: { role: Role; onFamily: (id: number) => vo
             <div className="space-y-2 pt-1">
               {sel.suspended
                 ? <button className="btn btn-ghost w-full" onClick={() => act('unsuspend')}>{t.admUnsuspend}</button>
-                : <div className="flex gap-2"><input className="field" placeholder={t.admNote} value={reason} onChange={e => setReason(e.target.value)} /><input className="field !w-24" inputMode="numeric" placeholder={t.admDays} value={days} onChange={e => setDays(e.target.value.replace(/\D/g, ''))} /><button className="btn shrink-0" onClick={() => act('suspend', { reason, days: Number(days) || 0 })}>{t.admSuspend}</button></div>}
+                : <div className="flex flex-wrap gap-2"><input className="field flex-1 min-w-[12rem] !w-auto" placeholder={t.admNote} value={reason} onChange={e => setReason(e.target.value)} /><input className="field !w-56 shrink-0" inputMode="numeric" aria-label={t.admDays} title={t.admDays} placeholder={t.admDays} value={days} onChange={e => setDays(e.target.value.replace(/\D/g, ''))} /><button className="btn shrink-0" onClick={() => act('suspend', { reason, days: Number(days) || 0 })}>{t.admSuspend}</button></div>}
               <button className="btn btn-ghost w-full" onClick={() => act('revoke-sessions')}>{t.admRevoke}</button>
               {sel.banned
                 ? <button className="btn btn-ghost w-full" onClick={() => act('unban')}>{t.ppUnban}</button>
@@ -280,7 +283,7 @@ function UsersTab({ role, onFamily }: { role: Role; onFamily: (id: number) => vo
 }
 
 function FamiliesTab({ role, focus }: { role: Role; focus: number | null }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const fail = useFail();
   const arm = useArm();
   const [q, setQ] = useState('');
@@ -317,7 +320,7 @@ function FamiliesTab({ role, focus }: { role: Role; focus: number | null }) {
         <div className="card p-3 space-y-3">
           <div className="flex items-center gap-2"><b className="flex-1 truncate">{sel.name}</b>{sel.frozen && <Badge tone="warn">{t.ppFrozen}</Badge>}<button className="btn btn-ghost !py-1 text-body" onClick={() => setSel(null)}>{t.back}</button></div>
           <div className="text-body text-muted space-y-1">
-            <div>{sel.members} {t.ppMembers} · {sel.archived} {t.ppArchived} · {t.ppOpenReports}: {sel.openReports} · {t.ppSupportCases}: {sel.supportCases ?? 0}</div>
+            <div>{memberCount(sel.members, lang, t.ppMembersWord, t.ppMemberWord)} · {sel.archived} {t.ppArchived} · {t.ppOpenReports}: {sel.openReports} · {t.ppSupportCases}: {sel.supportCases ?? 0}</div>
             <div>{t.ppStorage}: {sel.usedGB} / {sel.quotaGB} GB ({sel.plan}{sel.status === 'readonly' ? ` · ${t.ppReadonly}` : ''})</div>
             {bar(sel)}
             {sel.frozenReason && <div className="text-gold-dark">{sel.frozenReason}</div>}
@@ -373,7 +376,7 @@ function FamiliesTab({ role, focus }: { role: Role; focus: number | null }) {
                   {f.openReports > 0 && <Badge tone="bad">{f.openReports}</Badge>}
                 </span>
                 <span className="flex items-center justify-between gap-3 text-preview text-muted">
-                  <span className="truncate">{f.members} {t.ppMembers}{f.lastActivity ? ` · ${f.lastActivity.slice(0, 10)}` : ''}</span>
+                  <span className="truncate">{memberCount(f.members, lang, t.ppMembersWord, t.ppMemberWord)}{f.lastActivity ? ` · ${f.lastActivity.slice(0, 10)}` : ''}</span>
                   <span className="shrink-0 tabular-nums" dir="ltr">{f.usedGB}/{f.quotaGB} GB</span>
                 </span>
                 {bar(f)}
@@ -454,7 +457,7 @@ function AnalyticsTab() {
         <Bars values={a.days.map(d => d.messages)} label={t.admMsgsPerDay} />
         <Bars values={a.days.map(d => d.circles)} label={t.admNewCircles} />
       </div>
-      <div className="text-body text-muted">{t.admSealedCounts}: {Object.entries(a.sealed).map(([k, n]) => `${k} ${n}`).join(' · ') || '—'} · {t.admArchived30}: {a.archivedLast30}</div>
+      <div className="text-body text-muted">{t.admSealedCounts}: {Object.entries(a.sealed).map(([k, n]) => `${t.admSealedState[k] ?? k} ${n}`).join(' · ') || '—'} · {t.admArchived30}: {a.archivedLast30}</div>
     </section>
   );
 }
@@ -480,8 +483,8 @@ function SettingsTab() {
         <ul className="card divide-y divide-line">
           {flags.map(f => (
             <li key={f.name} className="p-3 flex items-start gap-3">
-              <span className="flex-1 min-w-0"><b dir="ltr" className="block">{f.name}</b><span className="text-body text-muted">{f.description}</span></span>
-              <button role="switch" aria-checked={f.on} aria-label={f.name} onClick={() => flip(f)} className={`shrink-0 w-12 h-7 rounded-full border ${f.on ? 'bg-brand border-brand' : 'bg-line border-line'} relative`}><span className={`absolute top-0.5 w-6 h-6 rounded-full bg-card transition-all ${f.on ? 'end-0.5' : 'start-0.5'}`} /></button>
+              <span className="flex-1 min-w-0"><b className="block">{t.admFlagText[f.name]?.[0] ?? f.name}</b><span className="text-body text-muted">{t.admFlagText[f.name]?.[1] ?? f.description}</span></span>
+              <button role="switch" aria-checked={f.on} aria-label={t.admFlagText[f.name]?.[0] ?? f.name} onClick={() => flip(f)} className={`shrink-0 w-12 h-7 rounded-full border ${f.on ? 'bg-brand border-brand' : 'bg-line border-line'} relative`}><span className={`absolute top-0.5 w-6 h-6 rounded-full bg-card transition-all ${f.on ? 'end-0.5' : 'start-0.5'}`} /></button>
             </li>
           ))}
         </ul>
@@ -541,7 +544,7 @@ function CapacityCard({ onFamily }: { onFamily: (id: number) => void }) {
   );
 }
 
-interface PayRow { id: number; status: string; cents: number; currency: string; plan: string | null; periodEnd: string | null; createdAt: string; family: string | null; refundable: boolean }
+interface PayRow { id: number; status: string; cents: number; currency: string; plan: string | null; periodEnd: string | null; createdAt: string; family: string | null; circleId: number | null; renewing?: boolean; refundable: boolean }
 interface PriceRow { plan: string; interval: 'month' | 'year'; priceId: string | null; ourCents: number; currency: string; stripe?: { cents: number; currency: string; interval: string | null; active: boolean } | null; agrees?: boolean | null }
 interface PayInfo { mode: 'test' | 'live'; keyConfigured: boolean; webhookConfigured: boolean; prices: PriceRow[]; paid30: Array<{ currency: string; amount: number; count: number }>; failed7: number; payments: PayRow[] }
 function PaymentsCard() {
@@ -562,21 +565,23 @@ function PaymentsCard() {
       {/* The four Prices. A Price whose amount differs from our own plan table would charge one number while the app shows
           another, so a mismatch is named here rather than discovered on someone's card statement. */}
       <ul className="space-y-1">{p.prices.map(r => {
-        const label = `${r.plan} · ${r.interval === 'year' ? t.pmYearly : t.pmMonthly}`;
+        const label = `${t.plans[r.plan] ?? r.plan} · ${r.interval === 'year' ? t.pmYearly : t.pmMonthly}`;
         const state = !r.priceId ? { text: t.pmInline, cls: 'text-muted' }
           : r.agrees === true ? { text: t.pmPriceOk, cls: 'text-green' }
           : r.agrees === false ? { text: `${t.pmPriceDiffers}: ${(r.stripe!.cents / 100).toFixed(2)} ${r.stripe!.currency} ≠ ${(r.ourCents / 100).toFixed(2)} ${r.currency}`, cls: 'text-danger' }
           : { text: t.pmPriceUnknown, cls: 'text-danger' };
         return <li key={`${r.plan}${r.interval}`} className="text-body flex items-center gap-2">
-          <span className="flex-1 min-w-0 truncate" dir="ltr">{label}</span>
+          <span className="flex-1 min-w-0 truncate">{label}</span>
           <span className={`text-preview ${state.cls}`}>{state.text}</span>
           {r.priceId && <code className="text-caption text-muted" dir="ltr">{r.priceId}</code>}
         </li>;
       })}</ul>
       {p.payments.length === 0 ? <p className="text-body text-muted">{t.pmNone}</p> : (
-        <ul className="space-y-1.5">{p.payments.slice(0, 10).map(r => (
+        <ul className="space-y-1.5">{p.payments.slice(0, 10).map((r, i, rows) => (
           <li key={r.id} className="text-body flex items-center gap-2"><span className="flex-1 min-w-0 truncate"><b>{r.family ?? '—'}</b> <span className="text-preview text-muted" dir="ltr">· {(r.cents / 100).toFixed(2)} {r.currency.toUpperCase()} · {t.pmStatus[r.status] ?? r.status} · {r.createdAt.slice(0, 10)}</span></span>
-            {r.refundable && <button className="btn btn-ghost !py-0.5 text-preview text-danger" onClick={() => arm.tap(`rf${r.id}`, async () => { setMsg(''); try { await api(`/admin/payments/${r.id}/refund`, { body: {} }); setMsg(t.admDone); load(); } catch (e) { setMsg(fail(e)); } })}>{arm.armed === `rf${r.id}` ? t.ppTapAgain : t.pmRefund}</button>}</li>
+            {r.refundable && <button className="btn btn-ghost !py-0.5 text-preview text-danger" onClick={() => arm.tap(`rf${r.id}`, async () => { setMsg(''); try { await api(`/admin/payments/${r.id}/refund`, { body: {} }); setMsg(t.admDone); load(); } catch (e) { setMsg(fail(e)); } })}>{arm.armed === `rf${r.id}` ? t.ppTapAgain : t.pmRefund}</button>} {/* the newest paid row of a family carries the one switch for its subscription: stop renewing at the end of the paid period */}
+            {r.circleId && r.renewing && r.status === 'paid' && rows.findIndex(x => x.circleId === r.circleId && x.status === 'paid') === i && <button className="btn btn-ghost !py-0.5 text-preview" onClick={() => arm.tap(`cs${r.circleId}`, async () => { setMsg(''); try { await api(`/admin/circles/${r.circleId}/cancel-subscription`, { body: {} }); setMsg(t.admDone); } catch (e) { setMsg(fail(e)); } })}>{arm.armed === `cs${r.circleId}` ? t.ppTapAgain : t.pmCancel}</button>}
+          </li>
         ))}</ul>
       )}
       {msg && <p role="status" className="text-body text-muted">{msg}</p>}
@@ -674,9 +679,9 @@ function SupportTab() {
   const show = (id: number) => { setMsg(''); setText(''); api<SDetail>(`/admin/support/${id}`).then(setOpen).catch(e => setMsg(fail(e))); };
   async function send() {
     if (!open || !text.trim()) return;
-    try { await api(`/admin/support/${open.id}/reply`, { body: { body: text } }); show(open.id); load(); } catch (e) { setMsg(fail(e)); }
+    try { await api(`/admin/support/${open.id}/reply`, { body: { body: text } }); show(open.id); load(); window.dispatchEvent(new Event('thikra:support')); } catch (e) { setMsg(fail(e)); }
   }
-  async function close() { if (!open) return; try { await api(`/admin/support/${open.id}/close`, { body: {} }); setOpen(null); load(); } catch (e) { setMsg(fail(e)); } }
+  async function close() { if (!open) return; try { await api(`/admin/support/${open.id}/close`, { body: {} }); setOpen(null); load(); window.dispatchEvent(new Event('thikra:support')); } catch (e) { setMsg(fail(e)); } }
   return (
     <section className="space-y-3">
       <div className="flex gap-2 text-body">{(['open', 'answered', 'closed', ''] as const).map(k => <button key={k || 'all'} aria-pressed={filter === k} onClick={() => setFilter(k)} className={`px-3 py-1 rounded-full border ${filter === k ? 'border-green text-green font-bold' : 'border-line text-muted'}`}>{k ? t.supportStatus[k] : t.albumAll}</button>)}</div>
@@ -898,7 +903,7 @@ interface OpsInfo {
 interface BackupRow { id: string; createdAt: string; counts: { users: number; messages: number }; files: number }
 
 function OpsTab() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const fail = useFail();
   const [o, setO] = useState<OpsInfo | null>(null);
   const [bk, setBk] = useState<BackupRow[]>([]);
@@ -923,7 +928,7 @@ function OpsTab() {
       <div className="card p-3 space-y-2">
         <h3 className="font-bold text-green">{t.opJobs}</h3>
         <ul className="space-y-1.5">{o.jobs.map(j => (
-          <li key={j.name} className="text-body"><div className="flex items-center gap-2">{dot(j.overdue || j.failing)}<b className="flex-1" dir="ltr">{j.name}</b><span className="text-preview text-muted">{j.failing ? t.opJobFail : j.overdue ? t.opJobLate : j.lastOkAt ? `${t.opJobOk}: ${j.lastOkAt.slice(11, 16)}` : t.opJobNever}</span></div>
+          <li key={j.name} className="text-body"><div className="flex items-center gap-2">{dot(j.overdue || j.failing)}<b className="flex-1" dir="ltr">{j.name}</b><span className="text-preview text-muted">{j.failing ? t.opJobFail : j.overdue ? t.opJobLate : j.lastOkAt ? `${t.opJobOk}: ${new Date(j.lastOkAt).toLocaleTimeString(intlLocale(lang), { hour: '2-digit', minute: '2-digit' })}` : t.opJobNever}</span></div>
             {j.lastError && <div className="text-preview text-danger ps-4" dir="ltr">{j.lastError}</div>}</li>
         ))}</ul>
       </div>
@@ -1039,7 +1044,7 @@ function SecurityTab({ role, onUnlocked }: { role: Role; onUnlocked?: () => void
         <div className="card p-3 space-y-2">
           <h3 className="font-bold text-green">{t.secSessions}</h3>
           <ul className="space-y-1.5">{sessions.map(s => (
-            <li key={s.id} className="text-body flex items-center gap-2"><span className="flex-1 min-w-0"><b>{s.name}</b> <span className="text-preview text-muted">· {t.admRoles[s.role as Role] ?? s.role}{s.verified && <Icon name="check" className="w-3.5 h-3.5 inline text-green ms-1" />}{s.current ? ` · ${t.secCurrent}` : ''}</span><span className="block text-preview text-muted truncate" dir="ltr">{s.createdAt ?? '—'} · {s.agent ?? '—'}</span></span>
+            <li key={s.id} className="text-body flex items-center gap-2"><span className="flex-1 min-w-0"><b>{s.name}</b> <span className="text-preview text-muted">· {t.admRoles[s.role as Role] ?? s.role}{s.verified && <Icon name="check" className="w-3.5 h-3.5 inline text-green ms-1" />}{s.current ? ` · ${t.secCurrent}` : ''}</span><span className="block text-preview text-muted truncate" dir="ltr">{s.createdAt ?? '—'} · <span title={s.agent ?? undefined}>{deviceName(s.agent, '—')}</span></span></span>
               {!s.current && <button className="btn btn-ghost !py-0.5 text-preview text-danger" onClick={() => run(() => api(`/admin/security/sessions/${s.id}/revoke`, { body: {} }))}>{t.secRevoke}</button>}</li>
           ))}</ul>
         </div>
@@ -1075,7 +1080,9 @@ function LangSwitch() {
   );
 }
 
-export function Admin({ onBack, onHome }: { onBack?: () => void; onHome?: () => void } = {}) {
+export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome?: () => void;
+  /** The desktop shell's list pane: the sections are listed there (as Settings are), and the page fills the wide pane. */
+  navSlot?: HTMLElement | null } = {}) {
   const { t } = useI18n();
   const [role, setRole] = useState<Role | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>('overview');
@@ -1087,8 +1094,16 @@ export function Admin({ onBack, onHome }: { onBack?: () => void; onHome?: () => 
   const probe = () => api('/admin/stats').then(() => setGate('')).catch(e => { if (e instanceof ApiError && e.code === 'admin_requires_pin') setNeedPin(true); else if (e instanceof ApiError && e.code === 'admin_totp_required') setGate('totp'); else if (e instanceof ApiError && e.code === 'admin_requires_totp') setGate('setup'); });
   const [focusFamily, setFocusFamily] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const paneTop = useRef<HTMLDivElement>(null);
   useEffect(() => { probe(); }, []);
-  useEffect(() => { api<unknown[]>('/admin/support?status=open').then(l => setOpenCases(l.length)).catch(() => {}); }, [tab]);
+  // A new section starts at its top (the page kept the scroll of the screen before it, so it opened half way down).
+  useEffect(() => { if (!navSlot) window.scrollTo({ top: 0 }); }, [tab, navSlot]);
+  useEffect(() => {
+    const count = () => { api<unknown[]>('/admin/support?status=open').then(l => setOpenCases(l.length)).catch(() => {}); };
+    count();
+    window.addEventListener('thikra:support', count);   // a reply or a close in the Support section changes the count at once
+    return () => window.removeEventListener('thikra:support', count);
+  }, [tab]);
   useEffect(() => { api<Me>('/me').then(m => { const r = ((m as Me & { admin_role?: Role | null }).admin_role as Role) ?? (m.is_admin ? 'owner' : null); setRole(r); if (r && r !== 'support') setTab('agent'); }).catch(() => setRole(null)); }, []);
   if (!role) return null;
   if (gate === 'totp') return (
@@ -1110,6 +1125,59 @@ export function Admin({ onBack, onHome }: { onBack?: () => void; onHome?: () => 
     </div>
   );
   const tabs = TABS[role];
+  const body = (<>
+      {tab === 'agent' && <AgentTab />}
+      {tab === 'overview' && <Overview role={role} />}
+      {tab === 'storage' && <StorageTab onFamily={id => { setFocusFamily(id); setTab('families'); }} />}
+      {tab === 'support' && <SupportTab />}
+      {tab === 'analytics' && <AnalyticsTab />}
+      {tab === 'settings' && <SettingsTab />}
+      {tab === 'reports' && <ReportsTab />}
+      {tab === 'users' && <UsersTab role={role} onFamily={id => { setFocusFamily(id); setTab('families'); }} />}
+      {tab === 'families' && <FamiliesTab role={role} focus={focusFamily} />}
+      {tab === 'announce' && <AnnounceTab />}
+      {tab === 'ops' && <OpsTab />}
+      {tab === 'security' && <SecurityTab role={role} />}
+      {tab === 'audit' && <AuditTab />}
+      {tab === 'staff' && <StaffTab />}
+  </>);
+  if (navSlot) {
+    const pick = (k: Tab) => { setTab(k); paneTop.current?.scrollTo({ top: 0 }); };
+    return (
+      <>
+        {createPortal(
+          // The list pane, as WhatsApp lays out Settings: "← Admin overview", then one row per section.
+          <div className="flex flex-col min-h-0 flex-1 animate-slide-in [--slide-from:-0.75rem]">
+            <div className="flex items-center gap-5 px-4 h-[60px] shrink-0">
+              {onBack && <button type="button" onClick={onBack} aria-label={t.back} title={t.back}
+                className="w-9 h-9 -ms-1 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+                <Icon name="arrow-start" className="w-5 h-5" />
+              </button>}
+              <h1 className="min-w-0 flex-1 truncate text-panel font-semibold text-ink">{t.rowAdmin}</h1>
+              <Badge tone="good">{t.admRoles[role]}</Badge>
+            </div>
+            <nav role="tablist" aria-orientation="vertical" aria-label={t.rowAdmin} className="flex-1 min-h-0 overflow-y-auto pb-2">
+              {tabs.map(k => (
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => pick(k)}
+                  className={`wa-set-row ${tab === k ? '!bg-[var(--color-selected)]' : ''}`}>
+                  <Icon name={TAB_ICON[k]} className="w-6 h-6 shrink-0 text-muted" />
+                  <span className="min-w-0 flex-1 truncate text-title text-ink">{t.admTabs[k]}</span>
+                  {k === 'support' && openCases > 0 && <span className="text-caption font-bold min-w-5 h-5 px-1.5 rounded-full bg-[var(--color-green)] text-[var(--color-on-green,#111b21)] flex items-center justify-center">{openCases}</span>}
+                </button>
+              ))}
+            </nav>
+          </div>, navSlot)}
+        <div ref={paneTop} className="h-full overflow-y-auto bg-paper animate-fade-in">
+          <div className="sticky top-0 z-10 h-[60px] px-6 flex items-center gap-3 bg-[var(--color-rail)] border-b border-line">
+            <Icon name={TAB_ICON[tab]} className="w-5 h-5 text-muted shrink-0" />
+            <h2 className="min-w-0 flex-1 truncate text-title font-medium text-ink">{t.admTabs[tab]}</h2>
+            <LangSwitch />
+          </div>
+          <div className="admin-pane w-full max-w-[1100px] px-8 py-6 space-y-4">{body}</div>
+        </div>
+      </>
+    );
+  }
   return (
     <div className="space-y-3">
       <header className="sticky top-0 z-20 -mx-5 xl:-mx-7 px-5 xl:px-7 h-16 flex items-center gap-3 bg-paper/95 backdrop-blur border-b border-line">
@@ -1143,20 +1211,7 @@ export function Admin({ onBack, onHome }: { onBack?: () => void; onHome?: () => 
           ))}
         </nav>
         <div className="admin-pane flex-1 min-w-0 mt-3 md:mt-0 md:border-s md:border-line md:ps-6 space-y-4">
-      {tab === 'agent' && <AgentTab />}
-      {tab === 'overview' && <Overview role={role} />}
-      {tab === 'storage' && <StorageTab onFamily={id => { setFocusFamily(id); setTab('families'); }} />}
-      {tab === 'support' && <SupportTab />}
-      {tab === 'analytics' && <AnalyticsTab />}
-      {tab === 'settings' && <SettingsTab />}
-      {tab === 'reports' && <ReportsTab />}
-      {tab === 'users' && <UsersTab role={role} onFamily={id => { setFocusFamily(id); setTab('families'); }} />}
-      {tab === 'families' && <FamiliesTab role={role} focus={focusFamily} />}
-      {tab === 'announce' && <AnnounceTab />}
-      {tab === 'ops' && <OpsTab />}
-      {tab === 'security' && <SecurityTab role={role} />}
-      {tab === 'audit' && <AuditTab />}
-      {tab === 'staff' && <StaffTab />}
+      {body}
         </div>
       </div>
     </div>

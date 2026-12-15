@@ -115,6 +115,9 @@ test('invoices extend the plan to the exact last paid day and fill the ledger; f
   assert.equal((await hook(ev('invoice.paid', { id: 'in_2', subscription: 'sub_2', customer: 'cus_2', amount_paid: 1999, currency: 'usd', payment_intent: 'pi_2', lines: { data: [{ period: { end: unix(365) }, metadata: { circle_id: String(fam2), plan: 'heritage' } }] } }))).status, 200);
   assert.equal(subscription(fam2).plan, 'heritage');
   assert.equal(one('SELECT stripe_subscription s FROM subscriptions WHERE circle_id = ?', fam2)!.s, 'sub_2');
+  // ...and the checkout.session.completed that Stripe sends after it keeps the invoice's exact last day (it once overwrote it with a 33-day guess)
+  assert.equal((await hook(ev('checkout.session.completed', { mode: 'subscription', customer: 'cus_2', subscription: 'sub_2', client_reference_id: String(fam2), metadata: { circle_id: String(fam2), plan: 'heritage', interval: 'month' } }))).status, 200);
+  assert.equal(subscription(fam2).periodEnd, day(365)); assert.equal(subscription(fam2).plan, 'heritage');
   // a failed renewal is recorded and changes no plan
   await hook(ev('invoice.payment_failed', { id: 'in_3', subscription: 'sub_1', amount_due: 199, currency: 'usd' }));
   assert.equal(one("SELECT status FROM payments WHERE stripe_invoice = 'in_3'")!.status, 'failed');
@@ -240,4 +243,64 @@ test('the owner\'s screen shows every plan\'s Price and whether Stripe agrees wi
 
   for (const k of ['STRIPE_PRICE_FAMILY_MONTH', 'STRIPE_PRICE_FAMILY_YEAR', 'STRIPE_PRICE_HERITAGE_MONTH']) delete process.env[k];
   setStripeFetch((async (url: any, init: any) => { seen.push({ url: String(url), method: init?.method, auth: init?.headers?.authorization ?? null, body: String(init?.body ?? ''), idem: init?.headers?.['idempotency-key'] ?? null }); return new Response(JSON.stringify(reply.body), { status: reply.status }); }) as typeof fetch);
+});
+
+test('a family that already pays changes its own subscription: never a second checkout, so it is never charged twice', async () => {
+  for (const k of ['STRIPE_PRICE_FAMILY_MONTH', 'STRIPE_PRICE_FAMILY_YEAR', 'STRIPE_PRICE_HERITAGE_MONTH', 'STRIPE_PRICE_HERITAGE_YEAR']) delete process.env[k];
+  const dana = await signUp('+971500330205', 'Dana');
+  const famD = (await call(dana.cookie, '/api/circles', { name: 'Dana family', kind: 'circle' })).json.id as number;
+  run("INSERT INTO subscriptions (circle_id, plan, status, bonus_bytes, period_end, provider, stripe_customer, stripe_subscription) VALUES (?, 'family', 'active', 0, ?, 'stripe', 'cus_d', 'sub_d')", famD, day(30));
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  let subStatus = 'active';
+  setStripeFetch((async (url: any, init: any) => {
+    calls.push({ url: String(url), method: init?.method, body: String(init?.body ?? '') });
+    const body = init?.method === 'GET' ? { id: 'sub_d', status: subStatus, items: { data: [{ id: 'si_d', price: { id: 'price_x', product: 'prod_d' } }] } } : { id: 'sub_d', status: 'active' };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+  const r = await call(dana.cookie, `/api/circles/${famD}/checkout`, { plan: 'heritage', interval: 'month' });
+  assert.equal(r.status, 200); assert.equal(r.json.changed, true); assert.equal(r.json.url, undefined, 'no checkout page');
+  assert.ok(!calls.some(c => c.url.includes('/checkout/sessions')), 'no second subscription is started');
+  const post = calls.find(c => c.method === 'POST')!;
+  assert.ok(post.url.endsWith('/subscriptions/sub_d'));
+  const q = new URLSearchParams(post.body);
+  assert.equal(q.get('items[0][id]'), 'si_d', 'the item already paid for is the one changed');
+  assert.equal(q.get('items[0][price_data][unit_amount]'), '999'); assert.equal(q.get('items[0][price_data][product]'), 'prod_d');
+  assert.equal(q.get('proration_behavior'), 'always_invoice'); assert.equal(q.get('payment_behavior'), 'error_if_incomplete');
+  assert.equal(q.get('metadata[plan]'), 'heritage');
+  assert.equal(subscription(famD).plan, 'heritage'); assert.equal(subscription(famD).periodEnd, day(30), 'the paid-up day is kept');
+  // the same plan again is refused; a subscription Stripe has already ended is not changed
+  assert.equal((await call(dana.cookie, `/api/circles/${famD}/checkout`, { plan: 'heritage', interval: 'year' })).status, 409);
+  subStatus = 'canceled'; run("UPDATE subscriptions SET plan = 'family' WHERE circle_id = ?", famD); calls.length = 0;
+  assert.equal((await call(dana.cookie, `/api/circles/${famD}/checkout`, { plan: 'heritage', interval: 'month' })).status, 404);
+  assert.ok(!calls.some(c => c.method === 'POST'));
+  // a change made on Stripe's own page is followed
+  assert.equal((await hook(ev('customer.subscription.updated', { id: 'sub_d', status: 'active', metadata: { circle_id: String(famD), plan: 'heritage' } }))).status, 200);
+  assert.equal(subscription(famD).plan, 'heritage');
+});
+
+test('a payment Stripe recorded without naming its payment can still be refunded: the payment is learnt from its own event, or asked for', async () => {
+  const famR = (await call(alice.cookie, '/api/circles', { name: 'Refund family', kind: 'circle' })).json.id as number;
+  // the newer API: the invoice has no payment_intent at all
+  await hook(ev('invoice.paid', { id: 'in_r1', subscription: 'sub_r1', customer: 'cus_r', amount_paid: 199, currency: 'usd', lines: { data: [{ period: { end: unix(30) }, metadata: { circle_id: String(famR), plan: 'family' } }] } }));
+  assert.equal(one("SELECT stripe_payment_intent pi FROM payments WHERE stripe_invoice = 'in_r1'")!.pi, null);
+  await hook(ev('invoice_payment.paid', { id: 'inpay_1', invoice: 'in_r1', payment: { type: 'payment_intent', payment_intent: 'pi_r1' } }));
+  assert.equal(one("SELECT stripe_payment_intent pi FROM payments WHERE stripe_invoice = 'in_r1'")!.pi, 'pi_r1');
+  // a repeated invoice.paid does not blank it again
+  await hook(ev('invoice.paid', { id: 'in_r1', subscription: 'sub_r1', customer: 'cus_r', amount_paid: 199, currency: 'usd', lines: { data: [{ period: { end: unix(30) } }] } }));
+  assert.equal(one("SELECT stripe_payment_intent pi FROM payments WHERE stripe_invoice = 'in_r1'")!.pi, 'pi_r1');
+  // one that never got its event: the refund asks Stripe for the invoice's payment
+  await hook(ev('invoice.paid', { id: 'in_r2', subscription: 'sub_r1', customer: 'cus_r', amount_paid: 800, currency: 'usd', lines: { data: [{ period: { end: unix(30) } }] } }));
+  const pid = one("SELECT id FROM payments WHERE stripe_invoice = 'in_r2'")!.id as number;
+  const list = (await call(owner.cookie, '/api/admin/payments')).json;
+  assert.equal(list.payments.find((p: any) => p.id === pid).refundable, true, 'the owner is offered the refund');
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  setStripeFetch((async (url: any, init: any) => {
+    calls.push({ url: String(url), method: init?.method, body: String(init?.body ?? '') });
+    const body = String(url).includes('/invoices/in_r2') ? { id: 'in_r2', payments: { data: [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_r2' } }] } } : { id: 're_x' };
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch);
+  assert.equal((await call(owner.cookie, `/api/admin/payments/${pid}/refund`, {})).status, 200);
+  const refund = calls.find(c => c.url.endsWith('/refunds'))!;
+  assert.equal(new URLSearchParams(refund.body).get('payment_intent'), 'pi_r2');
+  assert.equal(one('SELECT status FROM payments WHERE id = ?', pid)!.status, 'refunded');
 });

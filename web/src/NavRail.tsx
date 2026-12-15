@@ -13,7 +13,7 @@ import { useI18n } from './i18n';
  */
 export interface RailProps {
   /** Which place is open now. */
-  at: 'chats' | 'memory' | 'you';
+  at: 'chats' | 'memory' | 'you' | 'admin';
   go: (hash: string) => void;
   /** The three lists that are not routes of their own: they open over the chat list. */
   onArchived?: () => void;
@@ -55,7 +55,7 @@ export function NavRail({ at, go, onArchived, onStarred, onBroadcast, me, isAdmi
       </ul>
       <span className="flex-1" />
       <ul className="flex flex-col items-center gap-1">
-        {isAdmin && onAdmin ? item('admin', 'tools', t.rowAdmin, onAdmin) : null}
+        {isAdmin && onAdmin ? item('admin', 'tools', t.rowAdmin, onAdmin, at === 'admin') : null}
       </ul>
       <span aria-hidden className="my-1.5 w-8 h-px bg-line" />
       {/* The account itself, at the far end, where a desktop app keeps it. */}
@@ -78,7 +78,9 @@ export function NavRail({ at, go, onArchived, onStarred, onBroadcast, me, isAdmi
  */
 function Tip({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className="relative group/tip flex items-center justify-center">
+    // A click hides the name until the pointer leaves: it has done its job, and it otherwise sat over the pane that just opened.
+    <span className="relative group/tip flex items-center justify-center"
+      onPointerDown={e => { e.currentTarget.dataset.done = ''; }} onPointerLeave={e => { delete e.currentTarget.dataset.done; }}>
       {children}
       <span role="tooltip" aria-hidden
         className="pointer-events-none absolute start-full ms-2 z-30 whitespace-nowrap rounded-md
@@ -86,7 +88,8 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
           opacity-0 scale-95 origin-[left_center] rtl:origin-[right_center]
           transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
           group-hover/tip:opacity-100 group-hover/tip:scale-100
-          group-has-[:focus-visible]/tip:opacity-100 group-has-[:focus-visible]/tip:scale-100">
+          group-has-[:focus-visible]/tip:opacity-100 group-has-[:focus-visible]/tip:scale-100
+          group-data-[done]/tip:!opacity-0">
         {label}
       </span>
     </span>

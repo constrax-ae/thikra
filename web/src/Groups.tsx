@@ -28,10 +28,10 @@ export function PersonAvatar({ id, name, avatarAt, className = 'w-8 h-8 text-bod
 /** A chat's picture: the group's photo if it has one, otherwise its first letter (or the people sign for a plain group). */
 export function Avatar({ name, kind, photo, person, className = 'w-12 h-12 text-title' }: { name: string; kind: string; photo?: number | null; /** A private chat: the other person (their face stands for the chat). */ person?: { id: number; avatarAt?: string | null } | null; className?: string }) {
   if (kind === 'direct' && person) return <PersonAvatar id={person.id} name={name} avatarAt={person.avatarAt} className={className} />;
-  // A family circle is the heart of the product, so it is the one avatar that carries the brand
-  // fill and a gold ring. Groups are rounded squares with the group glyph, a person is a circle.
-  const shape = kind === 'direct' ? 'rounded-full' : 'rounded-2xl';
-  const ring = kind === 'circle' ? 'ring-2 ring-gold/50 ring-offset-2 ring-offset-paper' : '';
+  // Every chat is a round picture, as in WhatsApp. A family circle keeps the brand fill (and the small heart beside its
+  // time in the list); the thick ring and rounded square made it look like a different kind of thing.
+  const shape = 'rounded-full';
+  const ring = '';
   if (photo) return <img src={`/api/media/${photo}`} alt="" className={`${className} ${shape} ${ring} object-cover shrink-0 bg-green-soft`} />;
   return (
     <span aria-hidden className={`${className} ${shape} ${ring} flex items-center justify-center font-bold shrink-0 ${kind === 'circle' ? 'bg-brand text-white' : 'bg-green-soft text-green'}`}>

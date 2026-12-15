@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from './api';
-import { fill, useI18n } from './i18n';
+import { intlLocale, useI18n } from './i18n';
 import { Icon } from './icons';
 
 // The page where a family decides to pay. It is a PAGE, not a dialog: choosing how much of your family's memory to
@@ -9,7 +9,7 @@ import { Icon } from './icons';
 // choice — and every animation here is opacity and transform only, so it costs nothing on a weak phone.
 
 export interface PlanOption { id: string; quotaBytes: number; priceMonthly: number; priceYearly: number; currency: string }
-export interface BillingSummary { plan: string; quotaBytes: number; archivedBytes: number; chatBytes: number; request?: { status: string } | null }
+export interface BillingSummary { plan: string; quotaBytes: number; archivedBytes: number; chatBytes: number; request?: { status: string } | null; status?: string; periodEnd?: string | null; stripe?: boolean }
 
 const fmtBytes = (n: number) => {
   const unit = (v: number, u: string) => `${v % 1 === 0 ? v : v.toFixed(1)} ${u}`;
@@ -26,13 +26,16 @@ const roughPhotos = (bytes: number) => {
 };
 
 export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: () => void; /** Beside the chat list: a header bar of its own, as every WhatsApp pane has. */ docked?: boolean }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [bill, setBill] = useState<BillingSummary | null>(null);
   const [live, setLive] = useState<'test' | 'live' | null>(null);
   const [interval, setInterval] = useState<'month' | 'year'>('month');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState('');
+  // A family that already pays changes its own subscription and is charged at once, with no Stripe page between: so it says yes here first.
+  const [asking, setAsking] = useState('');
+  const [done, setDone] = useState('');
 
   useEffect(() => {
     api<{ plans: PlanOption[]; paymentsLive: boolean; paymentsMode: 'test' | 'live' | null }>('/plans')
@@ -40,10 +43,21 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
     api<BillingSummary>(`/circles/${circleId}/billing`).then(setBill).catch(() => {});
   }, [circleId]);
 
+  const paying = !!bill?.stripe && bill.plan !== 'free' && bill.status === 'active';
   async function pay(plan: string) {
-    setErr(''); setBusy(plan);
-    try { const r = await api<{ url: string }>(`/circles/${circleId}/checkout`, { body: { plan, interval } }); window.location.href = r.url; }
+    if (paying && asking !== plan) { setErr(''); setDone(''); setAsking(plan); return; }
+    setErr(''); setBusy(plan); setAsking('');
+    try {
+      const r = await api<{ url?: string; changed?: boolean }>(`/circles/${circleId}/checkout`, { body: { plan, interval } });
+      if (r.url) { window.location.href = r.url; return; }
+      setBill(await api<BillingSummary>(`/circles/${circleId}/billing`)); setDone(t.payChanged.replace('{plan}', t.plans[plan])); setBusy('');
+    }
     catch (e) { setErr(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic); setBusy(''); }
+  }
+  async function manage() {
+    setErr('');
+    try { const r = await api<{ url: string }>(`/circles/${circleId}/billing-portal`, { body: {} }); window.location.href = r.url; }
+    catch (e) { setErr(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic); }
   }
   async function ask(plan: string) {
     setErr(''); setBusy(plan);
@@ -100,6 +114,12 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
         {/* Without this, a family that can SEE photos in its chat reads a used figure of zero and concludes the
             number is broken. The photos are real; they simply are not archived, and only the archive is charged for. */}
         <p className="mt-3 text-preview text-muted">{t.chatUsed}: <bdi dir="ltr">{fmtBytes(bill.chatBytes)}</bdi> · {t.storageNote}</p>
+        {paying && (
+          <div className="mt-3 pt-3 border-t border-line flex flex-wrap items-center justify-between gap-2">
+            {bill.periodEnd && <span className="text-preview text-muted">{t.payUntil.replace('{date}', new Date(bill.periodEnd + 'T00:00:00').toLocaleDateString(intlLocale(lang), { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
+            <button onClick={manage} className="text-preview font-medium text-green hover:underline">{t.payManage}</button>
+          </div>
+        )}
       </section>
 
       {/* the billing choice, before any price it changes */}
@@ -137,7 +157,7 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
             <li key={p.id} style={step(3 + i)}
               className={`relative flex flex-col h-full rounded-2xl p-5 animate-slide-up transition-shadow duration-[var(--dur-base)]
                 ${best ? 'border-2 border-green bg-green-soft/40 elevated-2 lg:-mt-2 lg:pb-7' : 'border border-line bg-card elevated-1'}`}>
-              {best && (
+              {best && bill.plan === 'free' && (
                 <span className="absolute -top-3 start-5 rounded-full bg-brand text-white px-3 py-1 text-[0.6875rem] font-bold">
                   {t.storRecommended}
                 </span>
@@ -176,10 +196,16 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
                     <Icon name="check" className="w-4 h-4" />{t.storCurrent}
                   </p>
                 )}
+                {canTake && live && asking === p.id && (
+                  <p role="status" className="mb-2 text-preview text-ink">{t.payChangeAsk.replace('{from}', t.plans[bill.plan]).replace('{to}', t.plans[p.id])}</p>
+                )}
                 {canTake && live && (
                   <button className={`w-full ${best ? 'btn' : 'btn btn-ghost'}`} disabled={!!busy} onClick={() => pay(p.id)}>
-                    {busy === p.id ? t.payOpening : <>{t.payPay} · <bdi dir="ltr">{money(amount, p.currency)}</bdi></>}
+                    {busy === p.id ? t.payOpening : <>{paying ? (asking === p.id ? t.payChangeYes : t.payChange) : t.payPay} · <bdi dir="ltr">{money(amount, p.currency)}</bdi></>}
                   </button>
+                )}
+                {canTake && live && asking === p.id && (
+                  <button className="mt-2 w-full text-preview text-muted hover:text-ink py-1" onClick={() => setAsking('')}>{t.cancel}</button>
                 )}
                 {canTake && !live && (
                   bill.request?.status === 'open'
@@ -193,6 +219,7 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
       </ul>
 
       {err && <p role="alert" className="mt-4 text-body text-danger">{err}</p>}
+      {done && <p role="status" className="mt-4 text-body text-green">{done}</p>}
 
       {/* what every plan gives, said once rather than repeated in each plan as if it were a difference */}
       <h3 className="mt-8 mb-3 text-preview font-medium text-muted">{t.plansIncluded}</h3>

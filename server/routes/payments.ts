@@ -3,7 +3,7 @@ import { app } from '../app.ts';
 import { audit, requireAdmin } from '../lib/admin.ts';
 import { circleAccess, isManager, limited } from '../lib/helpers.ts';
 import { PLAN_IDS, plans, setSubscription, subscription, type PlanId } from '../billing.ts';
-import { StripeError, cancelAtPeriodEnd, cancelNow, createCheckout, createPortal, paymentsOn, priceId, refundPayment, retrievePrice, stripeMode, verifyWebhook, webhookSecret } from '../lib/stripe.ts';
+import { StripeError, cancelAtPeriodEnd, cancelNow, changeSubscription, createCheckout, createPortal, paymentsOn, priceId, refundPayment, retrievePrice, retrieveInvoice, retrieveSubscription, stripeMode, verifyWebhook, webhookSecret } from '../lib/stripe.ts';
 
 // Payments through Stripe (see docs/PAYMENTS.md). The browser never sends an amount: the plan and interval come in, the price comes from OUR plan table.
 // The webhook is the only thing that changes a family's plan after a payment, and it only believes a request signed with the endpoint secret.
@@ -24,10 +24,25 @@ app.post('/api/circles/:id/checkout', async c => {
   const interval = b.interval === 'year' ? 'year' : b.interval === 'month' ? 'month' : null;
   if (!isPlan(b.plan) || b.plan === 'free' || !interval) return c.json({ error: 'invalid_value' }, 400);
   const sub = subscription(a.circleId);
-  if (sub.plan === b.plan && sub.status === 'active' && one('SELECT stripe_subscription s FROM subscriptions WHERE circle_id = ?', a.circleId)?.s) return c.json({ error: 'already_subscribed' }, 409);
+  const liveSub = sub.status === 'active' ? (one('SELECT stripe_subscription s FROM subscriptions WHERE circle_id = ?', a.circleId)?.s as string | null) : null;
+  if (sub.plan === b.plan && liveSub) return c.json({ error: 'already_subscribed' }, 409);
   const def = plans()[b.plan as PlanId];
   const amountCents = Math.round((interval === 'year' ? def.priceYearly : def.priceMonthly) * 100);
   if (!Number.isFinite(amountCents) || amountCents < 50) return c.json({ error: 'invalid_value' }, 400);
+  if (liveSub) {
+    // Already paying: change THAT subscription. A second checkout would start a second subscription and the first would keep charging.
+    try {
+      const cur: any = await retrieveSubscription(liveSub);
+      const item = cur?.items?.data?.[0];
+      if (!item?.id || !['active', 'trialing', 'past_due'].includes(String(cur.status))) return c.json({ error: 'not_found' }, 404);
+      const product = typeof item.price?.product === 'string' ? item.price.product : item.price?.product?.id ?? null;
+      const pid = priceId(b.plan, interval);
+      if (!pid && !product) return c.json({ error: 'invalid_value' }, 400);
+      await changeSubscription({ subscriptionId: liveSub, itemId: item.id, product, circleId: a.circleId, plan: b.plan, interval, amountCents, currency: def.currency, priceId: pid });
+      setSubscription(a.circleId, b.plan as PlanId, null);   // Stripe took the difference; the invoice that follows sets the exact last day
+      return c.json({ changed: true, plan: b.plan });
+    } catch (e) { return stripeFail(c, e); }
+  }
   const name = one('SELECT name FROM circles WHERE id = ?', a.circleId)?.name ?? 'Tamtim';
   const base = baseUrl(c);
   try {
@@ -56,7 +71,9 @@ function handle(ev: any) {
       const circle = Number(o.metadata?.circle_id ?? o.client_reference_id), plan = o.metadata?.plan;
       if (!isPlan(plan) || plan === 'free' || !one('SELECT 1 FROM circles WHERE id = ? AND deleted_at IS NULL', circle)) return;
       // provisional last day (the invoice that follows sets the exact one)
-      const end = new Date(Date.now() + (o.metadata?.interval === 'year' ? 367 : 33) * 86_400_000).toISOString().slice(0, 10);
+      // Stripe does not keep its order: when the invoice for this same subscription already arrived, its exact last day stays.
+      const end = o.subscription && circleOfSubscription(o.subscription) === circle ? undefined
+        : new Date(Date.now() + (o.metadata?.interval === 'year' ? 367 : 33) * 86_400_000).toISOString().slice(0, 10);
       setSubscription(circle, plan, null, end, { customer: o.customer ?? null, subscription: o.subscription ?? null, provider: 'stripe' });
       return;
     }
@@ -72,7 +89,7 @@ function handle(ev: any) {
       const periodEnd = endUnix ? day(endUnix) : cur.periodEnd;
       const intent = o.payment_intent ?? o.payments?.data?.[0]?.payment?.payment_intent ?? null;
       run(`INSERT INTO payments (circle_id, status, amount_cents, currency, plan, stripe_invoice, stripe_payment_intent, period_end) VALUES (?, 'paid', ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(stripe_invoice) DO UPDATE SET status = 'paid', amount_cents = excluded.amount_cents, stripe_payment_intent = excluded.stripe_payment_intent, period_end = excluded.period_end`,
+           ON CONFLICT(stripe_invoice) DO UPDATE SET status = 'paid', amount_cents = excluded.amount_cents, stripe_payment_intent = COALESCE(excluded.stripe_payment_intent, payments.stripe_payment_intent), period_end = excluded.period_end`,
         circle, Number(o.amount_paid ?? 0), String(o.currency ?? 'usd'), plan, String(o.id ?? ''), intent, periodEnd ?? null);
       setSubscription(circle, plan, null, periodEnd, { customer: o.customer ?? null, subscription: subId ?? null, provider: 'stripe' });
       return;
@@ -83,9 +100,21 @@ function handle(ev: any) {
       run("INSERT OR IGNORE INTO payments (circle_id, status, amount_cents, currency, plan, stripe_invoice) VALUES (?, 'failed', ?, ?, ?, ?)", circle ?? null, Number(o.amount_due ?? 0), String(o.currency ?? 'usd'), circle ? subscription(circle).plan : null, String(o.id ?? ''));
       return;   // nothing else: if the renewal stays unpaid the last paid day passes, then 14 days of grace, then read-only. Nothing is deleted.
     }
+    case 'customer.subscription.updated': {
+      // a change made on Stripe's own page, or the answer to our own change: follow the plan the subscription now carries
+      const circle = circleOfSubscription(o.id), plan = o.metadata?.plan;
+      if (circle && isPlan(plan) && plan !== 'free' && ['active', 'trialing'].includes(String(o.status)) && subscription(circle).plan !== plan) setSubscription(circle, plan, null);
+      return;
+    }
     case 'customer.subscription.deleted': {
       const circle = circleOfSubscription(o.id);
       if (circle) run('UPDATE subscriptions SET stripe_subscription = NULL WHERE circle_id = ?', circle);   // service continues to the last paid day, then lapses
+      return;
+    }
+    case 'invoice_payment.paid': {
+      // Since Stripe's 2025 API the invoice no longer names its payment; this event does. Without it nothing could be refunded.
+      const inv = typeof o.invoice === 'string' ? o.invoice : o.invoice?.id, pi = o.payment?.payment_intent;
+      if (inv && typeof pi === 'string') run('UPDATE payments SET stripe_payment_intent = ? WHERE stripe_invoice = ? AND stripe_payment_intent IS NULL', pi, inv);
       return;
     }
     case 'charge.refunded':
@@ -138,16 +167,24 @@ app.get('/api/admin/payments', requireAdmin('plans'), async c => c.json({
   prices: await priceReport(),
   paid30: all("SELECT currency, SUM(amount_cents) cents, COUNT(*) n FROM payments WHERE status = 'paid' AND created_at >= datetime('now', '-30 days') GROUP BY currency").map(r => ({ currency: r.currency, amount: Number(r.cents) / 100, count: Number(r.n) })),
   failed7: Number(one("SELECT COUNT(*) n FROM payments WHERE status = 'failed' AND created_at >= datetime('now', '-7 days')")!.n),
-  payments: all(`SELECT p.id, p.status, p.amount_cents AS cents, p.currency, p.plan, p.period_end AS periodEnd, p.created_at AS createdAt, p.circle_id AS circleId, c.name AS family, p.stripe_payment_intent IS NOT NULL AS refundable
-                   FROM payments p LEFT JOIN circles c ON c.id = p.circle_id ORDER BY p.id DESC LIMIT 100`).map(r => ({ ...r, refundable: !!r.refundable && r.status === 'paid' })),
+  payments: all(`SELECT p.id, p.status, p.amount_cents AS cents, p.currency, p.plan, p.period_end AS periodEnd, p.created_at AS createdAt, p.circle_id AS circleId, c.name AS family, (SELECT stripe_subscription IS NOT NULL FROM subscriptions WHERE circle_id = p.circle_id) AS renewing, (p.stripe_payment_intent IS NOT NULL OR p.stripe_invoice IS NOT NULL) AS refundable
+                   FROM payments p LEFT JOIN circles c ON c.id = p.circle_id ORDER BY p.id DESC LIMIT 100`).map(r => ({ ...r, renewing: !!r.renewing, refundable: !!r.refundable && r.status === 'paid' })),
 }));
 /** Refund a payment in full and end the plan now (its last paid day becomes today: 14 days of grace, then read-only; nothing is deleted). */
 app.post('/api/admin/payments/:id/refund', requireAdmin('plans'), async c => {
   const id = Number(c.req.param('id'));
-  const p = one("SELECT id, circle_id, amount_cents, stripe_payment_intent FROM payments WHERE id = ? AND status = 'paid' AND stripe_payment_intent IS NOT NULL", id);
+  const p = one("SELECT id, circle_id, amount_cents, stripe_payment_intent, stripe_invoice FROM payments WHERE id = ? AND status = 'paid' AND (stripe_payment_intent IS NOT NULL OR stripe_invoice IS NOT NULL)", id);
   if (!p) return c.json({ error: 'not_found' }, 404);
   try {
-    await refundPayment(p.stripe_payment_intent);
+    let intent: string | null = p.stripe_payment_intent ?? null;
+    if (!intent && p.stripe_invoice) {
+      // recorded before its payment was known: ask Stripe which payment paid that invoice
+      const inv: any = await retrieveInvoice(p.stripe_invoice);
+      intent = inv?.payment_intent ?? inv?.payments?.data?.find((x: any) => x?.status === 'paid')?.payment?.payment_intent ?? inv?.payments?.data?.[0]?.payment?.payment_intent ?? null;
+      if (!intent) return c.json({ error: 'not_found' }, 404);
+      run('UPDATE payments SET stripe_payment_intent = ? WHERE id = ?', intent, id);
+    }
+    await refundPayment(intent!);
     run("UPDATE payments SET status = 'refunded' WHERE id = ?", id);
     const sub = p.circle_id ? one('SELECT plan, stripe_subscription s FROM subscriptions WHERE circle_id = ?', p.circle_id) : undefined;
     if (sub?.s) { await cancelNow(sub.s).catch(() => undefined); run('UPDATE subscriptions SET stripe_subscription = NULL WHERE circle_id = ?', p.circle_id); }

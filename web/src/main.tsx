@@ -99,6 +99,7 @@ function App() {
   const [chatCount, setChatCount] = useState<number | null>(null);
   // The two lists the rail opens that are not routes of their own: they come up over the layout.
   const [panel, setPanel] = useState<null | 'starred' | 'broadcast'>(null);
+  const [adminSlot, setAdminSlot] = useState<HTMLDivElement | null>(null);   // the list pane the admin page lists its sections in
   useEffect(() => {
     const on = (e: Event) => setPanel((e as CustomEvent<'starred' | 'broadcast'>).detail);
     const out = () => logout();
@@ -165,7 +166,8 @@ function App() {
   // (or a welcome) fills the rest, so opening a chat never throws the list away.
   // Memory, You and Sealed open in the same shell, in the right-hand pane, so moving between
   // them never drops you out of the desktop layout.
-  if (wide && ['circles', 'circle', 'memory', 'you', 'sealed', 'plans'].includes(route.name)) {
+  if (wide && (['circles', 'circle', 'memory', 'you', 'sealed', 'plans'].includes(route.name) || (route.name === 'admin' && me.is_admin))) {
+    const isAdminRoute = route.name === 'admin';
     const page = (node: React.ReactNode) => (
       <div key={route.name} className="h-full overflow-y-auto animate-fade-in bg-paper">
         <div className="w-full max-w-4xl px-7 py-6">{node}</div>
@@ -188,12 +190,15 @@ function App() {
             focus:px-5 focus:py-2.5 focus:rounded-full focus:bg-brand focus:text-white focus:font-bold focus:shadow-e3
             focus:ring-2 focus:ring-white/70 focus:whitespace-nowrap"
           onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
-        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
+        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'admin' ? 'admin' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
           go={(to: Parameters<typeof go>[0]) => { setPanel(null); go(to); }} me={me} isAdmin={!!me.is_admin} onAdmin={() => go('/admin')}
           onArchived={() => { setPanel(null); toCircles(); sessionStorage.setItem('thikra:filter', 'archived'); window.dispatchEvent(new CustomEvent('thikra:filter', { detail: 'archived' })); }}
           onStarred={() => setPanel('starred')} onBroadcast={() => setPanel('broadcast')} />
-        <aside aria-label={inPane ? t.tabYou : t.tabChats} className="relative w-[400px] xl:w-[440px] shrink-0 flex flex-col min-h-0 border-e border-line">
-          {panel === 'starred' ? (
+        <aside aria-label={isAdminRoute ? t.rowAdmin : inPane ? t.tabYou : t.tabChats} className="relative w-[400px] xl:w-[440px] shrink-0 flex flex-col min-h-0 border-e border-line">
+          {isAdminRoute && !panel ? (
+            // The admin sections are listed here, by the admin page itself (a portal), as Settings rows are.
+            <div ref={setAdminSlot} className="flex-1 min-h-0 flex flex-col" />
+          ) : panel === 'starred' ? (
             <StarredPane meId={me.id} onBack={() => setPanel(null)} />
           ) : panel === 'broadcast' ? (
             <BroadcastLists pane onClose={() => setPanel(null)} />
@@ -215,7 +220,8 @@ function App() {
         </aside>
         <main id="main" tabIndex={-1} aria-label={t.appName} className="flex-1 min-w-0 bg-[var(--color-wall)] outline-none">
           <Suspense fallback={null}>
-            {route.name === 'circle' ? <div key={route.id} className="h-full animate-fade-in"><ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView docked id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash((route as { id: number }).id, t))} /></ScreenGuard></div>
+            {isAdminRoute ? <div key="admin" className="h-full">{adminSlot ? <Admin navSlot={adminSlot} onBack={() => go('/you')} onHome={toCircles} /> : null}</div>
+              : route.name === 'circle' ? <div key={route.id} className="h-full animate-fade-in"><ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView docked id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash((route as { id: number }).id, t))} /></ScreenGuard></div>
               : route.name === 'memory' ? <div key="memory" className="h-full overflow-y-auto animate-fade-in bg-paper"><Memory docked onOpenArchive={id => go(`/circle/${id}/archive`)} /></div>
               : route.name === 'sealed' ? (
                 <div key="sealed" className="h-full overflow-y-auto animate-fade-in bg-paper">

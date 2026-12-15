@@ -63,6 +63,22 @@ export const createCheckout = (p: { circleId: number; plan: string; interval: 'm
     metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval },
     subscription_data: { metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval } },
   }, `checkout-${p.circleId}-${p.plan}-${p.interval}-${Math.floor(Date.now() / 60_000)}`);
+export const retrieveInvoice = (id: string) => call('GET', `/invoices/${encodeURIComponent(id)}?expand[]=payments`);
+export const retrieveSubscription = (id: string) => call('GET', `/subscriptions/${encodeURIComponent(id)}`);
+/**
+ * Move a family that already pays to another plan or interval ON ITS EXISTING subscription, never a second one (a second
+ * checkout would leave the first subscription charging too). The difference is invoiced at once; if the card refuses it
+ * Stripe errors and nothing changes. Same Price rules as checkout: the owner's Price when there is one, else our own amount
+ * on the product the subscription already sells.
+ */
+export const changeSubscription = (p: { subscriptionId: string; itemId: string; product: string | null; circleId: number; plan: string; interval: 'month' | 'year'; amountCents: number; currency: string; priceId?: string | null }) =>
+  call('POST', `/subscriptions/${encodeURIComponent(p.subscriptionId)}`, {
+    items: { 0: p.priceId
+      ? { id: p.itemId, price: p.priceId }
+      : { id: p.itemId, price_data: { currency: p.currency.toLowerCase(), unit_amount: p.amountCents, recurring: { interval: p.interval }, product: p.product } } },
+    proration_behavior: 'always_invoice', payment_behavior: 'error_if_incomplete', cancel_at_period_end: false,
+    metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval },
+  }, `change-${p.subscriptionId}-${p.plan}-${p.interval}-${Math.floor(Date.now() / 60_000)}`);
 /** Stripe's own page where a customer changes the card or cancels (it must be switched on once in the Stripe dashboard: docs/PAYMENTS.md). */
 export const createPortal = (customer: string, returnUrl: string) => call('POST', '/billing_portal/sessions', { customer, return_url: returnUrl });
 export const refundPayment = (paymentIntent: string) => call('POST', '/refunds', { payment_intent: paymentIntent });
