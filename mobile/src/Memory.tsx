@@ -6,7 +6,7 @@ import { Aurora, BRAND_DEEP } from './Aurora';
 import { Storage } from 'expo-sqlite/kv-store';
 import { TAB_SPACE } from './Tabs';
 import { savedChats } from './chatCache';
-import { Onboarding } from './Chats';
+
 import { useSession } from './session';
 
 const MEM_KEY = 'thekra.memory';
@@ -19,7 +19,7 @@ function savedMemory(user: number | undefined): Entry[] | null {
   } catch { return null; }
 }
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
@@ -122,7 +122,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
       </View>
       {families && <Notices />}
       {/* No family yet: the same welcome as the chat list (create one, or join with an invite). */}
-      {!memory && list !== null && circles.length === 0 && <Onboarding onCreate={() => openNewChat('circle')} onJoin={() => openNewChat('join')} />}
+      {!memory && list !== null && circles.length === 0 && <FamilyEmpty />}
 
       {families && circles.map(c => (
         // Android (WhatsApp for Android's communities): each family is its own full-width white block, without lines.
@@ -372,6 +372,77 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
           <Muted style={{ fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg }}>{t.agentModeHelp}</Muted>
         </View>
       )}
+    </View>
+  );
+}
+
+/**
+ * No family yet. A preview of the section a family gets on this tab (its chat, sealed messages, archive), drawn faint,
+ * then the welcome, what a family holds, and the two ways in: create one, or join with an invite.
+ */
+function FamilyEmpty() {
+  const p = usePalette();
+  const bar = (w: number | `${number}%`, h = 10) => <View style={{ height: h, width: w, borderRadius: h / 2, backgroundColor: p.fill }} />;
+  const items: Array<[IconName, string, string]> = [
+    ['heart', t.featCircleTitle, t.featCircleBody], ['memory', t.featMemoryTitle, t.featMemoryBody], ['envelope', t.featSealedTitle, t.featSealedBody],
+  ];
+  return (
+    <View style={{ gap: space.xl, paddingTop: space.sm }}>
+      {/* The example: one family's section, as it will look here, fading towards its foot. */}
+      <View style={{ backgroundColor: p.card, borderRadius: 18, padding: space.lg, gap: space.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+          <View style={{ flex: 1 }}>{bar('46%', 14)}</View>
+          <View style={{ height: 28, width: 70, borderRadius: 14, backgroundColor: p.fill }} />
+        </View>
+        {([['group', null, 1], ['envelope', t.sealedTitle, 0.7], ['archive', t.archiveTab, 0.42]] as Array<[IconName, string | null, number]>).map(([icon, title, op], i) => (
+          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, opacity: op }}>
+            {i === 0
+              ? <View style={{ width: 46, height: 46, borderRadius: 23, overflow: 'hidden' }}><Avatar name="" kind="circle" size={46} /></View>
+              : <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={21} color={p.onSoft} /></View>}
+            <View style={{ flex: 1, gap: 7 }}>
+              {title ? <Txt weight="medium" numberOfLines={1} style={{ fontSize: 15.5 }}>{title}</Txt> : bar('52%', 12)}
+              {bar(i === 0 ? '78%' : '64%')}
+            </View>
+            {i === 0 && <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ ...font.bold, fontSize: 11, color: p.onBrand }}>3</Text>
+            </View>}
+          </View>
+        ))}
+      </View>
+
+      <View style={{ alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm }}>
+        <Txt weight="bold" style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>{t.onbTitle}</Txt>
+        <Muted style={{ textAlign: 'center', fontSize: 15.5, lineHeight: 22 }}>{t.onbText}</Muted>
+      </View>
+
+      {/* What a family holds, in one white block. */}
+      <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+        {items.map(([icon, title, body], i) => (
+          <View key={icon} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
+            <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={icon} size={17} color={p.onSoft} />
+            </View>
+            <View style={{ flex: 1, minHeight: 62, justifyContent: 'center', paddingEnd: space.lg, paddingVertical: space.sm,
+              borderBottomWidth: i < items.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
+              <Txt weight="medium" style={{ fontSize: 16 }}>{title}</Txt>
+              <Muted style={{ fontSize: 13.5, lineHeight: 18 }}>{body}</Muted>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button"
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 50, borderRadius: 25, backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 })}>
+          <Icon name="plus" size={18} color={p.onBrand} strokeWidth={2.4} />
+          <Txt weight="bold" style={{ color: p.onBrand, fontSize: 16.5 }}>{t.newFamilyCircle}</Txt>
+        </Pressable>
+        <Pressable onPress={() => openNewChat('join')} accessibilityRole="button"
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 50, borderRadius: 25, backgroundColor: pressed ? p.pressed : p.card })}>
+          <Icon name="link" size={17} color={p.green} />
+          <Txt weight="bold" color="green" style={{ fontSize: 16.5 }}>{t.joinWithInvite}</Txt>
+        </Pressable>
+      </View>
     </View>
   );
 }
