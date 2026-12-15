@@ -5,8 +5,19 @@ import { live } from './live';
 import { Aurora, BRAND_DEEP } from './Aurora';
 import { Storage } from 'expo-sqlite/kv-store';
 import { TAB_SPACE } from './Tabs';
+import { savedChats } from './chatCache';
+import { Onboarding } from './Chats';
+import { useSession } from './session';
 
 const MEM_KEY = 'thekra.memory';
+/** The memory list saved for this person (an older copy saved without its owner is not used). */
+function savedMemory(user: number | undefined): Entry[] | null {
+  if (!user) return null;
+  try {
+    const s = JSON.parse(Storage.getItemSync(MEM_KEY) ?? 'null') as { user?: number; rows?: Entry[] } | null;
+    return s && !Array.isArray(s) && s.user === user && Array.isArray(s.rows) ? s.rows : null;
+  } catch { return null; }
+}
 import { alignOwn } from './textDir';
 import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Notices } from './Notices';
@@ -40,8 +51,13 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
   const families = part !== 'memory', memory = part !== 'family';
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const [list, setList] = useState<Entry[] | null>(null);
-  const [circles, setCircles] = useState<Chat[]>([]);
+  const { me } = useSession();
+  // What this phone saw last for this person, at once: the tab opens on it, with no skeleton before the answer.
+  const [list, setList] = useState<Entry[] | null>(() => savedMemory(me?.id));
+  const [circles, setCircles] = useState<Chat[]>(() => (savedChats(me?.id) ?? []).filter(c => c.kind === 'circle' && !c.locked));
+  // Nothing saved yet: the skeleton only if the answer is slow, never as a flash.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const h = setTimeout(() => setSlow(true), 600); return () => clearTimeout(h); }, []);
   const [refreshing, setRefreshing] = useState(false);
 
   const [offline, setOffline] = useState(false);
@@ -51,15 +67,14 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
     try {
       const l = await api<Entry[]>('/me/memory');
       setList(l); setOffline(false);
-      Storage.setItem(MEM_KEY, JSON.stringify(l)).catch(() => {});
+      Storage.setItem(MEM_KEY, JSON.stringify({ user: me?.id, rows: l })).catch(() => {});
     } catch {
       setOffline(true);
-      const saved = await Storage.getItem(MEM_KEY).then(x => (x ? JSON.parse(x) as Entry[] : null)).catch(() => null);
-      setList(l => l ?? saved);
+      setList(l => l ?? savedMemory(me?.id));
     }
     // A locked family is left out here, as on the chat list: it shows only under Locked chats, behind the lock.
     api<Chat[]>('/circles').then(l => setCircles(l.filter(c => c.kind === 'circle' && !c.locked))).catch(() => {});
-  }, []);
+  }, [me?.id]);
   useEffect(() => { load(); }, [load]);
   // Up to date the moment it is looked at: again every time the tab is opened, and, while it is open, a moment after any
   // new message in a family circle (the agent may just have documented it; it decides within a second or two).
@@ -106,7 +121,8 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
         </Pressable>}
       </View>
       {families && <Notices />}
-      {!memory && list !== null && circles.length === 0 && <MemoryEmpty noCircles />}
+      {/* No family yet: the same welcome as the chat list (create one, or join with an invite). */}
+      {!memory && list !== null && circles.length === 0 && <Onboarding onCreate={() => openNewChat('circle')} onJoin={() => openNewChat('join')} />}
 
       {families && circles.map(c => (
         // Android (WhatsApp for Android's communities): each family is its own full-width white block, without lines.
@@ -148,7 +164,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
           <Press onPress={() => { void load(); }} label={t.upl.retry}><Txt weight="heavy" color="green">{t.upl.retry}</Txt></Press>
         </Card>
       )}
-      {!memory ? null : list === null ? (offline ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
+      {!memory ? null : list === null ? (offline || !slow ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
         <MemoryEmpty noCircles={circles.length === 0} circles={circles} onChanged={() => { void load(); }} />
       )) : groups.map(([month, entries], gi) => (
         <View key={month}>

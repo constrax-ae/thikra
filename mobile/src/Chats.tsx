@@ -26,7 +26,7 @@ import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
 import { hasCamera, usePick, type Picked } from './Attach';
 import { prefetchChat } from './ChatScreen';
-import { rememberChat } from './chatCache';
+import { rememberChat, savedChats } from './chatCache';
 import { TAB_SPACE } from './Tabs';
 import { Icon, type IconName } from './icons';
 import {
@@ -182,7 +182,12 @@ const hitTime = (s: string) => new Date(s.includes('T') ? s : `${s.replace(' ', 
 export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnread?: (n: number) => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const [list, setList] = useState<Chat[] | null>(null);
+  const { me } = useSession();
+  // The list this phone saw last, at once: opening the app shows the chats (or the welcome, for none) with no skeleton.
+  const [list, setList] = useState<Chat[] | null>(() => savedChats(me?.id));
+  // Nothing saved yet (the very first open): the skeleton only if the answer is slow, never as a flash before it.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const h = setTimeout(() => setSlow(true), 600); return () => clearTimeout(h); }, []);
   const [people, setPeople] = useState<Person[]>([]);
   const [failed, setFailed] = useState(false);
   const listRef = useRef(list); listRef.current = list;
@@ -228,7 +233,6 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   }, [query, kind, from, to]);
   const [menu, setMenu] = useState<Chat | null>(null);
   const [muting, setMuting] = useState(false);   // the row menu's second step: for how long
-  const { me } = useSession();
   const { e2ee } = useE2ee();
   const typersOf = useTyping(me?.id ?? 0);
   const [devicePreview, setDevicePreview] = useState<Record<number, DevicePreview>>({});
@@ -516,7 +520,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
     </View>
   );
 
-  const empty = list === null ? <ChatListSkeleton /> : all.length === 0 ? (
+  const empty = list === null ? (slow ? <ChatListSkeleton /> : <View />) : all.length === 0 ? (
     <Onboarding onCreate={() => openNewChat('circle')} onJoin={() => openNewChat('join')} />
   ) : (
     <FilterEmpty filter={query.trim() ? 'search' : filter} query={query.trim()}
@@ -692,7 +696,7 @@ function FilterEmpty({ filter, query, onAll, onGroup }: { filter: Filter | 'sear
   );
 }
 
-function Onboarding({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => void }) {
+export function Onboarding({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => void }) {
   return (
     <View style={{ alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.lg }}>
       <HeroArt />

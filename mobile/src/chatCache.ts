@@ -27,3 +27,16 @@ export function consumeFlags(id: number): void {
   const c = rows.get(id);
   if (c && (c.openInvite || c.openArchive || c.openInfo)) rows.set(id, { ...c, openInvite: undefined, openArchive: undefined, openInfo: undefined });
 }
+
+/**
+ * The chat list this phone saw last for this person (the chat list keeps it under 'thekra.chats'), read at once so a
+ * screen opens showing it instead of a loader. Null when nothing was saved for them.
+ */
+export function savedChats(user: number | undefined): Chat[] | null {
+  if (!user) return null;
+  try {
+    const { Storage } = require('expo-sqlite/kv-store') as typeof import('expo-sqlite/kv-store');
+    const s = JSON.parse(Storage.getItemSync('thekra.chats') ?? 'null') as { user?: number; rows?: Chat[] } | null;
+    return s && s.user === user && Array.isArray(s.rows) ? s.rows : null;
+  } catch { return null; }
+}
