@@ -259,18 +259,13 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
                 // WhatsApp lists who is in a group under its name, you last.
                 ? [...circle.members.filter(x => x.id !== me.id).map(x => x.name), ...(circle.members.some(x => x.id === me.id) ? [t.youLabel] : [])].join(', ')
                 : circle.members.length === 1 ? t.oneMember : memberCount(circle.members.length, lang, t.members)}</span>}
-            {!docked && (circle.encrypted || circle.kind === 'circle') && (
-              <button type="button" onClick={() => setSecurity(true)} title={circle.encrypted ? (circle.kind === 'direct' ? t.e2ee.headerDirect : t.e2ee.headerGroup) : t.e2ee.headerCircle}
-                className={`shrink-0 inline-flex items-center gap-1 h-5 px-2 rounded-full font-bold transition-colors duration-[var(--dur-instant)]
-                  ${circle.encrypted ? 'bg-green-soft text-green hover:bg-green/15' : 'bg-gold/15 text-gold-dark hover:bg-gold/25'}`}>
-                <Icon name={circle.encrypted ? 'lock' : 'heart'} className="w-3 h-3" />{circle.encrypted ? t.e2ee.private : t.infoKindCircle}
-              </button>
-            )}
+            {/* The privacy tag lives in the ⋮ menu (and the chat info): under the name it took the room "last seen" needs. */}
           </span>
         </span>
         {(tab === 'chat' || docked) && (
           <div className="flex items-center gap-1 shrink-0">
-            {(docked ? ([['search', 'search', t.search]] as const) : ([['search', 'search', t.search], ['starred', 'star', t.starred], ['media', 'image', t.media]] as const)).map(([key, icon, label]) => (
+            {/* A phone keeps only the ⋮, as WhatsApp's phone header does: three icons left the name and "last seen" about 100px and cut both. */}
+            {(docked ? ([['search', 'search', t.search]] as const) : ([] as const)).map(([key, icon, label]) => (
               <button key={key} aria-label={label} title={label} aria-pressed={panel === key}
                 onClick={() => setPanel(p => (p === key ? null : key))}
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)]
@@ -286,12 +281,13 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
         {circle.kind === 'circle' && !!circle.agentActive && <span className="hidden sm:inline-flex shrink-0 text-caption px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.agentModeHelp}><span className="inline-flex items-center gap-1"><Icon name="sparkle" className="w-3.5 h-3.5" />{t.agentOn}</span></span>}
         <button ref={moreBtn} className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)] ${headMenu ? 'bg-[rgb(194_189_184/0.25)] text-ink' : 'text-muted hover:bg-[rgb(194_189_184/0.2)] hover:text-ink'}`}
           aria-label={t.priv.chatOptions} title={t.priv.chatOptions} aria-haspopup="menu" aria-expanded={headMenu}
-          onClick={() => (docked ? setHeadMenu(v => !v) : setOptions(true))}><Icon name="more" className="w-5 h-5" /></button>
+          onClick={() => setHeadMenu(v => !v)}><Icon name="more" className="w-5 h-5" /></button>
       </div>
       {headMenu && moreBtn.current && (
         // WhatsApp Web's ⋮ menu for a chat. Each setting opens the chat-options sheet at its own part.
         <Menu at={moreBtn.current} align="end" label={t.priv.chatOptions} onClose={() => setHeadMenu(false)} items={[
-          ...(tabs.length > 1 || other ? [{ icon: 'info' as const, label: other ? t.contactInfo : t.groupInfo, onSelect: () => goTab('settings') }] : []),
+          ...(tabs.length > 1 || other ? [{ icon: 'info' as const, label: other ? t.contactInfo : t.groupInfo, onSelect: () => (!docked && other ? setProfile(true) : goTab('settings')) }] : []),
+          ...(!docked ? [{ icon: 'search' as const, label: t.search, onSelect: () => setPanel('search') }] : []),
           { icon: 'check' as const, label: t.selectMessages, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:select', { detail: circle.id })) },
           { icon: 'star' as const, label: t.starredAll, onSelect: () => setPanel('starred') },
           { icon: 'image' as const, label: t.mediaTitle, onSelect: () => setPanel('media') },
