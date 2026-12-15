@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Seyahat ve yerler",
 "emojiCats.activities": "Etkinlikler",
 "emojiCats.symbols": "Semboller",
-"emojiCats.flags": "Bayraklar"
+"emojiCats.flags": "Bayraklar",
+"findCt.title": "Ailenizi Tamtim’de bulun",
+"findCt.note": "Tamtim’i kimlerin kullandığını görmek için rehberinizden seçin, diğerlerini davet edin. Yalnızca seçtiğiniz numaralar kontrol edilir.",
+"findCt.noteDesktop": "Bilgisayardaki bir tarayıcı rehberinizi açamaz. Ailenizi bir bağlantıyla davet edin ya da tanıdığınız herkesi bulmak için Tamtim’i telefonunuzda açın.",
+"findCt.privacy": "Rehberiniz cihazınızda kalır. Tamtim kontrol ettiği numaraların hiçbirini saklamaz.",
+"findCt.choose": "Kişileri seç",
+"findCt.looking": "Kontrol ediliyor…",
+"findCt.invite": "Ailenizi bağlantıyla davet edin",
+"findCt.later": "Şimdi değil",
+"findCt.onTamtim": "Tamtim’de ({n})",
+"findCt.notYet": "Henüz Tamtim’de değil",
+"findCt.chat": "Sohbet",
+"findCt.inviteOne": "Davet et",
+"findCt.none": "Hiç numara seçilmedi.",
+"findCt.more": "Daha fazla seç",
+"findCt.done": "Bitti"
 }

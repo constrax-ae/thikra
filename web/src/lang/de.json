@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Reisen & Orte",
 "emojiCats.activities": "Aktivitäten",
 "emojiCats.symbols": "Symbole",
-"emojiCats.flags": "Flaggen"
+"emojiCats.flags": "Flaggen",
+"findCt.title": "Finde deine Familie auf Tamtim",
+"findCt.note": "Wähle aus deinen Kontakten, um zu sehen, wer Tamtim schon nutzt, und lade die anderen ein. Geprüft werden nur die Nummern, die du auswählst.",
+"findCt.noteDesktop": "Ein Browser auf dem Computer kann deine Kontakte nicht öffnen. Lade deine Familie per Link ein oder öffne Tamtim auf deinem Handy, um alle zu finden, die du kennst.",
+"findCt.privacy": "Dein Adressbuch bleibt auf deinem Gerät. Tamtim speichert keine der geprüften Nummern.",
+"findCt.choose": "Kontakte auswählen",
+"findCt.looking": "Wird geprüft…",
+"findCt.invite": "Familie per Link einladen",
+"findCt.later": "Nicht jetzt",
+"findCt.onTamtim": "Auf Tamtim ({n})",
+"findCt.notYet": "Noch nicht auf Tamtim",
+"findCt.chat": "Chat",
+"findCt.inviteOne": "Einladen",
+"findCt.none": "Es wurden keine Nummern ausgewählt.",
+"findCt.more": "Weitere auswählen",
+"findCt.done": "Fertig"
 }

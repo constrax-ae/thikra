@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Viaggi e luoghi",
 "emojiCats.activities": "Attività",
 "emojiCats.symbols": "Simboli",
-"emojiCats.flags": "Bandiere"
+"emojiCats.flags": "Bandiere",
+"findCt.title": "Trova la tua famiglia su Tamtim",
+"findCt.note": "Scegli dai tuoi contatti per vedere chi usa già Tamtim e invita gli altri. Vengono controllati solo i numeri che scegli.",
+"findCt.noteDesktop": "Un browser sul computer non può aprire i tuoi contatti. Invita la tua famiglia con un link oppure apri Tamtim sul telefono per trovare tutte le persone che conosci.",
+"findCt.privacy": "La tua rubrica resta sul tuo dispositivo. Tamtim non conserva nessuno dei numeri controllati.",
+"findCt.choose": "Scegli contatti",
+"findCt.looking": "Controllo in corso…",
+"findCt.invite": "Invita la famiglia con un link",
+"findCt.later": "Non ora",
+"findCt.onTamtim": "Su Tamtim ({n})",
+"findCt.notYet": "Non ancora su Tamtim",
+"findCt.chat": "Chatta",
+"findCt.inviteOne": "Invita",
+"findCt.none": "Nessun numero scelto.",
+"findCt.more": "Scegline altri",
+"findCt.done": "Fatto"
 }

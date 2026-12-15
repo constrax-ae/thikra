@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Reizen en plaatsen",
 "emojiCats.activities": "Activiteiten",
 "emojiCats.symbols": "Symbolen",
-"emojiCats.flags": "Vlaggen"
+"emojiCats.flags": "Vlaggen",
+"findCt.title": "Vind je familie op Tamtim",
+"findCt.note": "Kies uit je contacten om te zien wie Tamtim al gebruikt, en nodig de rest uit. Alleen de nummers die je kiest worden gecontroleerd.",
+"findCt.noteDesktop": "Een browser op een computer kan je contacten niet openen. Nodig je familie uit met een link, of open Tamtim op je telefoon om iedereen te vinden die je kent.",
+"findCt.privacy": "Je adresboek blijft op je apparaat. Tamtim bewaart geen van de gecontroleerde nummers.",
+"findCt.choose": "Contacten kiezen",
+"findCt.looking": "Controleren…",
+"findCt.invite": "Familie uitnodigen met een link",
+"findCt.later": "Niet nu",
+"findCt.onTamtim": "Op Tamtim ({n})",
+"findCt.notYet": "Nog niet op Tamtim",
+"findCt.chat": "Chatten",
+"findCt.inviteOne": "Uitnodigen",
+"findCt.none": "Er zijn geen nummers gekozen.",
+"findCt.more": "Meer kiezen",
+"findCt.done": "Klaar"
 }

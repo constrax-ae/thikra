@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Resor och platser",
 "emojiCats.activities": "Aktiviteter",
 "emojiCats.symbols": "Symboler",
-"emojiCats.flags": "Flaggor"
+"emojiCats.flags": "Flaggor",
+"findCt.title": "Hitta din familj på Tamtim",
+"findCt.note": "Välj bland dina kontakter för att se vem som redan använder Tamtim och bjud in resten. Bara numren du väljer kontrolleras.",
+"findCt.noteDesktop": "En webbläsare på en dator kan inte öppna dina kontakter. Bjud in familjen med en länk, eller öppna Tamtim i telefonen för att hitta alla du känner.",
+"findCt.privacy": "Din adressbok stannar på din enhet. Tamtim sparar inga av numren som kontrolleras.",
+"findCt.choose": "Välj kontakter",
+"findCt.looking": "Kontrollerar…",
+"findCt.invite": "Bjud in familjen med en länk",
+"findCt.later": "Inte nu",
+"findCt.onTamtim": "På Tamtim ({n})",
+"findCt.notYet": "Inte på Tamtim än",
+"findCt.chat": "Chatta",
+"findCt.inviteOne": "Bjud in",
+"findCt.none": "Inga nummer valdes.",
+"findCt.more": "Välj fler",
+"findCt.done": "Klar"
 }

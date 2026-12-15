@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Подорожі та місця",
 "emojiCats.activities": "Заняття",
 "emojiCats.symbols": "Символи",
-"emojiCats.flags": "Прапори"
+"emojiCats.flags": "Прапори",
+"findCt.title": "Знайдіть свою родину в Tamtim",
+"findCt.note": "Виберіть контакти, щоб побачити, хто вже користується Tamtim, і запросіть інших. Перевіряються лише вибрані номери.",
+"findCt.noteDesktop": "Браузер на комп’ютері не може відкрити ваші контакти. Запросіть родину за посиланням або відкрийте Tamtim на телефоні, щоб знайти всіх знайомих.",
+"findCt.privacy": "Ваша адресна книга залишається на пристрої. Tamtim не зберігає жодного перевіреного номера.",
+"findCt.choose": "Вибрати контакти",
+"findCt.looking": "Перевіряємо…",
+"findCt.invite": "Запросити родину за посиланням",
+"findCt.later": "Не зараз",
+"findCt.onTamtim": "У Tamtim ({n})",
+"findCt.notYet": "Ще не в Tamtim",
+"findCt.chat": "Чат",
+"findCt.inviteOne": "Запросити",
+"findCt.none": "Номери не вибрано.",
+"findCt.more": "Вибрати ще",
+"findCt.done": "Готово"
 }

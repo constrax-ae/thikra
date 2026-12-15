@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Podróże i miejsca",
 "emojiCats.activities": "Aktywności",
 "emojiCats.symbols": "Symbole",
-"emojiCats.flags": "Flagi"
+"emojiCats.flags": "Flagi",
+"findCt.title": "Znajdź swoją rodzinę w Tamtim",
+"findCt.note": "Wybierz kontakty, aby zobaczyć, kto już korzysta z Tamtim, i zaproś pozostałych. Sprawdzane są tylko wybrane numery.",
+"findCt.noteDesktop": "Przeglądarka na komputerze nie może otworzyć Twoich kontaktów. Zaproś rodzinę linkiem albo otwórz Tamtim w telefonie, aby znaleźć wszystkich znajomych.",
+"findCt.privacy": "Twoja książka adresowa zostaje na urządzeniu. Tamtim nie zapisuje żadnego ze sprawdzanych numerów.",
+"findCt.choose": "Wybierz kontakty",
+"findCt.looking": "Sprawdzanie…",
+"findCt.invite": "Zaproś rodzinę linkiem",
+"findCt.later": "Nie teraz",
+"findCt.onTamtim": "W Tamtim ({n})",
+"findCt.notYet": "Jeszcze nie w Tamtim",
+"findCt.chat": "Czat",
+"findCt.inviteOne": "Zaproś",
+"findCt.none": "Nie wybrano żadnego numeru.",
+"findCt.more": "Wybierz więcej",
+"findCt.done": "Gotowe"
 }

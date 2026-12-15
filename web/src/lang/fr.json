@@ -1507,5 +1507,20 @@
 "emojiCats.travel": "Voyages et lieux",
 "emojiCats.activities": "Activités",
 "emojiCats.symbols": "Symboles",
-"emojiCats.flags": "Drapeaux"
+"emojiCats.flags": "Drapeaux",
+"findCt.title": "Retrouvez votre famille sur Tamtim",
+"findCt.note": "Choisissez parmi vos contacts pour voir qui utilise déjà Tamtim, et invitez les autres. Seuls les numéros choisis sont vérifiés.",
+"findCt.noteDesktop": "Un navigateur sur ordinateur ne peut pas ouvrir vos contacts. Invitez votre famille avec un lien, ou ouvrez Tamtim sur votre téléphone pour retrouver tous vos proches.",
+"findCt.privacy": "Votre carnet d’adresses reste sur votre appareil. Tamtim ne garde aucun des numéros vérifiés.",
+"findCt.choose": "Choisir des contacts",
+"findCt.looking": "Vérification…",
+"findCt.invite": "Inviter votre famille avec un lien",
+"findCt.later": "Plus tard",
+"findCt.onTamtim": "Sur Tamtim ({n})",
+"findCt.notYet": "Pas encore sur Tamtim",
+"findCt.chat": "Discuter",
+"findCt.inviteOne": "Inviter",
+"findCt.none": "Aucun numéro choisi.",
+"findCt.more": "En choisir d’autres",
+"findCt.done": "Terminé"
 }
