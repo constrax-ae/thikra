@@ -220,7 +220,7 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   if (!circle) return <ChatSkeleton docked={docked} />;
   // A locked chat opens only with the PIN of this device; until then nothing of it is loaded or shown.
   if (circle.locked && !lock.unlocked) return (
-    <div className={docked ? 'chat-docked flex flex-col h-full' : 'flex flex-col h-[100dvh] py-2'}>
+    <div className={docked ? 'chat-docked flex flex-col h-full' : 'chat-phone flex flex-col h-[100dvh] py-2'}>
       <div className={`chat-head flex items-center gap-3 shrink-0 ${docked ? 'h-[60px] px-4 bg-[var(--color-rail)] border-b border-line' : 'mb-3'}`}>
         {!docked && (
         <button className="w-10 h-10 shrink-0 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]"
@@ -235,7 +235,7 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   const tabs: Tab[] = circle.kind === 'direct' ? ['chat'] : circle.kind === 'group' ? ['chat', 'settings'] : ['chat', 'archive', 'settings'];
   return (
     // relative: the photo send screen covers this whole pane, header included, as WhatsApp's editor does.
-    <div className={docked ? 'chat-docked relative flex flex-col h-full' : 'relative flex flex-col h-[100dvh] py-2'}>
+    <div className={docked ? 'chat-docked relative flex flex-col h-full' : 'chat-phone relative flex flex-col h-[100dvh] py-2'}>
       <div className={`chat-head flex items-center gap-3 shrink-0 ${docked ? 'h-16 ps-4 pe-3 bg-[var(--color-rail)] border-b border-line' : 'mb-3'}`}>
         {/* WhatsApp Web has no back arrow: the list is always beside the chat. The phone layout keeps it. */}
         {!docked && <button className="w-10 h-10 shrink-0 rounded-xl text-muted flex items-center justify-center hover:bg-green-soft hover:text-green transition-colors duration-[var(--dur-instant)]"
@@ -2237,7 +2237,7 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
 
 function ChatSkeleton({ docked }: { docked?: boolean }) {
   return (
-    <div className={docked ? 'chat-docked flex flex-col h-full' : 'flex flex-col h-[100dvh] py-2'}>
+    <div className={docked ? 'chat-docked flex flex-col h-full' : 'chat-phone flex flex-col h-[100dvh] py-2'}>
       <div className="chat-head flex items-center gap-3 mb-3" aria-hidden>
         <Skeleton className="w-10 h-10 !rounded-xl" />
         <Skeleton className="w-10 h-10 !rounded-xl" />

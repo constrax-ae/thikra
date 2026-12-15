@@ -354,7 +354,7 @@ export const dict = {
     findCt: {
       title: 'اعثر على عائلتك في تمتم',
       note: 'اختر من جهات اتصالك لترى من يستخدم تمتم الآن، وادعُ البقية. نتحقق من الأرقام التي تختارها فقط.',
-      noteDesktop: 'لا يستطيع المتصفح على الكمبيوتر فتح جهات اتصالك. ادعُ عائلتك برابط، أو افتح تمتم على هاتفك ليجد كل من تعرفهم.',
+      noteDesktop: 'لا يستطيع هذا المتصفح فتح جهات اتصالك. ادعُ عائلتك برابط، أو استخدم تطبيق تمتم على هاتفك ليجد كل من تعرفهم.',
       privacy: 'يبقى دفتر العناوين على جهازك. لا يحتفظ تمتم بأي رقم تتحقق منه.',
       choose: 'اختر جهات الاتصال', looking: 'جارٍ التحقق…', invite: 'ادعُ عائلتك برابط', later: 'ليس الآن',
       onTamtim: 'على تمتم ({n})', notYet: 'ليسوا على تمتم بعد', chat: 'محادثة', inviteOne: 'دعوة',
@@ -796,7 +796,7 @@ export const dict = {
     findCt: {
       title: 'Find your family on Tamtim',
       note: 'Choose from your contacts to see who already uses Tamtim, and invite the rest. Only the numbers you choose are checked.',
-      noteDesktop: 'A browser on a computer can\'t open your contacts. Invite your family with a link, or open Tamtim on your phone to find everyone you know.',
+      noteDesktop: 'This browser can\'t open your contacts. Invite your family with a link, or use the Tamtim app on your phone to find everyone you know.',
       privacy: 'Your address book stays on your device. Tamtim keeps none of the numbers it checks.',
       choose: 'Choose contacts', looking: 'Checking…', invite: 'Invite your family with a link', later: 'Not now',
       onTamtim: 'On Tamtim ({n})', notYet: 'Not on Tamtim yet', chat: 'Chat', inviteOne: 'Invite',

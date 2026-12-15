@@ -639,6 +639,9 @@ html[data-theme="dark"] .row-interactive:active { background: rgb(255 255 255 / 
 
 /* The conversation fills the pane between the header and the composer: no card, no rounding. */
 .chat-docked .chat-wall { border-radius: 0; box-shadow: none; padding-inline: var(--wall-pad); }
+/* On a phone the conversation runs edge to edge, as in WhatsApp: the page's 1rem side margin made it a rounded card with a
+   strip of page on both sides. The header and the composer keep the margin; only the wall reaches the screen's edges. */
+.chat-phone .chat-wall { margin-inline: -1rem; border-radius: 0; box-shadow: none; }
 
 /* ---------- The chat list, as a desktop messenger lays it out ----------
    Rows run the full width of the pane with no gap and no card: what separates them is a hairline that

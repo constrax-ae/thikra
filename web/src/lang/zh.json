@@ -1510,7 +1510,7 @@
 "emojiCats.flags": "旗帜",
 "findCt.title": "在 Tamtim 上找到你的家人",
 "findCt.note": "从通讯录中选择联系人，看看谁已经在用 Tamtim，并邀请其他人。只会核对你选择的号码。",
-"findCt.noteDesktop": "电脑上的浏览器无法打开你的通讯录。用链接邀请家人，或在手机上打开 Tamtim 找到你认识的所有人。",
+"findCt.noteDesktop": "此浏览器无法打开你的通讯录。用链接邀请家人，或在手机上使用 Tamtim 应用找到你认识的所有人。",
 "findCt.privacy": "你的通讯录留在你的设备上。Tamtim 不保存任何核对过的号码。",
 "findCt.choose": "选择联系人",
 "findCt.looking": "正在核对…",

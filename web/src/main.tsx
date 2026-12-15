@@ -258,7 +258,7 @@ function App() {
   return (
     // The admin area is tables and dense lists: a 5xl column left most of a desktop screen
     // empty while its own rows were cramped.
-    <div className={route.name === 'admin' ? 'w-full px-5 xl:px-7' : `${route.name === 'plans' ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4`}>
+    <div className={route.name === 'admin' ? 'w-full px-5 xl:px-7' : route.name === 'circle' ? 'w-full px-4' /* a chat fills the screen, its wall edge to edge */ : `${route.name === 'plans' ? 'max-w-5xl' : 'max-w-2xl'} mx-auto px-4`}>
       <ReminderAlarm meId={me.id} onOpen={id => go(`/circle/${id}`)} />
         {findOpen && route.name !== 'admin' && <FindContacts meId={me.id} onClose={() => setFindOpen(false)} />}
       <ConfirmHost />

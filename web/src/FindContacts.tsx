@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog } from './Dialog';
 import { Icon } from './icons';
 import { useI18n } from './i18n';
@@ -34,6 +34,8 @@ export function FindContacts({ meId, onClose }: { meId: number; onClose: () => v
   const [note, setNote] = useState('');
   const close = () => { markAsked(meId); onClose(); };
   const picker = canPickContacts();
+  // Asked the moment it shows, as the system's own permission prompt is: reloading the page is not a way to be asked again.
+  useEffect(() => { markAsked(meId); }, [meId]);
 
   async function choose() {
     setError('');
@@ -88,7 +90,7 @@ export function FindContacts({ meId, onClose }: { meId: number; onClose: () => v
             {picker
               ? <button className="btn w-full" disabled={step === 'looking'} onClick={choose}>{step === 'looking' ? f.looking : f.choose}</button>
               : <button className="btn w-full" onClick={invite}>{f.invite}</button>}
-            <button className="btn-ghost w-full" onClick={close}>{f.later}</button>
+            <button className="btn btn-ghost w-full !border-transparent" onClick={close}>{f.later}</button>
           </div>
         </div>
       ) : (
@@ -101,7 +103,7 @@ export function FindContacts({ meId, onClose }: { meId: number; onClose: () => v
                 <div key={p.id} className="flex items-center gap-3 py-2">
                   <PersonAvatar id={p.id!} name={p.name ?? p.contact} avatarAt={p.avatarAt} className="w-10 h-10 text-title" />
                   <div className="min-w-0 flex-1"><div className="text-title text-ink truncate">{p.contact}</div>{p.name && p.name !== p.contact && <div className="text-preview text-muted truncate">~{p.name}</div>}</div>
-                  <button className="btn !py-1.5 !px-4" onClick={() => chat(p.e164)}>{f.chat}</button>
+                  <button className="btn !min-h-9 !py-1.5 !px-4" onClick={() => chat(p.e164)}>{f.chat}</button>
                 </div>
               ))}
             </section>
@@ -113,7 +115,7 @@ export function FindContacts({ meId, onClose }: { meId: number; onClose: () => v
                 <div key={p.tel} className="flex items-center gap-3 py-2">
                   <span className="w-10 h-10 rounded-full bg-[var(--color-selected)] flex items-center justify-center shrink-0"><Icon name="you" className="w-5 h-5 text-muted" /></span>
                   <div className="min-w-0 flex-1"><div className="text-title text-ink truncate">{p.name}</div><div className="text-preview text-muted truncate" dir="ltr">{p.tel}</div></div>
-                  <button className="btn-ghost !py-1.5 !px-4 text-green" onClick={invite}>{f.inviteOne}</button>
+                  <button className="btn btn-ghost !min-h-9 !py-1.5 !px-4" onClick={invite}>{f.inviteOne}</button>
                 </div>
               ))}
             </section>
@@ -122,7 +124,7 @@ export function FindContacts({ meId, onClose }: { meId: number; onClose: () => v
           {error && <p role="alert" className="text-body text-danger">{error}</p>}
           {note && <p role="status" className="text-preview text-green">{note}</p>}
           <div className="flex gap-2 pt-1">
-            <button className="btn-ghost flex-1" onClick={choose}>{f.more}</button>
+            <button className="btn btn-ghost flex-1" onClick={choose}>{f.more}</button>
             <button className="btn flex-1" onClick={close}>{f.done}</button>
           </div>
         </div>
