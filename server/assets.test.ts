@@ -81,6 +81,13 @@ test('the built page is named so no web server serves it instead of the app', ()
   }
 });
 
+// Found live on 15 Dec: /app.html asked for by name came off disk without the CSP or X-Frame-Options, so any site
+// could frame it. The web server refuses the name; the app still reads the file from disk for every route.
+test('the web server refuses the page by its file name, so it is never served without its headers', () => {
+  const rules = readFileSync('web/public/.htaccess', 'utf8');
+  assert.match(rules, /<Files "app\.html">\s*Require all denied\s*<\/Files>/);
+});
+
 /**
  * Chrome offers to translate an Arabic page to an English-speaking visitor almost every time. When it
  * accepts, it rewrites the text nodes React is holding, and the next navigation throws

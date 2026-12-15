@@ -7,3 +7,10 @@
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
+
+# The page itself, asked for by its file name, would come straight off disk without the app's security headers (no
+# CSP, no X-Frame-Options), so any site could frame it. The app reads it from disk for every route and never needs
+# the web server to hand it out: refuse that name outright.
+<Files "app.html">
+  Require all denied
+</Files>
