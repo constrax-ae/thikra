@@ -1106,24 +1106,68 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
   }, [tab]);
   useEffect(() => { api<Me>('/me').then(m => { const r = ((m as Me & { admin_role?: Role | null }).admin_role as Role) ?? (m.is_admin ? 'owner' : null); setRole(r); if (r && r !== 'support') setTab('agent'); }).catch(() => setRole(null)); }, []);
   if (!role) return null;
-  if (gate === 'totp') return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-3"><h2 className="flex-1 text-title font-bold text-green">{t.secGateTitle}</h2><LangSwitch /></div>
-      <form className="card p-4 space-y-3" onSubmit={async e => { e.preventDefault(); setGateMsg(''); try { await api('/admin/security/verify', { body: { code: gateCode } }); setGateCode(''); window.location.reload(); } catch (err) { setGateMsg(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); } }}>
-        <p className="text-body">{t.secGateNote}</p>
+  // A locked panel (no PIN yet, the second step, or setting it up) keeps the admin's own layout: the list pane says
+  // what is locked and why, the wide pane holds one centred card. It used to drop out of the layout entirely: an
+  // empty white list pane and a bare card stretched across the screen with a full-width button.
+  const locked = (title: string, note: string, content: React.ReactNode, wide = false) => {
+    const card = (
+      <div className={`w-full ${wide ? 'max-w-[720px]' : 'max-w-[440px]'} mx-auto card p-6 sm:p-8 space-y-5 animate-scale-in`}>
+        {!wide && <div className="w-14 h-14 mx-auto rounded-full bg-[var(--color-selected)] flex items-center justify-center"><Icon name="lock" className="w-7 h-7 text-green" /></div>}
+        <div className={`space-y-2 ${wide ? '' : 'text-center'}`}>
+          <h2 className="text-header font-semibold text-ink">{title}</h2>
+          {note && <p className="text-body text-muted leading-relaxed">{note}</p>}
+        </div>
+        {content}
+      </div>
+    );
+    if (navSlot) return (
+      <>
+        {createPortal(
+          <div className="flex flex-col min-h-0 flex-1 animate-slide-in [--slide-from:-0.75rem]">
+            <div className="flex items-center gap-5 px-4 h-[60px] shrink-0">
+              {onBack && <button type="button" onClick={onBack} aria-label={t.back} title={t.back}
+                className="w-9 h-9 -ms-1 shrink-0 rounded-full text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]">
+                <Icon name="arrow-start" className="w-5 h-5" />
+              </button>}
+              <h1 className="min-w-0 flex-1 truncate text-panel font-semibold text-ink">{t.rowAdmin}</h1>
+              <Badge tone="good">{t.admRoles[role]}</Badge>
+            </div>
+            <div className="px-6 py-8 flex flex-col items-center text-center gap-3 text-muted">
+              <Icon name="lock" className="w-8 h-8" />
+              <p className="text-preview max-w-[18rem]">{t.admLockedList}</p>
+            </div>
+          </div>, navSlot)}
+        <div className="h-full overflow-y-auto bg-paper animate-fade-in flex flex-col">
+          <div className="sticky top-0 z-10 h-[60px] px-6 flex items-center gap-3 bg-[var(--color-rail)] border-b border-line shrink-0">
+            <Icon name="lock" className="w-5 h-5 text-muted shrink-0" />
+            <h2 className="min-w-0 flex-1 truncate text-title font-medium text-ink">{t.rowAdmin}</h2>
+            <LangSwitch />
+          </div>
+          <div className="flex-1 flex items-center justify-center px-6 py-10">{card}</div>
+        </div>
+      </>
+    );
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-3"><h1 className="flex-1 text-title font-bold text-ink">{t.rowAdmin}</h1><Badge tone="good">{t.admRoles[role]}</Badge><LangSwitch /></div>
+        <div className="py-6">{card}</div>
+      </div>
+    );
+  };
+  if (gate === 'totp') return locked(t.secGateTitle, t.secGateNote, (
+      <form className="space-y-3" onSubmit={async e => { e.preventDefault(); setGateMsg(''); try { await api('/admin/security/verify', { body: { code: gateCode } }); setGateCode(''); window.location.reload(); } catch (err) { setGateMsg(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); } }}>
         <input className="field text-center tracking-[0.4em]" dir="ltr" inputMode="numeric" autoFocus placeholder={t.secCode} value={gateCode} onChange={e => setGateCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
         <button className="btn w-full" disabled={gateCode.length !== 6}>{t.secVerify}</button>
         {gateMsg && <p role="alert" className="text-body text-danger">{gateMsg}</p>}
       </form>
+  ));
+  if (gate === 'setup') return locked(t.secTitle, '', <SecurityTab role={role} onUnlocked={() => window.location.reload()} />, true);
+  if (needPin) return locked(t.admNeedPinTitle, t.admNeedPin, (
+    <div className="flex flex-col items-center gap-3">
+      <button className="btn px-8" onClick={() => { location.hash = '#/you/account'; }}>{t.admNeedPinGo}</button>
+      <button type="button" className="text-preview text-muted hover:text-ink underline-offset-2 hover:underline" onClick={() => { setNeedPin(false); probe(); }}>{t.admNeedPinAgain}</button>
     </div>
-  );
-  if (gate === 'setup') return <div className="space-y-3"><div className="flex items-center gap-3"><h2 className="flex-1 text-title font-bold text-green">{t.secTitle}</h2><LangSwitch /></div><SecurityTab role={role} onUnlocked={() => window.location.reload()} /></div>;
-  if (needPin) return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-3"><h2 className="flex-1 text-title font-bold text-green">{t.adminTitle} · {t.admRoles[role]}</h2><LangSwitch /></div>
-      <div className="card p-4 space-y-3"><p className="text-body">{t.admNeedPin}</p><button className="btn w-full" onClick={() => { location.hash = '#/you'; }}>{t.admNeedPinGo}</button></div>
-    </div>
-  );
+  ));
   const tabs = TABS[role];
   const body = (<>
       {tab === 'agent' && <AgentTab />}

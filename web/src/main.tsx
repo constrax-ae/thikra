@@ -41,7 +41,7 @@ const Plans = lazy(() => import('./Plans').then(m => ({ default: m.Plans })));
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })));
 const SealedPage = lazy(() => import('./Sealed').then(m => ({ default: m.SealedPage })));
 
-type Route = { name: 'circles' } | { name: 'sealed' } | { name: 'memory' } | { name: 'you' } | { name: 'circle'; id: number; tab?: 'archive' | 'settings' } | { name: 'admin' } | { name: 'plans'; id: number } | { name: 'join'; code: string };
+type Route = { name: 'circles' } | { name: 'sealed' } | { name: 'memory' } | { name: 'you'; page?: 'account' } | { name: 'circle'; id: number; tab?: 'archive' | 'settings' } | { name: 'admin' } | { name: 'plans'; id: number } | { name: 'join'; code: string };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
@@ -49,6 +49,7 @@ function parseHash(): Route {
   if (h === 'memory') return { name: 'memory' };
   if (h === 'sealed') return { name: 'sealed' };
   if (h === 'you') return { name: 'you' };
+  if (h === 'you/account') return { name: 'you', page: 'account' };   // the admin's "turn on your PIN" opens Account straight away
   const j = h.match(/^join\/([A-Za-z0-9]{4,32})$/);
   if (j) return { name: 'join', code: j[1] };
   const pl = h.match(/^plans\/(\d+)$/);
@@ -206,7 +207,7 @@ function App() {
             <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 animate-slide-in [--slide-from:-0.75rem]">
               <Suspense fallback={null}>
                 {/* Sealed messages is a long form: it opens in the big pane, with the settings it came from left here. */}
-                <You me={me} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} onBack={toCircles} />
+                <You me={me} start={route.name === 'you' ? route.page : undefined} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} onBack={toCircles} />
               </Suspense>
             </div>
           ) : (
@@ -272,7 +273,7 @@ function App() {
         {route.name === 'memory' && <Memory onOpenArchive={id => go(`/circle/${id}/archive`)} />}
         {route.name === 'sealed' && <SealedPage meId={me.id} onBack={() => go('/you')} />}
         {route.name === 'plans' && <Plans circleId={route.id} onBack={() => go(circleHash(route.id, 'settings'))} />}
-        {route.name === 'you' && <You me={me} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} />}
+        {route.name === 'you' && <You me={me} start={route.name === 'you' ? route.page : undefined} onLogout={logout} onDeleteAccount={deleteAccount} onAdmin={() => go('/admin')} onSealed={() => go('/sealed')} onChanged={loadMe} />}
         {route.name === 'circle' && <ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView key={route.id} id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash(route.id, t))} /></ScreenGuard>}
         {/* Rendering null here left a blank page, which reads as a broken app rather
             than as a door that is closed. */}

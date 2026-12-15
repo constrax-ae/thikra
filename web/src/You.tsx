@@ -387,13 +387,14 @@ function SubHead({ title, onBack }: { title: string; onBack: () => void }) {
   );
 }
 
-export function You({ me, onLogout, onDeleteAccount, onAdmin, onSealed, onChanged, onBack }: {
-  me: Me; onLogout: () => void; onDeleteAccount: () => void; onAdmin: () => void; onSealed: () => void; onChanged: () => void;
+export function You({ me, start, onLogout, onDeleteAccount, onAdmin, onSealed, onChanged, onBack }: {
+  me: Me; /** A page to open straight away (#/you/account). */ start?: Row; onLogout: () => void; onDeleteAccount: () => void; onAdmin: () => void; onSealed: () => void; onChanged: () => void;
   /** Set when this page is in the list's pane, where the list it replaced needs a way back. */
   onBack?: () => void;
 }) {
   const { t, lang, setLang } = useI18n();
-  const [open, setOpen] = useState<Row>(null);
+  const [open, setOpen] = useState<Row>(start ?? null);
+  useEffect(() => { if (start) setOpen(start); }, [start]);
   const [size, setSize] = useTextSize();
   const [theme, setTheme] = useTheme();
   const chat = useChatTheme();
