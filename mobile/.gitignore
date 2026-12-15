@@ -42,3 +42,6 @@ yarn-error.*
 
 # The server address for release builds on this Mac (see .env.example)
 .env.production
+
+# Gradle output of the app's own native modules (made by every Android build, never source)
+modules/*/android/build/

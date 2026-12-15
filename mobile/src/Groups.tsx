@@ -3,7 +3,8 @@
 //    and the description (add / edit).
 //  - Rules (managers): who sends messages, who edits the group info, approval for new members with the people waiting.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { api, ApiError, mediaSource, setGroupPhoto, type CircleDetail } from './api';
 import { askConfirm, toast } from './feedback';
@@ -41,7 +42,10 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
     try { await api(`/circles/${circle.id}/photo`, { method: 'DELETE' }); reload(); } catch (e) { fail(e); }
   }
   async function saveDescription() {
+    if (busy) return;
+    setBusy(true);
     try { await api(`/circles/${circle.id}`, { method: 'PATCH', body: { description: text.trim() } }); setEditing(false); reload(); } catch (e) { fail(e); }
+    finally { setBusy(false); }
   }
 
   return (
@@ -62,20 +66,10 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
         </Pressable>
       )}
       {title}
-      {editing ? (
-        <View style={{ width: '100%', gap: space.sm, marginTop: space.xs }}>
-          <TextInput value={text} onChangeText={setText} multiline maxLength={500} autoFocus placeholder={circle.kind === 'circle' ? t.addCircleDescription : t.addDescription} placeholderTextColor={p.muted} accessibilityLabel={t.groupDescription}
-            style={{ minHeight: 84, maxHeight: 160, borderWidth: 1, borderColor: p.line, borderRadius: radius.lg, padding: space.md, paddingTop: space.md, fontSize: 15.5, ...font.regular, color: p.ink, backgroundColor: p.card, textAlignVertical: 'top' }} />
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Pressable onPress={() => { void saveDescription(); }} accessibilityRole="button" style={{ flex: 1, minHeight: 44, borderRadius: 22, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ ...font.heavy, fontSize: 15, color: '#fff' }}>{t.save}</Text>
-            </Pressable>
-            <Pressable onPress={() => { setEditing(false); setText(circle.description ?? ''); }} accessibilityRole="button" style={{ flex: 1, minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ ...font.heavy, fontSize: 15, color: p.green }}>{t.cancel}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : circle.description ? (
+      {/* The description is written on a page of its own that slides up, as WhatsApp's "Group description". */}
+      <DescriptionPage open={editing} value={text} onChange={setText} busy={busy} placeholder={circle.kind === 'circle' ? t.addCircleDescription : t.addDescription}
+        onCancel={() => { setEditing(false); setText(circle.description ?? ''); }} onSave={() => { void saveDescription(); }} />
+      {circle.description ? (
         <Pressable onPress={canEdit ? () => setEditing(true) : undefined} accessibilityRole={canEdit ? 'button' : 'text'} style={{ maxWidth: '92%', marginTop: 2 }}>
           <Text style={{ ...font.regular, fontSize: 14.5, lineHeight: 21, color: p.ink, textAlign: 'center', writingDirection: 'auto' }}>
             {circle.description}{canEdit ? '  ' : ''}{canEdit && <Text style={{ ...font.heavy, fontSize: 12.5, color: p.green }}>{t.editWord}</Text>}
@@ -87,6 +81,44 @@ export function GroupFace({ circle, canEdit, reload, title }: { circle: CircleDe
         </Pressable>
       )}
     </View>
+  );
+}
+
+const DESC_MAX = 500;
+/** "Group description": Cancel and Save in the bar, the text in a white block, how many characters are left. */
+function DescriptionPage({ open, value, onChange, onCancel, onSave, busy, placeholder }: { open: boolean; value: string; onChange: (v: string) => void;
+  onCancel: () => void; onSave: () => void; busy: boolean; placeholder: string }) {
+  const p = usePalette();
+  const inset = useSafeAreaInsets();
+  const ios = Platform.OS === 'ios';
+  return (
+    <Modal visible={open} animationType="slide" presentationStyle={ios ? 'pageSheet' : 'fullScreen'} onRequestClose={onCancel}>
+      <KeyboardAvoidingView behavior={ios ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.inset, paddingTop: ios ? 0 : inset.top }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
+          <View style={{ flex: 1, alignItems: 'flex-start' }}>
+            <Pressable onPress={onCancel} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+              <Text style={{ ...font.regular, fontSize: 17, color: p.ink }}>{t.cancel}</Text>
+            </Pressable>
+          </View>
+          <Text accessibilityRole="header" numberOfLines={1} style={{ ...font.bold, fontSize: 17, color: p.ink }}>{t.groupDescription}</Text>
+          <View style={{ flex: 1, alignItems: 'flex-end' }}>
+            {busy ? <ActivityIndicator color={p.green} /> : (
+              <Pressable onPress={onSave} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+                <Text style={{ ...font.bold, fontSize: 17, color: p.green }}>{t.save}</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+        <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: 7 }}>
+          <View style={{ backgroundColor: p.card, borderRadius: 14, paddingHorizontal: space.lg, paddingVertical: space.md }}>
+            <TextInput value={value} onChangeText={onChange} multiline maxLength={DESC_MAX} autoFocus placeholder={placeholder} placeholderTextColor={p.muted}
+              accessibilityLabel={t.groupDescription} selectionColor={p.brand}
+              style={{ minHeight: 120, maxHeight: 260, fontSize: 17, lineHeight: 23, ...font.regular, color: p.ink, textAlignVertical: 'top', padding: 0 }} />
+          </View>
+          <Text style={{ ...font.regular, fontSize: 13, color: p.muted, textAlign: 'right', paddingHorizontal: space.sm, fontVariant: ['tabular-nums'] }}>{DESC_MAX - value.length}</Text>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 

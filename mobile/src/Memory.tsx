@@ -8,7 +8,7 @@ import { TAB_SPACE } from './Tabs';
 
 const MEM_KEY = 'thekra.memory';
 import { alignOwn } from './textDir';
-import { Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
@@ -149,7 +149,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
         </Card>
       )}
       {!memory ? null : list === null ? (offline ? null : <TimelineSkeleton rows={3} />) : groups.length === 0 ? (offline ? null : (
-        <MemoryEmpty noCircles={circles.length === 0} />
+        <MemoryEmpty noCircles={circles.length === 0} circles={circles} onChanged={() => { void load(); }} />
       )) : groups.map(([month, entries], gi) => (
         <View key={month}>
           <Eyebrow color="goldDark" style={{ marginBottom: space.sm }}>{month}</Eyebrow>
@@ -276,28 +276,76 @@ function AgentDot({ on }: { on: boolean }) {
 }
 
 /** Nothing documented yet: what this page will hold, and the three steps that fill it. */
-function MemoryEmpty({ noCircles }: { noCircles: boolean }) {
+/**
+ * Nothing documented yet. What will appear (a few example moments), then something to do about it right here: each
+ * family with its memory keeper switch (for its admins), or the way to start a family when there is none.
+ */
+function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolean; circles?: Chat[]; onChanged?: () => void }) {
   const p = usePalette();
-  const steps = [t.memStep1, t.memStep2, t.memStep3];
+  const [busy, setBusy] = useState<number | null>(null);
+  const [on, setOn] = useState<Record<number, boolean>>({});
+  async function toggle(c: Chat, v: boolean) {
+    setBusy(c.id); setOn(o => ({ ...o, [c.id]: v }));
+    try { await api(`/circles/${c.id}`, { method: 'PATCH', body: { agentActive: v } }); onChanged?.(); }
+    catch { setOn(o => ({ ...o, [c.id]: !v })); }
+    finally { setBusy(null); }
+  }
+  const chips: Array<[IconName, string]> = [['star', t.cat.graduation ?? 'Graduation'], ['heart', t.cat.marriage ?? 'Marriage'], ['heart', t.cat.birth ?? 'Birth']];
   return (
-    <Card style={{ alignItems: 'center', gap: space.lg, paddingVertical: space.xl }}>
-      <HeroArt icon="memory" size={0.9} />
-      <FadeIn delay={80} style={{ alignItems: 'center', gap: space.sm }}>
-        <Txt size="title" weight="medium" style={{ textAlign: 'center' }}>{t.memEmptyTitle}</Txt>
-        <Muted style={{ textAlign: 'center', lineHeight: 20 }}>{noCircles ? t.memoryEmptyBody : t.memoryNoEntries}</Muted>
-      </FadeIn>
-      <View style={{ alignSelf: 'stretch', gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, paddingTop: space.lg }}>
-        <Eyebrow>{t.memHowTitle}</Eyebrow>
-        {steps.map((s, i) => (
-          <FadeIn key={i} delay={140 + i * 70} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md + 2, backgroundColor: p.fill }}>
-            <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Txt size="small" weight="heavy" color="green">{i + 1}</Txt>
+    <View style={{ gap: space.xl, paddingTop: space.md }}>
+      <View style={{ alignItems: 'center', gap: space.md }}>
+        {/* The picture: the memory mark in a soft circle, with the kind of moments the keeper writes down. */}
+        <View style={{ width: 220, height: 168, alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ width: 132, height: 132, borderRadius: 66, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="sparkle" size={54} color={p.green} />
+          </View>
+          {chips.map(([icon, label], i) => (
+            <View key={i} style={[{ position: 'absolute', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: p.card },
+              i === 0 ? { top: 4, left: 0 } : i === 1 ? { top: 34, right: 0 } : { bottom: 6, left: 18 }, elevation(p, 1)]}>
+              <Icon name={icon} size={13} color={p.green} />
+              <Txt size="caption" weight="heavy" color="green">{label}</Txt>
             </View>
-            <Txt size="small" style={{ flex: 1 }}>{s}</Txt>
-          </FadeIn>
-        ))}
+          ))}
+        </View>
+        <Txt weight="bold" style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>{t.memEmptyTitle}</Txt>
+        <Muted style={{ textAlign: 'center', fontSize: 15.5, lineHeight: 22, paddingHorizontal: space.md }}>{noCircles ? t.memoryEmptyBody : t.memStep3}</Muted>
       </View>
-    </Card>
+
+      {noCircles ? (
+        <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button"
+          style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 48, paddingHorizontal: space.xl, borderRadius: 24, backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 })}>
+          <Icon name="plus" size={18} color={p.onBrand} strokeWidth={2.4} />
+          <Txt weight="bold" style={{ color: p.onBrand, fontSize: 16 }}>{t.newFamilyCircle}</Txt>
+        </Pressable>
+      ) : (
+        <View style={{ gap: 7 }}>
+          <Muted style={{ fontSize: 13.5, paddingHorizontal: space.lg, ...font.medium }}>{t.agentMode}</Muted>
+          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+            {circles.map((c, i) => {
+              const active = on[c.id] ?? !!c.agentActive;
+              const admin = c.role === 'owner' || c.role === 'admin';
+              return (
+                <View key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
+                  <Avatar name={c.name} kind="circle" size={40} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />
+                  <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg,
+                    borderBottomWidth: i < circles.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Txt numberOfLines={1} style={{ fontSize: 17 }}>{c.name}</Txt>
+                      <Muted numberOfLines={1} style={{ fontSize: 13.5 }}>{active ? t.memAgentOnShort : t.memoryAgentOff}</Muted>
+                    </View>
+                    {admin && (busy === c.id ? <ActivityIndicator color={p.green} /> : (
+                      <Switch value={active} onValueChange={v => { void toggle(c, v); }} accessibilityLabel={`${t.agentMode}, ${c.name}`}
+                        trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} />
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+          <Muted style={{ fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg }}>{t.agentModeHelp}</Muted>
+        </View>
+      )}
+    </View>
   );
 }
 
