@@ -276,6 +276,12 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
       onPosted();
     } catch { toast(t.failed); } finally { setBusy(false); }
   }
+  const sendBtn = (
+    <Pressable onPress={() => { void send(); }} disabled={!ready || busy} accessibilityRole="button" accessibilityLabel={t.send}
+      style={({ pressed }) => ({ width: 50, height: 50, borderRadius: 25, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: !ready ? 0.45 : pressed ? 0.85 : 1 })}>
+      {busy ? <ActivityIndicator color={p.onBrand} /> : <Icon name="send" size={21} color={p.onBrand} />}
+    </Pressable>
+  );
   const pickAudience = (a: Audience) => { setAudience(a); try { Storage.setItemSync(AUD_KEY, a); } catch { /* this time only */ } setChoosing(false); };
   const audLabel = audience === 'family' ? t.stAudFamily : audience === 'friends' ? t.stAudFriends : t.stAudAll;
   const size = text.length < 40 ? 34 : text.length < 120 ? 27 : 21;
@@ -305,23 +311,29 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
         )}
 
         <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: kb ? space.sm : Math.max(inset.bottom, space.md) + space.xs, gap: space.sm }}>
-          {media && (
-            <TextInput value={text} onChangeText={setText} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
-              style={{ height: 48, borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 0, backgroundColor: '#ffffff22', color: '#fff', fontSize: 16.5, textAlignVertical: 'center', ...font.regular }} />
-          )}
+          {/* Who sees it, then (as WhatsApp's caption bar) the caption with the send button beside it. On words on a
+              colour there is no caption: the pill and the send button share the row. */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Pressable onPress={() => setChoosing(true)} accessibilityRole="button" accessibilityLabel={`${t.stShareWith}: ${audLabel}`}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: '#00000059', opacity: pressed ? 0.7 : 1 })}>
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: '#ffffff26', opacity: pressed ? 0.7 : 1 })}>
               <Icon name={audience === 'family' ? 'home' : audience === 'friends' ? 'you' : 'group'} size={16} color="#fff" />
               <Text style={{ ...font.medium, fontSize: 14.5, color: '#fff' }}>{audLabel}</Text>
               <Icon name="chevron" size={13} color="#fff" />
             </Pressable>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={() => { void send(); }} disabled={!ready || busy} accessibilityRole="button" accessibilityLabel={t.send}
-              style={({ pressed }) => ({ width: 54, height: 54, borderRadius: 27, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: !ready ? 0.45 : pressed ? 0.85 : 1 })}>
-              {busy ? <ActivityIndicator color={p.onBrand} /> : <Icon name="send" size={22} color={p.onBrand} />}
-            </Pressable>
+            {!media && sendBtn}
           </View>
+          {media && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+              {/* The pill centres the field, so the placeholder and the words sit in its middle alike (a fixed-height field
+                  put its placeholder low on iOS). */}
+              <View style={{ flex: 1, height: 50, borderRadius: 25, paddingHorizontal: space.lg, backgroundColor: '#ffffff22', justifyContent: 'center' }}>
+                <TextInput value={text} onChangeText={setText} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
+                  selectionColor="#ffffff" style={{ height: 50, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+              </View>
+              {sendBtn}
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
 
@@ -517,7 +529,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
       )}
       {/* Who saw it: a panel inside the viewer (a sheet of its own would have to open over this full-screen window). */}
       {viewers !== null && (
-        <View style={StyleSheet.absoluteFill}>
+        <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
           <Backdrop onPress={() => { setViewers(null); hold(false); }} />
           <ViewersPanel viewers={viewers} onClose={() => { setViewers(null); hold(false); }} />
         </View>
@@ -531,7 +543,7 @@ function Backdrop({ onPress }: { onPress: () => void }) {
   const a = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(a, { toValue: 1, duration: 200, useNativeDriver: true }).start(); }, [a]);
   return (
-    <Animated.View style={{ flex: 1, backgroundColor: '#00000066', opacity: a }}>
+    <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#00000066', opacity: a }]}>
       <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityLabel={t.close} />
     </Animated.View>
   );
