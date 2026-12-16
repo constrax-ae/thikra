@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Convidar",
 "findCt.none": "Nenhum número escolhido.",
 "findCt.more": "Escolher mais",
-"findCt.done": "Concluído"
+"findCt.done": "Concluído",
+"sys.encrypted": "As mensagens desta conversa agora são encriptadas ponto a ponto. As mensagens anteriores ficam como estavam."
 }

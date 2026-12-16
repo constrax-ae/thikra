@@ -178,3 +178,19 @@ test('deleting an account takes its statuses and their files with it', async () 
   assert.equal(one('SELECT 1 AS x FROM blobs WHERE hash = ?', hash), undefined, 'and its file is gone');
   assert.equal(await seesFrom(mum, me), undefined);
 });
+
+test('a reply to a status reaches its poster in their one-to-one chat, quoting the status; strangers and the poster cannot', async () => {
+  const me = await person('Poster'), mum = await person('Mum'), stranger = await person('Stranger');
+  await family(me, mum);
+  const id = (await text(me, 'Eid Mubarak to everyone', 'family')).json.id as number;
+  const r = await call(mum.cookie, `/api/status/${id}/reply`, 'POST', { body: 'Khair Mubarak 😍' });
+  assert.equal(r.status, 201);
+  const msgs = (await call(me.cookie, `/api/circles/${r.json.circleId}/messages?after=0`)).json as any[];
+  const last = msgs[msgs.length - 1];
+  assert.equal(last.body, '↩ “Eid Mubarak to everyone”\nKhair Mubarak 😍', 'the poster gets the quote and the words');
+  assert.equal((await call(stranger.cookie, `/api/status/${id}/reply`, 'POST', { body: 'hi' })).status, 404, 'a stranger cannot answer what they cannot see');
+  assert.equal((await call(me.cookie, `/api/status/${id}/reply`, 'POST', { body: 'me' })).status, 404, 'nor the poster their own');
+  assert.equal((await call(mum.cookie, `/api/status/${id}/reply`, 'POST', { body: '  ' })).status, 400);
+  const again = await call(mum.cookie, `/api/status/${id}/reply`, 'POST', { body: '👍' });
+  assert.equal(again.json.circleId, r.json.circleId, 'the same chat every time');
+});

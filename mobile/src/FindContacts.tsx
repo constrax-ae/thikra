@@ -103,8 +103,11 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
     if (busy) return;
     setBusy(true);
     try {
-      const { id } = await openDirect({ phone: k.e164 });
-      const row = (await api<Chat[]>('/circles').catch(() => [])).find(c => c.id === id);
+      // One chat per person, as in WhatsApp: the one already there is opened; a new one is started only when there is none.
+      const before = await api<Chat[]>('/circles').catch(() => [] as Chat[]);
+      const had = before.find(c => c.kind === 'direct' && c.peerId === k.id && !c.request);
+      const id = had?.id ?? (await openDirect({ phone: k.e164 })).id;
+      const row = had ?? (await api<Chat[]>('/circles').catch(() => [] as Chat[])).find(c => c.id === id);
       closeFound();
       if (row) setTimeout(() => openChat(row), Platform.OS === 'ios' ? 350 : 50); else toast(t.failed);
     } catch { toast(t.failed); } finally { setBusy(false); }

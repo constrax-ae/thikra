@@ -201,5 +201,7 @@
  "stBg": "Arka plan rengi",
  "ffHere": "Kişilerinizden {n} tanesi Tamtim’de",
  "ffHereBody": "Merhaba deyin ya da ailenizin geri kalanını davet edin.",
- "ffShareLink": "Davet bağlantısını paylaş"
+ "ffShareLink": "Davet bağlantısını paylaş",
+ "stReply": "Yanıtla…",
+ "stReplySent": "Yanıt gönderildi"
 }

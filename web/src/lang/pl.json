@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Zaproś",
 "findCt.none": "Nie wybrano żadnego numeru.",
 "findCt.more": "Wybierz więcej",
-"findCt.done": "Gotowe"
+"findCt.done": "Gotowe",
+"sys.encrypted": "Wiadomości w tym czacie są teraz szyfrowane end-to-end. Wcześniejsze wiadomości pozostają bez zmian."
 }

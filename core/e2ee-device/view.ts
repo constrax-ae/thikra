@@ -78,7 +78,8 @@ export function render(row: Row, p: Payload, led: Ledger, quote?: { text: string
     createdAt: row.createdAt, deleted: row.deleted ? 1 : 0, deletedBy: row.deletedBy ?? null, replyToId: row.replyToId ?? null, editedAt: edit ? (row.editedAt ?? edit.at) : row.editedAt ?? null,
     forwardCount: row.forwardCount ?? 0, mentions: row.mentions ?? [], playedBy: row.playedBy ?? [], expiresAt: row.expiresAt ?? null, expired: !!row.expired,
     viewOnce: row.viewOnce ?? null, reactions, encrypted: true, attachments: [],
-    replyTo: row.replyTo ? { ...row.replyTo, text: quote?.text ?? '', card: quote?.card ?? null } : null,
+    // The quoted message's words come from this device; a message from before the chat switched to encryption is readable, and the server gives its words.
+    replyTo: row.replyTo ? { ...row.replyTo, text: quote?.text ?? row.replyTo.text ?? '', card: quote?.card ?? row.replyTo.card ?? null } : null,
   };
   switch (p.t) {
     case 'text': return { ...base, body: edit ? edit.text : p.text, card: p.card ?? null };

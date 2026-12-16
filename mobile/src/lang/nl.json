@@ -201,5 +201,7 @@
  "stBg": "Achtergrondkleur",
  "ffHere": "{n} van je contacten zitten op Tamtim",
  "ffHereBody": "Zeg hallo of nodig de rest van je familie uit.",
- "ffShareLink": "Uitnodigingslink delen"
+ "ffShareLink": "Uitnodigingslink delen",
+ "stReply": "Reageren…",
+ "stReplySent": "Reactie verstuurd"
 }

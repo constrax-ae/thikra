@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Invita",
 "findCt.none": "Nessun numero scelto.",
 "findCt.more": "Scegline altri",
-"findCt.done": "Fatto"
+"findCt.done": "Fatto",
+"sys.encrypted": "I messaggi di questa chat ora sono crittografati end-to-end. I messaggi precedenti restano come erano."
 }

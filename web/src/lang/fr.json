@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Inviter",
 "findCt.none": "Aucun numéro choisi.",
 "findCt.more": "En choisir d’autres",
-"findCt.done": "Terminé"
+"findCt.done": "Terminé",
+"sys.encrypted": "Les messages de cette discussion sont désormais chiffrés de bout en bout. Les messages précédents restent tels quels."
 }

@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "邀请",
 "findCt.none": "没有选择号码。",
 "findCt.more": "再选一些",
-"findCt.done": "完成"
+"findCt.done": "完成",
+"sys.encrypted": "此聊天中的消息现已端到端加密。之前的消息保持不变。"
 }

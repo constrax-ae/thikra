@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Imbitahan",
 "findCt.none": "Walang napiling numero.",
 "findCt.more": "Pumili pa",
-"findCt.done": "Tapos"
+"findCt.done": "Tapos",
+"sys.encrypted": "Naka-end-to-end encrypt na ngayon ang mga mensahe sa chat na ito. Mananatili ang mga naunang mensahe gaya ng dati."
 }

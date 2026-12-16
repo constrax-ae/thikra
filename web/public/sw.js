@@ -13,8 +13,8 @@ self.addEventListener('push', event => {
       try {
         const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         for (const c of pages) {
-          const text = await new Promise(res => { const ch = new MessageChannel(); const t = setTimeout(() => res(null), 1500); ch.port1.onmessage = e => { clearTimeout(t); res(e.data); }; c.postMessage({ t: 'decrypt', circle: data.circle }, [ch.port2]); });
-          if (text && typeof text.text === 'string') { data = { ...data, body: text.text.slice(0, 120) }; break; }
+          const text = await new Promise(res => { const ch = new MessageChannel(); const t = setTimeout(() => res(null), 4000); ch.port1.onmessage = e => { clearTimeout(t); res(e.data); }; c.postMessage({ t: 'decrypt', circle: data.circle, seq: data.seq }, [ch.port2]); });
+          if (text && typeof text.text === 'string') { data = { ...data, body: text.text.slice(0, 120), ...(typeof text.title === 'string' && text.title ? { title: text.title.slice(0, 80) } : {}) }; break; }
         }
       } catch { /* generic */ }
     }

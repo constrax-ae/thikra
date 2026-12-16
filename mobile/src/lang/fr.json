@@ -201,5 +201,7 @@
  "stBg": "Couleur de fond",
  "ffHere": "{n} de vos contacts sont sur Tamtim",
  "ffHereBody": "Dites bonjour, ou invitez le reste de votre famille.",
- "ffShareLink": "Partager le lien d’invitation"
+ "ffShareLink": "Partager le lien d’invitation",
+ "stReply": "Répondre…",
+ "stReplySent": "Réponse envoyée"
 }

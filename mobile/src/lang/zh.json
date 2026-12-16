@@ -201,5 +201,7 @@
  "stBg": "背景颜色",
  "ffHere": "你有 {n} 位联系人在使用 Tamtim",
  "ffHereBody": "打个招呼，或邀请其他家人加入。",
- "ffShareLink": "分享邀请链接"
+ "ffShareLink": "分享邀请链接",
+ "stReply": "回复…",
+ "stReplySent": "已发送回复"
 }

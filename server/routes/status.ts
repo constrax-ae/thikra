@@ -5,6 +5,8 @@ import { sniff } from '../sniff.ts';
 import { live } from '../live.ts';
 import { isFile } from '../lib/moments.ts';
 import { limited } from '../lib/helpers.ts';
+import { directChat } from '../lib/circles.ts';
+import { sendText } from '../lib/moments.ts';
 import { photoSql } from '../lib/audience.ts';
 import { serveMedia, MAX_IMAGE, MAX_THUMB } from '../lib/attachments.ts';
 import { removeStatuses, sweepStatuses } from '../lib/status.ts';
@@ -184,6 +186,41 @@ app.get('/api/status/:id/viewers', c => {
   if (!s) return c.json({ error: 'not_found' }, 404);
   return c.json(all(`SELECT u.id, u.name, ${photoSql(me, 'u')} AS avatarAt, v.viewed_at AS viewedAt
       FROM status_views v JOIN users u ON u.id = v.viewer_id WHERE v.status_id = ? ORDER BY v.viewed_at DESC`, s.id));
+});
+
+/**
+ * A reply to a status (words, or one of the quick reactions), sent to its poster as a message in the one-to-one chat,
+ * as WhatsApp does: the message starts with a short quote of the status so the poster knows which one. Only someone
+ * who may see the status can answer it. When the two only have an end-to-end encrypted chat, the server cannot write
+ * into it: it says so with that chat's id, and the phone opens it for the reply to be sent there.
+ */
+app.post('/api/status/:id/reply', async c => {
+  const u = c.get('user');
+  const s = reachable(Number(c.req.param('id')), u.id);
+  if (!s || s.owner === u.id) return c.json({ error: 'not_found' }, 404);
+  const b = await c.req.json().catch(() => ({}));
+  const words = String(b.body ?? '').trim();
+  if (!words) return c.json({ error: 'empty' }, 400);
+  if (words.length > 2000) return c.json({ error: 'too_long', max: 2000 }, 413);
+  if (await limited(`status-reply:${u.id}`, 60, 3600_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const owner = s.owner as number;
+  const plain = one(`SELECT c.id FROM circles c JOIN circle_members a ON a.circle_id = c.id AND a.user_id = ? JOIN circle_members o ON o.circle_id = c.id AND o.user_id = ?
+      WHERE c.kind = 'direct' AND c.deleted_at IS NULL AND c.encrypted = 0 LIMIT 1`, u.id, owner);
+  if (!plain) {
+    const sealed = one(`SELECT c.id FROM circles c JOIN circle_members a ON a.circle_id = c.id AND a.user_id = ? JOIN circle_members o ON o.circle_id = c.id AND o.user_id = ?
+        WHERE c.kind = 'direct' AND c.deleted_at IS NULL AND c.encrypted = 1 LIMIT 1`, u.id, owner);
+    if (sealed) return c.json({ error: 'encrypted_chat', circleId: sealed.id }, 409);
+  }
+  const chat = plain ? { id: plain.id as number } : directChat(u.id, owner, false);
+  const what = s.kind === 'text' ? String(s.body ?? '') : s.body ? `${s.kind === 'video' ? '🎥' : '📷'} ${s.body}` : (s.kind === 'video' ? '🎥' : '📷');
+  const quote = what.length > 80 ? `${what.slice(0, 79)}…` : what;
+  try {
+    const sent = sendText(chat.id, u.id, `↩ “${quote}”\n${words}`, null);
+    return c.json({ id: sent.id, circleId: chat.id }, 201);
+  } catch (e: any) {
+    if (e?.code === 'blocked') return c.json({ error: 'blocked' }, 403);
+    throw e;
+  }
 });
 
 /** Take one of my statuses down before its 24 hours are up. */

@@ -7,8 +7,9 @@
 //
 // The address book never leaves the phone: see src/addressBook.ts for what is sent and what is not.
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, Share, StyleSheet, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { callingCode, flagEmoji } from '../../core/phone.ts';
@@ -145,27 +146,33 @@ function KnownRow({ person, second, right, onPress }: { person: { id: number; na
 /** A number with no account: Invite, then SMS or WhatsApp (the only thing we can offer them is the link). */
 export function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
-  const [open, setOpen] = useState(false);
   const digits = person.e164.replace(/[^\d+]/g, '');
-  const wa = digits.replace(/^\+/, '');
+  // As WhatsApp: Invite opens a text to this person with the invitation already written. A phone that cannot send
+  // texts (no SIM, an iPad, the simulator) offers the share menu instead.
+  const invite = async () => {
+    // The system's message composer over the app (as WhatsApp), when this build has it and the phone can text.
+    if (requireOptionalNativeModule('ExpoSMS')) {
+      try {
+        const SMS = await import('expo-sms');
+        if (await SMS.isAvailableAsync()) { await SMS.sendSMSAsync([digits], text); return; }
+      } catch { /* fall back below */ }
+    }
+    const sms = `sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`;
+    try { await Linking.openURL(sms); return; } catch { /* no way to text from here: the share menu */ }
+    await Share.share({ message: text }).catch(() => {});
+  };
   return (
-    <>
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${t.contacts.invite} ${person.name}`}
-        style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
-        <Avatar name={person.name} size={44} />
-        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
-            <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
-          </View>
-          <Txt weight="medium" color="green" style={{ fontSize: 16 }}>{t.contacts.invite}</Txt>
+    <Pressable onPress={() => { void invite(); }} accessibilityRole="button" accessibilityLabel={`${t.contacts.invite} ${person.name}`}
+      style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
+      <Avatar name={person.name} size={44} />
+      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingEnd: space.lg, borderBottomWidth: Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Txt numberOfLines={1} style={{ fontSize: 17, lineHeight: 22 }}>{person.name}</Txt>
+          <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{iso(person.raw)}</Muted>
         </View>
-      </Pressable>
-      <Sheet open={open} onClose={() => setOpen(false)} title={`${t.contacts.invite} ${person.name}`}>
-        <SheetRow icon="envelope" label="SMS" chevron onPress={() => { setOpen(false); void Linking.openURL(`sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`); }} />
-        <SheetRow icon="chats" label="WhatsApp" chevron onPress={() => { setOpen(false); void Linking.openURL(`https://wa.me/${wa}?text=${encodeURIComponent(text)}`); }} />
-      </Sheet>
-    </>
+        <Txt weight="medium" color="green" style={{ fontSize: 16 }}>{t.contacts.invite}</Txt>
+      </View>
+    </Pressable>
   );
 }
 

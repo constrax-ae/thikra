@@ -41,8 +41,9 @@ app.get('/api/circles', c => {
               (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment,
               (SELECT k.type FROM message_cards k WHERE k.message_id = m.id AND k.type != 'link') AS card
          FROM messages m LEFT JOIN users us ON us.id = m.user_id WHERE m.id = ?`, r.lastId) : undefined;
-    // An encrypted chat shows no kind and no text: the server does not know them (the device remembers the last message it decrypted).
-    const lastKind = !m ? null : m.deleted ? 'deleted' : r.encrypted ? 'encrypted' : m.card ?? m.attachment ?? (m.kind === 'voice' ? 'voice' : 'text');
+    // An encrypted message shows no kind and no text: the server does not know them (the device remembers the last message it decrypted). A chat that switched to
+    // encryption later still has readable messages from before: until a new one is sent, its newest is one of those and shows as it is.
+    const lastKind = !m ? null : m.deleted ? 'deleted' : r.encrypted && m.enc_kind ? 'encrypted' : m.card ?? m.attachment ?? (m.kind === 'voice' ? 'voice' : 'text');
     // My own last message: the same ticks the open chat draws, by the same rules (read marks only if both share them).
     let lastTick: 'sent' | 'delivered' | 'read' | null = null;
     if (m && m.user_id === u.id && !m.deleted && !r.locked) {

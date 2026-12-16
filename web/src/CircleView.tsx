@@ -1165,7 +1165,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   }
   const selecting = selEnd > caret && !!text.slice(caret, selEnd).trim();
 
-  const canEdit = (m: Message) => m.userId === me.id && m.kind === 'text' && !m.deleted && !m.poll && (!m.card || m.card.type === 'link') && Date.now() - toDate(m.createdAt).getTime() < 15 * 60_000;
+  // A message from before the chat switched to encryption cannot take an encrypted edit (its words are on the server as they were): it is not offered.
+  const canEdit = (m: Message) => m.userId === me.id && (!enc || !!m.encrypted) && m.kind === 'text' && !m.deleted && !m.poll && (!m.card || m.card.type === 'link') && Date.now() - toDate(m.createdAt).getTime() < 15 * 60_000;
 
   // Ticks, from the members' marks: sent < delivered to everyone else < read by everyone else (only counts reads that are shared).
   const others = marks.filter(x => x.id !== me.id);
@@ -1605,7 +1606,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                         <button type="button" className="text-preview underline underline-offset-2 opacity-80"
                           onClick={() => setOpenChains(p => new Set(p).add(m.id))}>{t.chainShow}</button>
                       )}
-                      {m.poll && !m.deleted && <PollBubble m={m} meId={me.id} names={names} onError={fail} {...(enc && e2ee ? { onVote: (opts: number[]) => e2ee.vote(circle.id, m.id, opts).then(() => refresh()) } : {})} />}
+                      {m.poll && !m.deleted && <PollBubble m={m} meId={me.id} names={names} onError={fail} {...(enc && e2ee && m.encrypted ? { onVote: (opts: number[]) => e2ee.vote(circle.id, m.id, opts).then(() => refresh()) } : {})} />}
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {failed}
                         {meta}

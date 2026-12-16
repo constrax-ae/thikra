@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Bjud in",
 "findCt.none": "Inga nummer valdes.",
 "findCt.more": "Välj fler",
-"findCt.done": "Klar"
+"findCt.done": "Klar",
+"sys.encrypted": "Meddelanden i den här chatten är nu end-to-end-krypterade. Tidigare meddelanden är kvar som de var."
 }

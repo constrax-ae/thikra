@@ -201,5 +201,7 @@
  "stBg": "Bakgrundsfärg",
  "ffHere": "{n} av dina kontakter finns på Tamtim",
  "ffHereBody": "Säg hej, eller bjud in resten av familjen.",
- "ffShareLink": "Dela inbjudningslänk"
+ "ffShareLink": "Dela inbjudningslänk",
+ "stReply": "Svara…",
+ "stReplySent": "Svar skickat"
 }

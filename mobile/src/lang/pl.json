@@ -201,5 +201,7 @@
  "stBg": "Kolor tła",
  "ffHere": "{n} Twoich kontaktów jest w Tamtim",
  "ffHereBody": "Przywitaj się lub zaproś resztę rodziny.",
- "ffShareLink": "Udostępnij link z zaproszeniem"
+ "ffShareLink": "Udostępnij link z zaproszeniem",
+ "stReply": "Odpowiedz…",
+ "stReplySent": "Odpowiedź wysłana"
 }

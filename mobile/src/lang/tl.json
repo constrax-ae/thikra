@@ -201,5 +201,7 @@
  "stBg": "Kulay ng background",
  "ffHere": "{n} sa mga contact mo ang nasa Tamtim",
  "ffHereBody": "Bumati, o imbitahan ang iba pa sa pamilya mo.",
- "ffShareLink": "Ibahagi ang invite link"
+ "ffShareLink": "Ibahagi ang invite link",
+ "stReply": "Sumagot…",
+ "stReplySent": "Naipadala ang sagot"
 }

@@ -88,8 +88,16 @@ export function startE2ee(userId: number, showPreview: () => boolean = () => tru
     const port = ev.ports[0];
     (async () => {
       if (!enabled || !preview()) return port.postMessage(null);
-      const p = await e2ee.preview(d.circle);
-      port.postMessage(p && p.text ? { text: p.text, kind: p.kind } : null);
+      // The page may not have this message yet (no live connection): read the newest few first. Never answer with an older message's words.
+      const seq = Number.isInteger(d.seq) ? d.seq as number : 0;
+      let p = await e2ee.preview(d.circle);
+      if (seq && (!p || p.seq < seq)) { await e2ee.history(d.circle, `before_seq=${seq + 1}&limit=5`).catch(() => undefined); p = await e2ee.preview(d.circle); }
+      if (!p || !p.text || (seq && p.seq < seq)) return port.postMessage(null);
+      // Who sent it, as WhatsApp writes it: the person's name over a one-to-one message; the group's name, then "Name: text".
+      const info = await api<{ name: string; kind: string; members: Array<{ id: number; name: string }> }>(`/circles/${d.circle}`).catch(() => null);
+      const who = info?.members.find(m => m.id === p!.userId)?.name ?? '';
+      const direct = info?.kind === 'direct';
+      port.postMessage({ text: !direct && who ? `${who}: ${p.text}` : p.text, title: direct ? (who || info?.name || '') : info?.name ?? '', kind: p.kind });
     })().catch(() => port.postMessage(null));
   };
   navigator.serviceWorker?.addEventListener('message', onSw);

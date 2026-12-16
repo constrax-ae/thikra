@@ -12,7 +12,7 @@ import Svg, { Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Storage } from 'expo-sqlite/kv-store';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { api, apiForm, avatarSource, sessionHeaders } from './api';
 import { API_URL } from './config';
@@ -110,9 +110,9 @@ export function Updates() {
   const viewed = shown.filter(x => x.unseen === 0);
   const mine = feed?.mine ?? [];
 
-  async function pick(from: 'camera' | 'library') {
-    setAdding(false);
-    await new Promise(r => setTimeout(r, Platform.OS === 'ios' ? 450 : 0));
+  const after = useRef<null | (() => void)>(null);
+  async function pick(from: 'camera' | 'library', fromMenu = false) {
+    if (!fromMenu) await new Promise(r => setTimeout(r, 50));
     const m = await pickMedia(from);
     if (m) setCompose({ kind: 'media', media: m });
   }
@@ -187,11 +187,13 @@ export function Updates() {
       </ScrollView>
 
       {/* Add a status: camera, the library, or words. */}
-      <Sheet open={adding} onClose={() => setAdding(false)} title={t.stMine}>
-        {([[hasCamera() ? 'camera' : null, t.stCamera, () => { void pick('camera'); }], ['image', t.stPhoto, () => { void pick('library'); }],
-          ['pen', t.stText, () => { setAdding(false); setTimeout(() => setCompose({ kind: 'text' }), 350); }]] as Array<[IconName | null, string, () => void]>)
+      {/* What was chosen runs once the menu has fully left the screen: iOS will not show the photo picker (or the
+          camera) while a sheet is still sliding away, and quietly did nothing. */}
+      <Sheet open={adding} onClose={() => { after.current = null; setAdding(false); }} onClosed={() => { const go = after.current; after.current = null; go?.(); }} title={t.stMine}>
+        {([[hasCamera() ? 'camera' : null, t.stCamera, () => { void pick('camera', true); }], ['image', t.stPhoto, () => { void pick('library', true); }],
+          ['pen', t.stText, () => setCompose({ kind: 'text' })]] as Array<[IconName | null, string, () => void]>)
           .filter(([ic]) => ic).map(([ic, label, go]) => (
-            <Pressable key={label} onPress={go} accessibilityRole="button"
+            <Pressable key={label} onPress={() => { after.current = go; setAdding(false); }} accessibilityRole="button"
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.sm, borderRadius: 12, backgroundColor: pressed ? p.pressed : 'transparent' })}>
               <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={ic as IconName} size={20} color={p.onSoft} /></View>
               <Txt style={{ fontSize: 17 }}>{label}</Txt>
@@ -377,6 +379,13 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const [at, setAt] = useState(() => (mine ? 0 : firstUnseen(start)));
   const [paused, setPaused] = useState(false);
   const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string }>>(null);
+  // The reply bar rides on the keyboard.
+  const [kbGap, setKbGap] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', e => setKbGap(e.endCoordinates.height));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKbGap(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const progress = useRef(new Animated.Value(0)).current;
   const person = people[who];
   const item = person?.items[at];
@@ -505,11 +514,17 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         </View>
 
         {/* A photo's caption; on my own, who saw it. */}
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: Math.max(inset.bottom, space.md) + space.sm, paddingHorizontal: space.lg, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom, space.md) + space.sm, paddingHorizontal: space.lg, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
             </View>
+          )}
+          {!mine && person.user.id !== meId && (
+            <ReplyBar key={item.id} statusId={item.id} bottomGap={kbGap}
+              onFocus={() => hold(true)} onBlur={() => hold(false)}
+              onSent={() => { toast(t.stReplySent); hold(false); }}
+              onEncrypted={circleId => { onClose(); setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: String(circleId) } }), 350); }} />
           )}
           {mine && (
             <Pressable onPress={() => { void showViewers(); }} accessibilityRole="button" accessibilityLabel={t.stViews}
@@ -535,6 +550,61 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         </View>
       )}
     </Modal>
+  );
+}
+
+const QUICK = ['😍', '😂', '❤️'];
+/**
+ * Under someone else's status, as WhatsApp's: "Reply…" with the three quick reactions beside it; once something is
+ * typed, the reactions give way to the green send button. Either goes to the poster as a message in their chat.
+ */
+function ReplyBar({ statusId, bottomGap, onFocus, onBlur, onSent, onEncrypted }: { statusId: number; bottomGap: number; onFocus: () => void; onBlur: () => void; onSent: () => void; onEncrypted: (circleId: number) => void }) {
+  const p = usePalette();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [burst, setBurst] = useState<string | null>(null);
+  const pop = useRef(new Animated.Value(0)).current;
+  async function send(body: string) {
+    if (!body.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api(`/status/${statusId}/reply`, { body: { body: body.trim() } });
+      setText(''); Keyboard.dismiss(); onSent();
+    } catch (e) {
+      const err = e as { code?: string; data?: { circleId?: number } };
+      if (err.code === 'encrypted_chat' && err.data?.circleId) onEncrypted(err.data.circleId); else toast(t.failed);
+    } finally { setBusy(false); }
+  }
+  function react(e: string) {
+    setBurst(e); pop.setValue(0);
+    Animated.sequence([Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 10 }), Animated.timing(pop, { toValue: 0, duration: 260, delay: 380, useNativeDriver: true })]).start(() => setBurst(null));
+    void send(e);
+  }
+  const typing = text.trim().length > 0;
+  return (
+    <View style={{ alignSelf: 'stretch' }}>
+      {burst && (
+        <Animated.Text pointerEvents="none" style={{ position: 'absolute', alignSelf: 'center', bottom: 90 + (bottomGap ? 0 : 20), fontSize: 72, opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.15] }) }] }}>{burst}</Animated.Text>
+      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+        <View style={{ flex: 1, height: 48, borderRadius: 24, paddingHorizontal: space.lg, backgroundColor: '#ffffff26', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40', justifyContent: 'center' }}>
+          <TextInput value={text} onChangeText={setText} placeholder={t.stReply} placeholderTextColor="#ffffffb0" maxLength={2000} accessibilityLabel={t.stReply}
+            onFocus={onFocus} onBlur={onBlur} returnKeyType="send" onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
+            style={{ height: 48, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+        </View>
+        {typing ? (
+          <Pressable onPress={() => { void send(text); }} disabled={busy} accessibilityRole="button" accessibilityLabel={t.send}
+            style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
+            {busy ? <ActivityIndicator color={p.onBrand} /> : <Icon name="send" size={20} color={p.onBrand} />}
+          </Pressable>
+        ) : QUICK.map(e => (
+          <Pressable key={e} onPress={() => react(e)} disabled={busy} accessibilityRole="button" accessibilityLabel={e} hitSlop={4}
+            style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.85 : 1 }] })}>
+            <Text style={{ fontSize: 27 }}>{e}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
   );
 }
 

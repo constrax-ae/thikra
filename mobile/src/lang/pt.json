@@ -201,5 +201,7 @@
  "stBg": "Cor de fundo",
  "ffHere": "{n} dos seus contatos estão no Tamtim",
  "ffHereBody": "Diga oi ou convide o resto da sua família.",
- "ffShareLink": "Compartilhar link de convite"
+ "ffShareLink": "Compartilhar link de convite",
+ "stReply": "Responder…",
+ "stReplySent": "Resposta enviada"
 }

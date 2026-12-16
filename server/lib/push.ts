@@ -51,8 +51,11 @@ export function notifyMembers(circleId: number, row: Row) {
   for (const r of recipients) {
     if (isVisible(r.id)) continue;
     const words = wordsFor(r.lang);
-    if (circle.encrypted) {   // the server cannot read it: no text, no sender, no kind of file. The device decrypts and shows the real text when it wakes.
-      pushToUser(r.id, { title: 'Tamtim', body: words.msg, circle: circleId, tag: `circle-${circleId}`, enc: 1, badge: unreadTotal(r.id as number) }).catch(e => console.error('[push]', e));
+    if (circle.encrypted) {
+      // The server cannot read it: no text, no sender, no kind of file. An open page of the app decrypts the message with this `seq` and writes who sent it and what,
+      // as WhatsApp Web does. Not when this person turned previews off or locked the chat, nor for a view-once or disappearing message: then `enc` is left out and the line stays generic.
+      const quiet = !r.preview || row.viewOnce || row.expiresAt;
+      pushToUser(r.id, { title: 'Tamtim', body: words.msg, circle: circleId, tag: `circle-${circleId}`, ...(quiet ? {} : { enc: 1, seq: row.seq }), badge: unreadTotal(r.id as number) }).catch(e => console.error('[push]', e));
       continue;
     }
     const text = plainText(String(row.body || row.transcript || '')).slice(0, 90);   // *bold* reads as bold's words, without the stars

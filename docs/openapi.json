@@ -12587,6 +12587,93 @@
     }
    }
   },
+  "/api/status/{id}/reply": {
+   "post": {
+    "tags": [
+     "status"
+    ],
+    "summary": "Reply to a status (words or a quick reaction): sent to its poster in the one-to-one chat, starting with a quote of the status. 409 encrypted_chat (with circleId) when only an end-to-end encrypted chat exists, for the phone to open it.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "body": {
+          "type": "string",
+          "description": "string (1-2000)"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "number",
+           "description": "number"
+          },
+          "circleId": {
+           "type": "number",
+           "description": "number"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: empty, too_long, encrypted_chat, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/status/{id}": {
    "delete": {
     "tags": [

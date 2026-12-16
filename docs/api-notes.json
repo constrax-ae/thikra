@@ -1219,5 +1219,22 @@
   "response": {
    "ok": "boolean"
   }
+ },
+ "POST /api/status/:id/reply": {
+  "summary": "Reply to a status (words or a quick reaction): sent to its poster in the one-to-one chat, starting with a quote of the status. 409 encrypted_chat (with circleId) when only an end-to-end encrypted chat exists, for the phone to open it.",
+  "request": {
+   "body": "string (1-2000)"
+  },
+  "response": {
+   "id": "number",
+   "circleId": "number"
+  },
+  "status": 201,
+  "errors": [
+   "empty",
+   "too_long",
+   "encrypted_chat",
+   "too_many_requests"
+  ]
  }
 }

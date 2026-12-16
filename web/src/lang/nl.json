@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Uitnodigen",
 "findCt.none": "Er zijn geen nummers gekozen.",
 "findCt.more": "Meer kiezen",
-"findCt.done": "Klaar"
+"findCt.done": "Klaar",
+"sys.encrypted": "Berichten in deze chat zijn nu end-to-end versleuteld. Eerdere berichten blijven zoals ze waren."
 }

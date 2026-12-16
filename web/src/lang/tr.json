@@ -1522,5 +1522,6 @@
 "findCt.inviteOne": "Davet et",
 "findCt.none": "Hiç numara seçilmedi.",
 "findCt.more": "Daha fazla seç",
-"findCt.done": "Bitti"
+"findCt.done": "Bitti",
+"sys.encrypted": "Bu sohbetteki mesajlar artık uçtan uca şifreli. Önceki mesajlar olduğu gibi kalır."
 }

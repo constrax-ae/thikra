@@ -86,6 +86,19 @@ interface DeviceRecord { deviceId: number; label: string | null; signKey: string
 interface PkgRecord { ref: string; pub: string; sec: string; lastResort?: boolean }
 const PREFIX = { pendc: 'pendc:', tk: 'tk:', wait: 'waitdev:', drain: 'drain:', fail: 'fail:', pkg: 'pkg:', grp: 'grp:', pl: 'pl:', row: 'row:', own: 'oc:', pend: 'pend:', led: 'led:', notice: 'notice:', pin: 'pin:', last: 'last:', unconf: 'unconf:' };
 
+/**
+ * A readable message from before the chat switched to encryption (no `encKind`, not a notice). Reactions to it made since are encrypted control messages: they are drawn
+ * on it too, over the reactions it had from before (one per person, the newer wins; null takes a reaction away).
+ */
+function plainWithLedger(m: Message, led: Ledger): Message {
+  const r = m as Message & { encKind?: string };
+  const mine = led.react[String(m.id)];
+  if (r.encKind || m.kind === 'system' || m.deleted || !mine) return m;
+  const by = new Map((m.reactions ?? []).map(x => [x.u, x.e] as const));
+  for (const [u, e] of Object.entries(mine)) { if (e.e) by.set(Number(u), e.e); else by.delete(Number(u)); }
+  return { ...m, reactions: [...by].map(([u, e]) => ({ u, e })), rev: Math.max(m.rev ?? 0, ...Object.values(mine).map(e => e.rv)) };
+}
+
 export class E2ee {
   /** This device's number on the server (known after `ready`). */
   deviceId = 0;
@@ -1147,7 +1160,7 @@ export class E2ee {
       const result: Message[] = [];
       for (const [, m] of out) {
         const p = (m as any).__p as Payload | undefined;
-        if (!p) { result.push(m); continue; }
+        if (!p) { result.push(plainWithLedger(m, led)); continue; }
         const { __p, ...row } = m as any;
         const msg = render(row, p, led, await this.quoteOf(circle, row.replyToId));
         result.push(msg);
@@ -1167,7 +1180,7 @@ export class E2ee {
     // Only a real change is announced, so the chat's own refresh, which comes back here, does not go round in a loop.
     if (was && was.id === next.id && was.text !== next.text) this.changed(circle);
   }
-  async preview(circle: number): Promise<{ text: string; kind: string; at: string; userId: number | null } | null> { return (await getJson<any>(this.kv, PREFIX.last + circle)) ?? null; }
+  async preview(circle: number): Promise<{ text: string; kind: string; at: string; userId: number | null; seq: number } | null> { return (await getJson<any>(this.kv, PREFIX.last + circle)) ?? null; }
 
   /** The chat's messages (the newest page by default), fetched and decrypted. */
   async history(circle: number, query = 'after=0&limit=200'): Promise<Message[]> {
