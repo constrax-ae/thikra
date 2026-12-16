@@ -15,7 +15,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
-import { openDirect } from './e2ee';
+import { getE2ee, openDirect } from './e2ee';
 import { openChat } from './nav';
 import { API_URL } from './config';
 import { live } from './live';
@@ -545,7 +545,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             </View>
           )}
           {!mine && person.user.id !== meId && (
-            <ReplyBar key={item.id} statusId={item.id} liked={!!item.liked} bottomGap={kbGap}
+            <ReplyBar key={item.id} statusId={item.id} quote={item.kind === 'text' ? item.body ?? '' : `${item.kind === 'video' ? '🎥' : '📷'}${item.body ? ` ${item.body}` : ''}`}
+              liked={!!item.liked} bottomGap={kbGap}
               onFocus={() => hold(true)} onBlur={() => hold(false)}
               onSent={() => { toast(t.stReplySent); hold(false); }} onLiked={on => { item.liked = on; }}
               onEncrypted={circleId => { onClose(); setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: String(circleId) } }), 350); }} />
@@ -583,7 +584,7 @@ const QUICK = ['😍', '😂', '🙏'];
  * heart beside it. Tapping into the box hides the reactions; once something is typed the heart gives way to the green
  * send button. A reply or reaction reaches the poster in their chat; the heart is a like, shown to them alone.
  */
-function ReplyBar({ statusId, liked: likedAtFirst, bottomGap, onFocus, onBlur, onSent, onLiked, onEncrypted }: { statusId: number; liked: boolean; bottomGap: number;
+function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, onBlur, onSent, onLiked, onEncrypted }: { statusId: number; /** The status in a few words, as the server quotes it. */ quote: string; liked: boolean; bottomGap: number;
   onFocus: () => void; onBlur: () => void; onSent: () => void; onLiked: (on: boolean) => void; onEncrypted: (circleId: number) => void }) {
   const p = usePalette();
   const [text, setText] = useState('');
@@ -601,7 +602,17 @@ function ReplyBar({ statusId, liked: likedAtFirst, bottomGap, onFocus, onBlur, o
       setText(''); Keyboard.dismiss(); onSent();
     } catch (e) {
       const err = e as { code?: string; data?: { circleId?: number } };
-      if (err.code === 'encrypted_chat' && err.data?.circleId) onEncrypted(err.data.circleId); else toast(t.failed);
+      const circleId = err.code === 'encrypted_chat' ? err.data?.circleId : undefined;
+      if (!circleId) { toast(t.failed); return; }
+      // Their chat is end-to-end encrypted: the server cannot write the reply into it, so this phone encrypts and
+      // sends it there itself, with the same quote of the status in front.
+      const device = getE2ee();
+      try {
+        if (!device) throw new Error('no device');
+        const q = quote.length > 80 ? `${quote.slice(0, 79)}…` : quote;
+        await device.sendText(circleId, `↩ “${q}”\n${body.trim()}`);
+        setText(''); Keyboard.dismiss(); onSent();
+      } catch { onEncrypted(circleId); }   // this phone cannot write there yet: the chat opens to finish it
     } finally { setBusy(false); }
   }
   function react(e: string) {

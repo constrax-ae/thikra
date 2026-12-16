@@ -703,7 +703,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                   // The list is newest-first: the message before this one in time is the next item.
                   const prev = rev[index + 1], next = rev[index - 1];
                   const newDay = dayKey(prev) !== dayKey(m);
-                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}<SystemNote text={systemText(m.body)} p={p} /></View>;
+                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}{/* A notice this version has no words for is left out rather than drawn as an empty bubble. */}{!!systemText(m.body) && <SystemNote text={systemText(m.body)} p={p} />}</View>;
                   if (m.deleted) {
                     const mineDel = m.userId === me.id;
                     return (
