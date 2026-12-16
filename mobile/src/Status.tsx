@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Reanimated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Svg, { Circle } from 'react-native-svg';
@@ -384,6 +385,9 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>>(null);
   // The reply bar rides on the keyboard.
   const [kbGap, setKbGap] = useState(0);
+  const [reply, setReply] = useState<ReplyState | null>(null);
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(replyTimer.current), []);
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', e => setKbGap(e.endCoordinates.height));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKbGap(0));
@@ -540,6 +544,17 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
           </View>
         </View>
 
+        {/* How a reply is getting on, on the status itself (a toast would sit behind this screen). It floats under the
+            header, so nothing on the status moves when it comes and goes. */}
+        {reply && (
+          <Reanimated.View key={reply} entering={FadeIn.duration(160)} exiting={FadeOut.duration(200)} pointerEvents="none" accessibilityLiveRegion="polite"
+            style={{ position: 'absolute', top: inset.top + 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8,
+              paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: reply === 'failed' ? '#b3261ee6' : '#000000b3' }}>
+            {reply === 'sending' ? <ActivityIndicator size="small" color="#fff" /> : <Icon name={reply === 'sent' ? 'check' : 'x'} size={16} color="#fff" />}
+            <Text style={{ color: '#fff', fontSize: 14, ...font.medium }}>{reply === 'sending' ? t.tick.sending : reply === 'sent' ? t.stReplySent : t.tick.failed}</Text>
+          </Reanimated.View>
+        )}
+
         {/* A photo's caption; on my own, who saw it. */}
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom - 10, space.md), paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
@@ -551,7 +566,12 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             <ReplyBar key={item.id} statusId={item.id} quote={item.kind === 'text' ? item.body ?? '' : `${item.kind === 'video' ? '🎥' : '📷'}${item.body ? ` ${item.body}` : ''}`}
               liked={!!item.liked} bottomGap={kbGap}
               onFocus={() => hold(true)} onBlur={() => hold(false)}
-              onSent={() => { toast(t.stReplySent); hold(false); }} onLiked={on => { item.liked = on; }}
+              onReply={state => {
+                clearTimeout(replyTimer.current);
+                setReply(state);
+                if (state === 'sending') hold(true);
+                else { hold(false); replyTimer.current = setTimeout(() => setReply(null), state === 'sent' ? 1800 : 3200); }
+              }} onLiked={on => { item.liked = on; }}
               onEncrypted={circleId => { onClose(); setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: String(circleId) } }), 350); }} />
           )}
           {mine && (
@@ -587,8 +607,9 @@ const QUICK = ['😍', '😂', '🙏'];
  * heart beside it. Tapping into the box hides the reactions; once something is typed the heart gives way to the green
  * send button. A reply or reaction reaches the poster in their chat; the heart is a like, shown to them alone.
  */
-function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, onBlur, onSent, onLiked, onEncrypted }: { statusId: number; /** The status in a few words, as the server quotes it. */ quote: string; liked: boolean; bottomGap: number;
-  onFocus: () => void; onBlur: () => void; onSent: () => void; onLiked: (on: boolean) => void; onEncrypted: (circleId: number) => void }) {
+type ReplyState = 'sending' | 'sent' | 'failed';
+function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, onBlur, onReply, onLiked, onEncrypted }: { statusId: number; /** The status in a few words, as the server quotes it. */ quote: string; liked: boolean; bottomGap: number;
+  onFocus: () => void; onBlur: () => void; /** How the reply is getting on, shown on the status itself. */ onReply: (state: ReplyState) => void; onLiked: (on: boolean) => void; onEncrypted: (circleId: number) => void }) {
   const p = usePalette();
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
@@ -597,26 +618,33 @@ function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, on
   const [burst, setBurst] = useState<string | null>(null);
   const pop = useRef(new Animated.Value(0)).current;
   const beat = useRef(new Animated.Value(1)).current;
+  const sending = useRef(false);
   async function send(body: string) {
-    if (!body.trim() || busy) return;
-    setBusy(true);
+    const words = body.trim();
+    if (!words || sending.current) return;
+    // As in WhatsApp the box empties at once and the status says how the reply is getting on: an encrypted reply
+    // takes a moment, and a spinner on a button alone looked like nothing was happening.
+    sending.current = true; setBusy(true);
+    onReply('sending'); setText(''); Keyboard.dismiss();
+    // A typed reply comes back into the box to try again; a quick reaction does not.
+    const failed = () => { setText(cur => cur || (QUICK.includes(words) ? '' : words)); onReply('failed'); };
     try {
-      await api(`/status/${statusId}/reply`, { body: { body: body.trim() } });
-      setText(''); Keyboard.dismiss(); onSent();
+      await api(`/status/${statusId}/reply`, { body: { body: words } });
+      onReply('sent');
     } catch (e) {
       const err = e as { code?: string; data?: { circleId?: number } };
       const circleId = err.code === 'encrypted_chat' ? err.data?.circleId : undefined;
-      if (!circleId) { toast(t.failed); return; }
+      if (!circleId) { failed(); return; }
       // Their chat is end-to-end encrypted: the server cannot write the reply into it, so this phone encrypts and
       // sends it there itself, with the same quote of the status in front.
       const device = getE2ee();
+      if (!device) { onReply('failed'); onEncrypted(circleId); return; }   // encryption not set up on this phone: the chat shows how
       try {
-        if (!device) throw new Error('no device');
         const q = quote.length > 80 ? `${quote.slice(0, 79)}…` : quote;
-        await device.sendText(circleId, `↩ “${q}”\n${body.trim()}`);
-        setText(''); Keyboard.dismiss(); onSent();
-      } catch { onEncrypted(circleId); }   // this phone cannot write there yet: the chat opens to finish it
-    } finally { setBusy(false); }
+        await device.sendText(circleId, `↩ “${q}”\n${words}`);
+        onReply('sent');
+      } catch { failed(); }
+    } finally { sending.current = false; setBusy(false); }
   }
   function react(e: string) {
     setBurst(e); pop.setValue(0);
@@ -639,7 +667,7 @@ function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, on
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, paddingStart: space.lg, paddingEnd: 6,
           backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff3d' }}>
           <TextInput value={text} onChangeText={setText} placeholder={t.stReply} placeholderTextColor="#ffffffb0" maxLength={2000} accessibilityLabel={t.stReply}
-            onFocus={() => { setFocused(true); onFocus(); }} onBlur={() => { setFocused(false); onBlur(); }} returnKeyType="send"
+            onFocus={() => { setFocused(true); onFocus(); }} onBlur={() => { setFocused(false); if (!sending.current) onBlur(); }} returnKeyType="send"
             onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
             style={{ flex: 1, height: 48, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
           {/* The reactions live inside the box, and step aside while it is being typed in. */}
