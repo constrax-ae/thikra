@@ -13,6 +13,7 @@ import { chatLock } from './chatLock';
 import { disablePush, refreshPush, setBadge, watchBadge } from './push';
 import { resyncReminders } from './reminders';
 import { resumeShares, stopWatching } from './livelocation';
+import { setOwnNumber } from './addressBook';
 
 interface Session {
   me: Me | null | undefined;
@@ -96,6 +97,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const sub = AppState.addEventListener('change', st => { if (st === 'active') resumeShares(); else stopWatching(); });
     return () => { sub.remove(); stopWatching(); };
   }, [userId]);
+  // Contacts saved the local way are read in the country of the person's own number (see addressBook.ts).
+  useEffect(() => { setOwnNumber(me?.phone); }, [me?.phone]);
   const value = useMemo(() => ({ me, refresh, signedOut, unread, setUnread }), [me, refresh, signedOut, unread]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

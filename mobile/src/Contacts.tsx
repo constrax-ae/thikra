@@ -7,7 +7,7 @@
 //
 // The address book never leaves the phone: see src/addressBook.ts for what is sent and what is not.
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, StyleSheet, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,7 +15,7 @@ import { callingCode, flagEmoji } from '../../core/phone.ts';
 import { api, ApiError, avatarSource, setGroupPhoto, type Chat, type CircleDetail } from './api';
 import { API_URL } from './config';
 import { deviceCountry, withCountry } from './country';
-import { contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
+import { addMoreContacts, contactsAccess, contactsAllowed, findOnTamtim, readDeviceContacts, type Access, type Known, type Unknown } from './addressBook';
 import { BroadcastLists } from './Broadcast';
 import { e2eeEnabled, getE2ee, openDirect } from './e2ee';
 import { toast } from './feedback';
@@ -42,12 +42,14 @@ function useContacts(active: boolean) {
   const [phase, setPhase] = useState<Phase>('asking');
   const [here, setHere] = useState<Known[]>([]);
   const [away, setAway] = useState<Unknown[]>([]);
+  const [access, setAccess] = useState<Access>('all');
   const started = useRef(false);
 
-  const run = useCallback(async (ask: boolean) => {
-    setPhase('asking');
-    if (!(await contactsAllowed(ask))) { setPhase('denied'); return; }
-    setPhase('reading');
+  const run = useCallback(async (ask: boolean, quiet = false) => {
+    if (!quiet) setPhase('asking');
+    if (!(await contactsAllowed(ask))) { setPhase('denied'); setAccess('none'); return; }
+    setAccess(await contactsAccess());
+    if (!quiet) setPhase('reading');
     try {
       const book = await readDeviceContacts();
       const found = await findOnTamtim(book);
@@ -58,7 +60,15 @@ function useContacts(active: boolean) {
 
   // The permission question is only worth opening once the screen is actually on show.
   useEffect(() => { if (active && !started.current) { started.current = true; void run(true); } }, [active, run]);
-  return { phase, here, away, retry: () => run(true), reload: () => run(false) };
+  // Back from the phone's Settings (access allowed, or widened from "Select Contacts" to all): read the book again.
+  useEffect(() => {
+    if (!active) return;
+    const sub = AppState.addEventListener('change', st => { if (st === 'active' && started.current) void run(false, true); });
+    return () => sub.remove();
+  }, [active, run]);
+  return { phase, here, away, access, retry: () => run(true), reload: () => run(false),
+    /** iOS's picker to let Tamtim see more people, then the book read again. */
+    addMore: async () => { await addMoreContacts(); await run(false, true); } };
 }
 
 /** Does this row answer what was typed? Matched on both names and the number, so a half-typed number works too. */
@@ -76,6 +86,30 @@ function Gate({ phase, onRetry }: { phase: Phase; onRetry: () => void }) {
       <Txt weight="medium" style={{ fontSize: 17, textAlign: 'center' }}>{t.contacts.allow}</Txt>
       <Muted style={{ textAlign: 'center', lineHeight: 20 }}>{phase === 'denied' ? t.contacts.denied : t.contacts.why}</Muted>
       <Button label={phase === 'denied' ? t.contacts.openSettings : t.contacts.allow} onPress={phase === 'denied' ? () => { void Linking.openSettings(); } : onRetry} style={{ alignSelf: 'stretch', minHeight: 48, borderRadius: 24 }} />
+    </View>
+  );
+}
+
+/**
+ * iOS 18's "Select Contacts": only the people picked are visible, which is why a list can look nearly empty. Says so,
+ * with the system's picker to add more and the way to Settings to allow them all (as WhatsApp does).
+ */
+export function LimitedNote({ onAddMore }: { onAddMore: () => void }) {
+  const p = usePalette();
+  return (
+    <View style={{ marginHorizontal: space.lg, marginTop: space.md, padding: space.md, borderRadius: 14, backgroundColor: p.fill, gap: space.sm }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+        <Icon name="you" size={18} color={p.muted} />
+        <Txt style={{ flex: 1, fontSize: 14.5, lineHeight: 20 }}>{t.contactsLimited}</Txt>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
+        <Pressable onPress={onAddMore} accessibilityRole="button" hitSlop={6} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+          <Txt weight="bold" color="green" style={{ fontSize: 15 }}>{t.contactsAddMore}</Txt>
+        </Pressable>
+        <Pressable onPress={() => { void Linking.openSettings(); }} accessibilityRole="button" hitSlop={6} style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.5 : 1 })}>
+          <Txt numberOfLines={1} color="green" style={{ fontSize: 15 }}>{t.contactsAllowAll}</Txt>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -181,7 +215,7 @@ const letterOf = (name: string) => { const c = (name.trim()[0] ?? '#').toLocaleU
 export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const { phase, here, away, retry } = useContacts(true);
+  const { phase, here, away, retry, access, addMore } = useContacts(true);
   const [view, setView] = useState<View_>(start === 'group' || start === 'circle' ? 'people' : start === 'number' || start === 'join' ? start : 'list');
   const [kind, setKind] = useState<'group' | 'circle'>(start === 'circle' ? 'circle' : 'group');
   const [query, setQuery] = useState('');
@@ -340,6 +374,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                   </Pressable>
                 ))}
                 {!!typed && <Row icon="phone" action label={typed} sub={t.startChat} onPress={() => { void submit('number', typed); }} />}
+                {view === 'list' && !q && access === 'limited' && <LimitedNote onAddMore={() => { void addMore(); }} />}
                 {mine.length > 0 && !q && <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.contacts.onTamtim}</Txt>}
               </>
             }

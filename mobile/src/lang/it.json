@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Attiva le notifiche",
  "firstNotifyWhy": "Sappi subito quando la tua famiglia ti scrive e quando si apre una lettera sigillata.",
  "firstNotifyGo": "Attiva",
- "firstInvite": "Invita su Tamtim"
+ "firstInvite": "Invita su Tamtim",
+ "contactsLimited": "Tamtim vede solo i contatti che hai scelto.",
+ "contactsAddMore": "Aggiungi altri",
+ "contactsAllowAll": "Consenti tutti i contatti in Impostazioni"
 }

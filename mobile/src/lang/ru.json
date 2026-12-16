@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Включите уведомления",
  "firstNotifyWhy": "Узнавайте сразу, когда семья вам пишет и когда открывается запечатанное письмо.",
  "firstNotifyGo": "Включить",
- "firstInvite": "Пригласить в Tamtim"
+ "firstInvite": "Пригласить в Tamtim",
+ "contactsLimited": "Tamtim видит только выбранные вами контакты.",
+ "contactsAddMore": "Добавить ещё",
+ "contactsAllowAll": "Разрешить все контакты в Настройках"
 }

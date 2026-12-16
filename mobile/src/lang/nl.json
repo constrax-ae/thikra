@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Meldingen aanzetten",
  "firstNotifyWhy": "Weet meteen wanneer je familie je schrijft en wanneer een verzegelde brief opengaat.",
  "firstNotifyGo": "Aanzetten",
- "firstInvite": "Uitnodigen voor Tamtim"
+ "firstInvite": "Uitnodigen voor Tamtim",
+ "contactsLimited": "Tamtim ziet alleen de contacten die je hebt gekozen.",
+ "contactsAddMore": "Meer toevoegen",
+ "contactsAllowAll": "Alle contacten toestaan in Instellingen"
 }

@@ -165,5 +165,8 @@
  "firstNotifyTitle": "اطلاعات آن کریں",
  "firstNotifyWhy": "جیسے ہی آپ کے گھر والے لکھیں اور جب کوئی مہر بند خط کھلے، فوراً جانیں۔",
  "firstNotifyGo": "آن کریں",
- "firstInvite": "تمتم پر دعوت دیں"
+ "firstInvite": "تمتم پر دعوت دیں",
+ "contactsLimited": "تمتم صرف وہ رابطے دیکھ سکتا ہے جو آپ نے چنے۔",
+ "contactsAddMore": "مزید شامل کریں",
+ "contactsAllowAll": "سیٹنگز میں تمام رابطوں کی اجازت دیں"
 }

@@ -13,8 +13,8 @@ import { Storage } from 'expo-sqlite/kv-store';
 import { getPermissionsAsync as contactsPermission } from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
 import { api, avatarSource, type Chat } from './api';
-import { contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
-import { InviteRow } from './Contacts';
+import { addMoreContacts, contactsAccess, contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
+import { InviteRow, LimitedNote } from './Contacts';
 import { API_URL } from './config';
 import { openDirect } from './e2ee';
 import { toast } from './feedback';
@@ -42,6 +42,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const [here, setHere] = useState<Known[]>([]);
   const [away, setAway] = useState<Unknown[]>([]);
   const [busy, setBusy] = useState(false);
+  const [limited, setLimited] = useState(false);
 
   useEffect(() => {
     if (!userId) return;
@@ -63,8 +64,11 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
     const now = await contactsPermission().catch(() => null);
     if (!now || now.granted || !now.canAskAgain) return false;
     if (!(await contactsAllowed(true).catch(() => false))) return false;
+    // "Select Contacts" (iOS 18): the page opens even with nobody found, to say why and offer to add more.
+    const part = (await contactsAccess()) === 'limited';
+    setLimited(part);
     const r = await findOnTamtim(await readDeviceContacts()).catch(() => null);
-    if (!r || r.here.length === 0) return false;   // nobody here yet: nothing worth a page
+    if (!r || (r.here.length === 0 && !part)) return false;   // nobody here yet: nothing worth a page
     setHere(r.here); setAway(r.away);
     return true;
   }
@@ -73,6 +77,18 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
     if (await Storage.getItem(notifyKey(id))) return;
     await Storage.setItem(notifyKey(id), '1');
     if (await notifyAskable()) await enablePush().catch(() => null);
+  }
+  /** iOS's picker to let Tamtim see more people, then the lists again. */
+  async function addMore() {
+    // iOS shows its picker only with this sheet out of the way (with both up, the picker took the sheet down with it),
+    // so the sheet steps aside, the picker comes up, and the sheet comes back with the lists read again.
+    setFound(false);
+    await new Promise(r => setTimeout(r, Platform.OS === 'ios' ? 550 : 0));
+    await addMoreContacts();
+    setLimited((await contactsAccess()) === 'limited');
+    const r = await findOnTamtim(await readDeviceContacts()).catch(() => null);
+    if (r) { setHere(r.here); setAway(r.away); }
+    setFound(true);
   }
   function closeFound() {
     setFound(false);
@@ -110,6 +126,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
               </View>
             </View>
             <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
+              {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
               <Section title={t.findCt.onTamtim.replace('{n}', String(here.length))}>
                 {here.length === 0
                   ? <Muted style={{ padding: space.lg, fontSize: 15, lineHeight: 21 }}>{t.firstNoneHere}</Muted>

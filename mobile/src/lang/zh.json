@@ -165,5 +165,8 @@
  "firstNotifyTitle": "打开通知",
  "firstNotifyWhy": "家人给你写信、封存的信件开启时，第一时间知道。",
  "firstNotifyGo": "打开",
- "firstInvite": "邀请加入 Tamtim"
+ "firstInvite": "邀请加入 Tamtim",
+ "contactsLimited": "Tamtim 只能看到你选择的联系人。",
+ "contactsAddMore": "添加更多",
+ "contactsAllowAll": "在设置中允许所有联系人"
 }

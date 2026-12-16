@@ -165,5 +165,8 @@
  "firstNotifyTitle": "নোটিফিকেশন চালু করুন",
  "firstNotifyWhy": "পরিবার লিখলে এবং কোনো সিলমোহর করা চিঠি খুললে সঙ্গে সঙ্গে জানুন।",
  "firstNotifyGo": "চালু করুন",
- "firstInvite": "Tamtim-এ আমন্ত্রণ"
+ "firstInvite": "Tamtim-এ আমন্ত্রণ",
+ "contactsLimited": "আপনি যে পরিচিতিগুলো বেছেছেন Tamtim শুধু সেগুলোই দেখতে পায়।",
+ "contactsAddMore": "আরও যোগ করুন",
+ "contactsAllowAll": "সেটিংসে সব পরিচিতির অনুমতি দিন"
 }

@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Slå på aviseringar",
  "firstNotifyWhy": "Få veta direkt när familjen skriver till dig och när ett förseglat brev öppnas.",
  "firstNotifyGo": "Slå på",
- "firstInvite": "Bjud in till Tamtim"
+ "firstInvite": "Bjud in till Tamtim",
+ "contactsLimited": "Tamtim ser bara de kontakter du har valt.",
+ "contactsAddMore": "Lägg till fler",
+ "contactsAllowAll": "Tillåt alla kontakter i Inställningar"
 }

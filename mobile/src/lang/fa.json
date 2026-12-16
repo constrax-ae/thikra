@@ -165,5 +165,8 @@
  "firstNotifyTitle": "اعلان‌ها را روشن کنید",
  "firstNotifyWhy": "همین که خانواده‌تان برایتان بنویسد یا نامه‌ای مُهرشده باز شود، باخبر شوید.",
  "firstNotifyGo": "روشن کردن",
- "firstInvite": "دعوت به تمتم"
+ "firstInvite": "دعوت به تمتم",
+ "contactsLimited": "تمتم فقط مخاطبانی را می‌بیند که انتخاب کرده‌اید.",
+ "contactsAddMore": "افزودن بیشتر",
+ "contactsAllowAll": "اجازه به همهٔ مخاطبان در تنظیمات"
 }

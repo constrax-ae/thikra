@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Ενεργοποιήστε τις ειδοποιήσεις",
  "firstNotifyWhy": "Μάθετε αμέσως όταν η οικογένειά σας σας γράφει και όταν ανοίγει μια σφραγισμένη επιστολή.",
  "firstNotifyGo": "Ενεργοποίηση",
- "firstInvite": "Πρόσκληση στο Tamtim"
+ "firstInvite": "Πρόσκληση στο Tamtim",
+ "contactsLimited": "Το Tamtim βλέπει μόνο τις επαφές που επιλέξατε.",
+ "contactsAddMore": "Προσθήκη κι άλλων",
+ "contactsAllowAll": "Να επιτρέπονται όλες οι επαφές στις Ρυθμίσεις"
 }

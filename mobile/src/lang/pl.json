@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Włącz powiadomienia",
  "firstNotifyWhy": "Wiedz od razu, gdy rodzina do Ciebie pisze i gdy otwiera się zapieczętowany list.",
  "firstNotifyGo": "Włącz",
- "firstInvite": "Zaproś do Tamtim"
+ "firstInvite": "Zaproś do Tamtim",
+ "contactsLimited": "Tamtim widzi tylko wybrane przez Ciebie kontakty.",
+ "contactsAddMore": "Dodaj więcej",
+ "contactsAllowAll": "Zezwól na wszystkie kontakty w Ustawieniach"
 }

@@ -165,5 +165,8 @@
  "firstNotifyTitle": "सूचनाएँ चालू करें",
  "firstNotifyWhy": "जैसे ही आपका परिवार आपको लिखे और जब कोई सीलबंद पत्र खुले, तुरंत जानें।",
  "firstNotifyGo": "चालू करें",
- "firstInvite": "Tamtim पर बुलाएँ"
+ "firstInvite": "Tamtim पर बुलाएँ",
+ "contactsLimited": "Tamtim सिर्फ़ वही संपर्क देख सकता है जो आपने चुने।",
+ "contactsAddMore": "और जोड़ें",
+ "contactsAllowAll": "सेटिंग्स में सभी संपर्कों की अनुमति दें"
 }

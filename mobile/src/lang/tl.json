@@ -165,5 +165,8 @@
  "firstNotifyTitle": "I-on ang mga notification",
  "firstNotifyWhy": "Malaman agad kapag sumulat ang pamilya mo, at kapag bumukas ang isang selyadong liham.",
  "firstNotifyGo": "I-on",
- "firstInvite": "Imbitahan sa Tamtim"
+ "firstInvite": "Imbitahan sa Tamtim",
+ "contactsLimited": "Ang mga contact lang na pinili mo ang nakikita ng Tamtim.",
+ "contactsAddMore": "Magdagdag pa",
+ "contactsAllowAll": "Payagan ang lahat ng contact sa Settings"
 }

@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Mitteilungen aktivieren",
  "firstNotifyWhy": "Erfahre sofort, wenn deine Familie dir schreibt und wenn sich ein versiegelter Brief öffnet.",
  "firstNotifyGo": "Aktivieren",
- "firstInvite": "Zu Tamtim einladen"
+ "firstInvite": "Zu Tamtim einladen",
+ "contactsLimited": "Tamtim sieht nur die Kontakte, die du ausgewählt hast.",
+ "contactsAddMore": "Weitere hinzufügen",
+ "contactsAllowAll": "Alle Kontakte in den Einstellungen erlauben"
 }

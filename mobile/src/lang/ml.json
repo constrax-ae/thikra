@@ -165,5 +165,8 @@
  "firstNotifyTitle": "അറിയിപ്പുകൾ ഓണാക്കുക",
  "firstNotifyWhy": "കുടുംബം എഴുതുമ്പോഴും മുദ്രവച്ച കത്ത് തുറക്കുമ്പോഴും ഉടൻ അറിയുക.",
  "firstNotifyGo": "ഓണാക്കുക",
- "firstInvite": "Tamtim-ലേക്ക് ക്ഷണിക്കുക"
+ "firstInvite": "Tamtim-ലേക്ക് ക്ഷണിക്കുക",
+ "contactsLimited": "നിങ്ങൾ തിരഞ്ഞെടുത്ത കോൺടാക്റ്റുകൾ മാത്രമേ Tamtim-ന് കാണാനാകൂ.",
+ "contactsAddMore": "കൂടുതൽ ചേർക്കുക",
+ "contactsAllowAll": "ക്രമീകരണങ്ങളിൽ എല്ലാ കോൺടാക്റ്റുകളും അനുവദിക്കുക"
 }

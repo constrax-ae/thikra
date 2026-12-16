@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Увімкніть сповіщення",
  "firstNotifyWhy": "Дізнавайтеся одразу, коли родина вам пише і коли відкривається запечатаний лист.",
  "firstNotifyGo": "Увімкнути",
- "firstInvite": "Запросити в Tamtim"
+ "firstInvite": "Запросити в Tamtim",
+ "contactsLimited": "Tamtim бачить лише вибрані вами контакти.",
+ "contactsAddMore": "Додати ще",
+ "contactsAllowAll": "Дозволити всі контакти в Параметрах"
 }

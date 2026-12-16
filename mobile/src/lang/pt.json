@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Ative as notificações",
  "firstNotifyWhy": "Saiba na hora quando sua família escrever e quando uma carta selada abrir.",
  "firstNotifyGo": "Ativar",
- "firstInvite": "Convidar para o Tamtim"
+ "firstInvite": "Convidar para o Tamtim",
+ "contactsLimited": "O Tamtim só vê os contatos que você escolheu.",
+ "contactsAddMore": "Adicionar mais",
+ "contactsAllowAll": "Permitir todos os contatos nos Ajustes"
 }

@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Activer les notifications",
  "firstNotifyWhy": "Sachez dès que votre famille vous écrit, et quand une lettre scellée s’ouvre.",
  "firstNotifyGo": "Activer",
- "firstInvite": "Inviter sur Tamtim"
+ "firstInvite": "Inviter sur Tamtim",
+ "contactsLimited": "Tamtim ne voit que les contacts que vous avez choisis.",
+ "contactsAddMore": "En ajouter",
+ "contactsAllowAll": "Autoriser tous les contacts dans Réglages"
 }

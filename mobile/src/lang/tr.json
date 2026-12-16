@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Bildirimleri aç",
  "firstNotifyWhy": "Aileniz size yazdığı anda ve mühürlü bir mektup açıldığında haberiniz olsun.",
  "firstNotifyGo": "Aç",
- "firstInvite": "Tamtim’e davet et"
+ "firstInvite": "Tamtim’e davet et",
+ "contactsLimited": "Tamtim yalnızca seçtiğiniz kişileri görebilir.",
+ "contactsAddMore": "Daha fazla ekle",
+ "contactsAllowAll": "Ayarlar’da tüm kişilere izin ver"
 }

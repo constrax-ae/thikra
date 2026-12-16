@@ -165,5 +165,8 @@
  "firstNotifyTitle": "Turn on notifications",
  "firstNotifyWhy": "Know the moment your family writes to you, and when a sealed letter opens.",
  "firstNotifyGo": "Turn on",
- "firstInvite": "Invite to Tamtim"
+ "firstInvite": "Invite to Tamtim",
+ "contactsLimited": "Tamtim can see only the contacts you chose.",
+ "contactsAddMore": "Add more",
+ "contactsAllowAll": "Allow all contacts in Settings"
 }
