@@ -20,7 +20,7 @@ export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => vo
   const chats: [Tab, IconName, IconName, string] = ['chats', 'chats', 'chats-fill', t.tabChats];
   const updates: [Tab, IconName, IconName, string] = ['updates', 'status', 'status-fill', t.tabUpdates];
   // WhatsApp for Android's order: Chats, Updates, Communities.
-  const items = ios ? [updates, family, chats, ['settings', 'gear', 'gear-fill', t.settingsTab] as typeof family] : [chats, updates, family];
+  const items = ios ? [chats, updates, family, ['settings', 'gear', 'gear-fill', t.settingsTab] as typeof family] : [chats, updates, family];
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: p.paper, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
