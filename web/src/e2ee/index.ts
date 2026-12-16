@@ -97,7 +97,7 @@ export function startE2ee(userId: number, showPreview: () => boolean = () => tru
       const info = await api<{ name: string; kind: string; members: Array<{ id: number; name: string }> }>(`/circles/${d.circle}`).catch(() => null);
       const who = info?.members.find(m => m.id === p!.userId)?.name ?? '';
       const direct = info?.kind === 'direct';
-      port.postMessage({ text: !direct && who ? `${who}: ${p.text}` : p.text, title: direct ? (who || info?.name || '') : info?.name ?? '', kind: p.kind });
+      port.postMessage({ text: !direct && who ? `${who}: ${p.text}` : p.text, title: direct ? (info?.name || who) : info?.name ?? '', kind: p.kind });
     })().catch(() => port.postMessage(null));
   };
   navigator.serviceWorker?.addEventListener('message', onSw);
