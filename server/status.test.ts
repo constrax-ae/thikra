@@ -160,3 +160,21 @@ test('bad input is refused: empty words, too many words, a file that is not a ph
   form.append('file', new File([Buffer.from('%PDF-1.4 not a picture at all')], 'a.pdf', { type: 'application/pdf' }));
   assert.equal((await app.request('/api/status/media', { method: 'POST', headers: { cookie: me.cookie }, body: form })).status, 400);
 });
+
+test('deleting an account takes its statuses and their files with it', async () => {
+  const me = await person('Leaving'), mum = await person('Mum');
+  await family(mum, me);
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c636000000200015500005b0000000049454e44ae426082', 'hex');
+  const form = new FormData();
+  form.append('file', new File([png], 'p.png', { type: 'image/png' }));
+  form.append('audience', 'family');
+  const up = await app.request('/api/status/media', { method: 'POST', headers: { cookie: me.cookie }, body: form });
+  assert.equal(up.status, 201);
+  const id = (await up.json() as any).id as number;
+  const hash = one('SELECT blob_hash FROM statuses WHERE id = ?', id)!.blob_hash as string;
+  await text(me, 'bye', 'all');
+  assert.equal((await call(me.cookie, '/api/me', 'DELETE')).status, 200);
+  assert.equal(one('SELECT COUNT(*) AS n FROM statuses WHERE user_id = ?', me.id)!.n, 0, 'no status left');
+  assert.equal(one('SELECT 1 AS x FROM blobs WHERE hash = ?', hash), undefined, 'and its file is gone');
+  assert.equal(await seesFrom(mum, me), undefined);
+});

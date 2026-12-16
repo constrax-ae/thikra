@@ -5,18 +5,20 @@
 // pull down to close. My own statuses show who saw them. Server: server/routes/status.ts.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Svg, { Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Storage } from 'expo-sqlite/kv-store';
 import { useFocusEffect } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { api, apiForm, avatarSource, sessionHeaders } from './api';
 import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
-import { locale, t } from './i18n';
+import { isRtl, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
@@ -247,6 +249,12 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const media = start.kind === 'media' ? start.media : null;
+  const [kb, setKb] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKb(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const ready = media ? true : text.trim().length > 0;
 
   async function send() {
@@ -274,7 +282,9 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
+      {/* White clock and battery over the photo or the colour. */}
+      <StatusBar style="light" />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + space.sm, paddingHorizontal: space.lg }}>
           <TopBtn icon="x" label={t.close} onPress={onClose} />
           <View style={{ flex: 1 }} />
@@ -282,9 +292,10 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
         </View>
 
         {media ? (
-          <View style={{ flex: 1, justifyContent: 'center' }}>
+          // A tap on the picture puts the keyboard away, as in WhatsApp's caption screen.
+          <Pressable onPress={Keyboard.dismiss} accessible={false} style={{ flex: 1, justifyContent: 'center' }}>
             {media.isVideo ? <PreviewVideo uri={media.uri} /> : <Image source={{ uri: media.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />}
-          </View>
+          </Pressable>
         ) : (
           <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.xl }}>
             <TextInput value={text} onChangeText={setText} placeholder={t.stType} placeholderTextColor="#ffffffa0" multiline autoFocus maxLength={700}
@@ -293,10 +304,10 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
           </View>
         )}
 
-        <View style={{ paddingHorizontal: space.lg, paddingBottom: Math.max(inset.bottom, space.md) + space.xs, gap: space.sm }}>
+        <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: kb ? space.sm : Math.max(inset.bottom, space.md) + space.xs, gap: space.sm }}>
           {media && (
             <TextInput value={text} onChangeText={setText} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
-              style={{ minHeight: 46, borderRadius: 23, paddingHorizontal: space.lg, backgroundColor: '#ffffff22', color: '#fff', fontSize: 16, ...font.regular }} />
+              style={{ height: 48, borderRadius: 24, paddingHorizontal: space.lg, paddingVertical: 0, backgroundColor: '#ffffff22', color: '#fff', fontSize: 16.5, textAlignVertical: 'center', ...font.regular }} />
           )}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             <Pressable onPress={() => setChoosing(true)} accessibilityRole="button" accessibilityLabel={`${t.stShareWith}: ${audLabel}`}
@@ -359,11 +370,15 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const item = person?.items[at];
   const anim = useRef<Animated.CompositeAnimation | null>(null);
   const left = useRef(0);   // how far the bar had come when paused (0..1)
+  // Held while the delete question or the viewers panel is open: nothing may start the bar again until it closes.
+  const holding = useRef(false);
+  const hold = (on: boolean) => { holding.current = on; if (on) { anim.current?.stop(); progress.stopAnimation(v => { left.current = v; }); } setPaused(on); };
 
   const next = useCallback(() => {
     if (!person) return onClose();
     if (at + 1 < person.items.length) { setAt(at + 1); return; }
     if (who + 1 < people.length) { setWho(who + 1); setAt(mine ? 0 : firstUnseen(who + 1)); return; }
+   
     onClose();
   }, [at, who, person, people.length, mine, onClose]);   // eslint-disable-line react-hooks/exhaustive-deps
   const prev = () => {
@@ -374,13 +389,14 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const length = item ? (item.kind === 'video' ? Math.min(90_000, item.durationMs || 15_000) : item.kind === 'image' ? IMAGE_MS : TEXT_MS) : TEXT_MS;
   const run = (from: number) => {
     anim.current?.stop();
-    anim.current = Animated.timing(progress, { toValue: 1, duration: Math.max(200, length * (1 - from)), easing: Easing.linear, useNativeDriver: false });
+    if (holding.current) return;
+    anim.current = Animated.timing(progress, { toValue: 1, duration: Math.max(200, length * (1 - from)), easing: Easing.linear, useNativeDriver: true });
     anim.current.start(({ finished }) => { if (finished) next(); });
   };
   // Each status starts its bar from nothing, and counts as seen (not mine: the server does not count the poster).
   useEffect(() => {
     if (!item) return;
-    progress.setValue(0); left.current = 0; setPaused(false);
+    progress.setValue(0); left.current = 0; if (!holding.current) setPaused(false);
     run(0);
     if (!mine && !item.viewed && person && person.user.id !== meId) {
       item.viewed = true;
@@ -396,37 +412,40 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   // Pull down to close.
   const drop = useRef(new Animated.Value(0)).current;
   const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_e, g) => g.dy > 12 && Math.abs(g.dy) > Math.abs(g.dx),
+    // Only a real pull down, and never while the delete card or the viewers panel is open: a tap that moves a little
+    // (on Cancel, say) must not close the viewer.
+    onMoveShouldSetPanResponder: (_e, g) => !holding.current && g.dy > 18 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
     onPanResponderGrant: () => setPaused(true),
     onPanResponderMove: (_e, g) => drop.setValue(Math.max(0, g.dy)),
     onPanResponderRelease: (_e, g) => {
-      if (g.dy > 120 || g.vy > 1.2) onClose();
-      else { Animated.spring(drop, { toValue: 0, useNativeDriver: true }).start(); setPaused(false); }
+      if (g.dy > 140 || (g.dy > 60 && g.vy > 1.2)) onClose();
+      else { Animated.spring(drop, { toValue: 0, useNativeDriver: false, bounciness: 0 }).start(); if (!holding.current) setPaused(false); }
     },
   }), [drop, onClose]);
 
   async function showViewers() {
     if (!item) return;
-    setPaused(true);
+    hold(true);
     setViewers(await api<NonNullable<typeof viewers>>(`/status/${item.id}/viewers`).catch(() => []));
   }
-  // iOS's own alert: it shows over this full-screen viewer, where the app's own confirm sheet cannot.
-  function remove() {
-    if (!item) return;
-    setPaused(true);
-    Alert.alert(t.stDelete, t.stDeleteBody, [
-      { text: t.cancel, style: 'cancel', onPress: () => setPaused(false) },
-      { text: t.deleteWord, style: 'destructive', onPress: () => {
-        api(`/status/${item.id}`, { method: 'DELETE' }).then(() => { onChanged(); onClose(); }).catch(() => { toast(t.failed); setPaused(false); });
-      } },
-    ]);
+  // Asked inside the viewer itself. iOS's own alert closed this full-screen window along with it (Cancel or not),
+  // and the app's confirm sheet cannot open over it.
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  function remove() { if (!item) return; hold(true); setAsking(true); }
+  function confirmRemove() {
+    if (!item || deleting) return;
+    setDeleting(true);
+    api(`/status/${item.id}`, { method: 'DELETE' }).then(() => { onChanged(); onClose(); })
+      .catch(() => { toast(t.failed); setDeleting(false); setAsking(false); hold(false); });
   }
 
   if (!person || !item) return null;
   const headers = sessionHeaders() ?? {};
   return (
     <Modal visible animationType="fade" presentationStyle="overFullScreen" transparent onRequestClose={onClose} statusBarTranslucent>
-      <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: '#000', transform: [{ translateY: drop }], opacity: drop.interpolate({ inputRange: [0, 400], outputRange: [1, 0.4], extrapolate: 'clamp' }) }}>
+      <StatusBar style="light" />
+      <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: '#000', transform: [{ translateY: drop }] }}>
         {/* What the status is. */}
         <View style={StyleSheet.absoluteFill}>
           {item.kind === 'text' ? (
@@ -442,8 +461,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
 
         {/* Taps: left half back, right half on; holding pauses. */}
         <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
-          <Pressable style={{ flex: 1 }} onPress={prev} onLongPress={() => setPaused(true)} onPressOut={() => paused && setPaused(false)} delayLongPress={180} accessibilityLabel={t.back} />
-          <Pressable style={{ flex: 2 }} onPress={next} onLongPress={() => setPaused(true)} onPressOut={() => paused && setPaused(false)} delayLongPress={180} accessibilityLabel={t.next} />
+          <Pressable style={{ flex: 1 }} onPress={prev} onLongPress={() => { if (!holding.current) setPaused(true); }} onPressOut={() => { if (paused && !holding.current) setPaused(false); }} delayLongPress={180} accessibilityLabel={t.back} />
+          <Pressable style={{ flex: 2 }} onPress={next} onLongPress={() => { if (!holding.current) setPaused(true); }} onPressOut={() => { if (paused && !holding.current) setPaused(false); }} delayLongPress={180} accessibilityLabel={t.next} />
         </View>
 
         {/* The bars, then who and when. */}
@@ -451,7 +470,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
           <View style={{ flexDirection: 'row', gap: 4 }}>
             {person.items.map((_, i) => (
               <View key={i} style={{ flex: 1, height: 2.5, borderRadius: 2, backgroundColor: '#ffffff55', overflow: 'hidden' }}>
-                <Animated.View style={{ height: '100%', backgroundColor: '#fff', width: i < at ? '100%' : i > at ? '0%' : progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
+                <Animated.View style={{ height: '100%', width: '100%', backgroundColor: '#fff', transformOrigin: isRtl ? 'right' : 'left',
+                  transform: [{ scaleX: i < at ? 1 : i > at ? 0 : progress }] }} />
               </View>
             ))}
           </View>
@@ -489,22 +509,61 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         </View>
       </Animated.View>
 
+      {asking && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: '#00000099', alignItems: 'center', justifyContent: 'center', padding: space.xl }]}>
+          <ConfirmCard title={t.stDelete} body={t.stDeleteBody} ok={t.deleteWord} busy={deleting}
+            onCancel={() => { setAsking(false); hold(false); }} onOk={confirmRemove} />
+        </View>
+      )}
       {/* Who saw it: a panel inside the viewer (a sheet of its own would have to open over this full-screen window). */}
       {viewers !== null && (
         <View style={StyleSheet.absoluteFill}>
-          <Pressable style={{ flex: 1, backgroundColor: '#00000066' }} onPress={() => { setViewers(null); setPaused(false); }} accessibilityLabel={t.close} />
-          <ViewersPanel viewers={viewers} onClose={() => { setViewers(null); setPaused(false); }} />
+          <Backdrop onPress={() => { setViewers(null); hold(false); }} />
+          <ViewersPanel viewers={viewers} onClose={() => { setViewers(null); hold(false); }} />
         </View>
       )}
     </Modal>
   );
 }
 
+/** The dimmed screen behind a panel, fading in. */
+function Backdrop({ onPress }: { onPress: () => void }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(a, { toValue: 1, duration: 200, useNativeDriver: true }).start(); }, [a]);
+  return (
+    <Animated.View style={{ flex: 1, backgroundColor: '#00000066', opacity: a }}>
+      <Pressable style={{ flex: 1 }} onPress={onPress} accessibilityLabel={t.close} />
+    </Animated.View>
+  );
+}
+
+/** A small confirm card, drawn inside a full-screen window where neither iOS's alert nor the app's sheet can be. */
+function ConfirmCard({ title, body, ok, busy, onCancel, onOk }: { title: string; body: string; ok: string; busy: boolean; onCancel: () => void; onOk: () => void }) {
+  const p = usePalette();
+  return (
+    <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 340, alignSelf: 'center', backgroundColor: p.card, borderRadius: 22, padding: space.lg, gap: space.sm }}>
+      <Txt weight="bold" style={{ fontSize: 18 }}>{title}</Txt>
+      <Muted style={{ fontSize: 15, lineHeight: 21 }}>{body}</Muted>
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+        <Pressable onPress={onCancel} disabled={busy} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, height: 46, borderRadius: 23, backgroundColor: pressed ? p.line : p.fill, alignItems: 'center', justifyContent: 'center' })}>
+          <Txt weight="medium" style={{ fontSize: 16 }}>{t.cancel}</Txt>
+        </Pressable>
+        <Pressable onPress={onOk} disabled={busy} accessibilityRole="button" style={({ pressed }) => ({ flex: 1, height: 46, borderRadius: 23, backgroundColor: p.danger, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ ...font.bold, fontSize: 16, color: '#fff' }}>{ok}</Text>}
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string }>; onClose: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
+  // Slides up from the foot, as the app's sheets do.
+  const y = useRef(new Animated.Value(500)).current;
+  useEffect(() => { Animated.spring(y, { toValue: 0, damping: 24, stiffness: 260, mass: 0.9, useNativeDriver: true }).start(); }, [y]);
   return (
-    <View style={{ maxHeight: '60%', backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: Math.max(inset.bottom - space.md, space.lg) }}>
+    <Animated.View style={{ maxHeight: '60%', backgroundColor: p.card, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingBottom: Math.max(inset.bottom - space.md, space.lg), transform: [{ translateY: y }] }}>
       <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: p.muted + '40', marginTop: 9 }} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md }}>
         <Txt weight="heavy" style={{ flex: 1, fontSize: 20 }}>{t.stViews} · {viewers.length}</Txt>
@@ -522,7 +581,7 @@ function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name:
           </View>
         ))}
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 
