@@ -14,7 +14,7 @@ import { getPermissionsAsync as contactsPermission } from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
 import { api, avatarSource, type Chat } from './api';
 import { addMoreContacts, contactsAccess, contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
-import { InviteRow, LimitedNote } from './Contacts';
+import { INVITE_STEP, InviteRow, LimitedNote } from './Contacts';
 import { API_URL } from './config';
 import { openDirect } from './e2ee';
 import { toast } from './feedback';
@@ -44,6 +44,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const [away, setAway] = useState<Unknown[]>([]);
   const [busy, setBusy] = useState(false);
   const [limited, setLimited] = useState(false);
+  const [inviteN, setInviteN] = useState(INVITE_STEP);
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -139,7 +140,10 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
             <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
               <Field icon="search" value={q} onChange={setQ} placeholder={t.contacts.searchPh} clearable onCard />
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={200}
+              // Everyone in the address book, drawn a batch at a time as the end comes near.
+              onScroll={e => { const { layoutMeasurement: v, contentOffset: o, contentSize: c } = e.nativeEvent; if (o.y + v.height > c.height - 900 && inviteN < shownAway.length) setInviteN(n => n + INVITE_STEP); }}
+              contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
               {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
               {!needle && (
                 <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
@@ -173,7 +177,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
 
               {away.length > 0 && (
                 <Section title={t.firstInvite}>
-                  {shownAway.slice(0, 200).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+                  {shownAway.slice(0, inviteN).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
                   {shownAway.length === 0 && <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>}
                 </Section>
               )}

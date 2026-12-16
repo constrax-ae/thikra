@@ -121,7 +121,9 @@ export async function findOnTamtim(contacts: DeviceContact[]): Promise<{ here: K
     if (hit?.id) {
       // Two address-book entries can point at the same person; they are one row here.
       if (!already.has(hit.id)) { already.add(hit.id); here.push({ id: hit.id, name: hit.name ?? c.name, avatarAt: hit.avatarAt ?? null, e164: hit.e164, contactName: c.name }); }
-    } else away.push({ name: c.name, raw: c.numbers[0].raw, e164: c.numbers[0].e164 });
+    } else for (const n of c.numbers) away.push({ name: c.name, raw: n.raw, e164: n.e164 });   // every number of theirs, each one invitable
   }
-  return { here, away };
+  // A number saved under two contacts is offered once.
+  const seen = new Set<string>();
+  return { here, away: away.filter(x => !seen.has(x.e164) && !!seen.add(x.e164)) };
 }

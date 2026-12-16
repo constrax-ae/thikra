@@ -144,6 +144,9 @@ function KnownRow({ person, second, right, onPress }: { person: { id: number; na
 }
 
 /** A number with no account: Invite, then SMS or WhatsApp (the only thing we can offer them is the link). */
+/** The invite lists show everyone: drawn a batch at a time as the list is scrolled, so a big address book opens at once. */
+export const INVITE_STEP = 150;
+
 export function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
   const digits = person.e164.replace(/[^\d+]/g, '');
@@ -331,6 +334,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     return out;
   }, [mine]);
   const listRef = useRef<SectionList<Someone, { title: string; data: Someone[] }>>(null);
+  const [inviteN, setInviteN] = useState(INVITE_STEP);
   const picking = view === 'people';
   const title = view === 'list' ? t.newChatTitle : view === 'number' ? t.newChat : view === 'join' ? t.joinWithInvite : kind === 'group' ? t.newGroup : t.newFamilyCircle;
   const pill = { minHeight: 50, borderRadius: 25 };
@@ -370,6 +374,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
           <SectionList ref={listRef}
             onScrollToIndexFailed={e => listRef.current?.getScrollResponder()?.scrollTo({ y: e.averageItemLength * e.index, animated: false })}
             sections={letters} keyExtractor={x => String(x.id)} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+            onEndReached={() => setInviteN(n => n + INVITE_STEP)} onEndReachedThreshold={1.5}
             contentContainerStyle={{ paddingBottom: inset.bottom + space.xl }}
             ListHeaderComponent={
               <>
@@ -397,7 +402,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                 {view === 'list' && rest.length > 0 && (
                   <>
                     <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: 2 }}>{t.contacts.others}</Txt>
-                    {rest.slice(0, q ? 50 : 200).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+                    {rest.slice(0, inviteN).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
                   </>
                 )}
                 {phase === 'ready' && view === 'list' && <Muted style={{ fontSize: 12.5, lineHeight: 17, padding: space.lg }}>{t.contacts.privacy}</Muted>}
@@ -484,6 +489,7 @@ export function AddMembers({ chat, detail, reload, startOpen }: { /** On its own
     return n;
   });
 
+  const [inviteN, setInviteN] = useState(INVITE_STEP);
   async function add() {
     setBusy(true); setSaid('');
     try {
@@ -521,7 +527,12 @@ export function AddMembers({ chat, detail, reload, startOpen }: { /** On its own
           {rest.length > 0 && (
             <View style={edge}>
               <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingVertical: space.xs }}>{t.contacts.others}</Txt>
-              {rest.slice(0, 50).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+              {rest.slice(0, inviteN).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+              {rest.length > inviteN && (
+                <Pressable onPress={() => setInviteN(n => n + INVITE_STEP)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: space.lg, paddingVertical: space.md, opacity: pressed ? 0.6 : 1 })}>
+                  <Txt weight="medium" color="green" style={{ fontSize: 16 }}>{t.seeAll} ({rest.length - inviteN})</Txt>
+                </Pressable>
+              )}
             </View>
           )}
           <Muted style={{ fontSize: 12.5, lineHeight: 17 }}>{t.contacts.privacy}</Muted>
