@@ -194,3 +194,27 @@ test('a reply to a status reaches its poster in their one-to-one chat, quoting t
   const again = await call(mum.cookie, `/api/status/${id}/reply`, 'POST', { body: '👍' });
   assert.equal(again.json.circleId, r.json.circleId, 'the same chat every time');
 });
+
+test('a like: the poster sees a heart in the viewers list and is told once; others see no count; it can be taken back', async () => {
+  const { setTransport } = await import('./push.ts');
+  const pushed: string[] = [];
+  setTransport(async (_sub, payload) => { pushed.push(JSON.parse(payload).body); });
+  const me = await person('Poster'), mum = await person('Mum'), aunt = await person('Aunt');
+  await family(me, mum, aunt);
+  run('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)', me.id, `push:${me.id}`, 'k', 'a');
+  const id = (await text(me, 'like me', 'family')).json.id as number;
+  assert.equal((await call(mum.cookie, `/api/status/${id}/like`, 'POST', { on: true })).status, 200);
+  await call(mum.cookie, `/api/status/${id}/like`, 'POST', { on: true });
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(pushed.filter(b => /liked your status|بحالتك/.test(b)).length, 1, 'the poster is told once');
+  const viewers = (await call(me.cookie, `/api/status/${id}/viewers`)).json as any[];
+  assert.deepEqual(viewers.map(v => [v.name, v.liked]), [['Mum', true]], 'a like counts as a view, with its heart');
+  assert.equal((await feedOf(me)).mine[0].likes, 1);
+  const auntSees = (await seesFrom(aunt, me)).items[0];
+  assert.equal(auntSees.likes, undefined, 'no counter for anyone else');
+  assert.equal((await seesFrom(mum, me)).items[0].liked, true, 'Mum sees her own heart filled');
+  await call(mum.cookie, `/api/status/${id}/like`, 'POST', { on: false });
+  assert.equal(((await call(me.cookie, `/api/status/${id}/viewers`)).json as any[])[0].liked, false);
+  assert.equal((await call(me.cookie, `/api/status/${id}/like`, 'POST', { on: true })).status, 404, 'not one\'s own');
+  setTransport(null);
+});

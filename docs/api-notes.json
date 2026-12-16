@@ -1236,5 +1236,15 @@
    "encrypted_chat",
    "too_many_requests"
   ]
+ },
+ "POST /api/status/:id/like": {
+  "summary": "Like (on: true) or unlike (on: false) a status: private, shown to the poster as a heart in the viewers list; the first like tells them \"<name> liked your status\".",
+  "request": {
+   "on": "boolean (default true)"
+  },
+  "response": {
+   "ok": "boolean",
+   "liked": "boolean"
+  }
  }
 }

@@ -90,7 +90,7 @@ const PREFIX = { pendc: 'pendc:', tk: 'tk:', wait: 'waitdev:', drain: 'drain:', 
  * A readable message from before the chat switched to encryption (no `encKind`, not a notice). Reactions to it made since are encrypted control messages: they are drawn
  * on it too, over the reactions it had from before (one per person, the newer wins; null takes a reaction away).
  */
-function plainWithLedger(m: Message, led: Ledger): Message {
+export function plainWithLedger(m: Message, led: Ledger): Message {
   const r = m as Message & { encKind?: string };
   const mine = led.react[String(m.id)];
   if (r.encKind || m.kind === 'system' || m.deleted || !mine) return m;

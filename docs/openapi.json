@@ -12587,6 +12587,77 @@
     }
    }
   },
+  "/api/status/{id}/like": {
+   "post": {
+    "tags": [
+     "status"
+    ],
+    "summary": "Like (on: true) or unlike (on: false) a status: private, shown to the poster as a heart in the viewers list; the first like tells them \"<name> liked your status\".",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "on": {
+          "type": "boolean",
+          "description": "boolean (default true)"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "liked": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/status/{id}/reply": {
    "post": {
     "tags": [

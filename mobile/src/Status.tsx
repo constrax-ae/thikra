@@ -30,6 +30,7 @@ export type Audience = 'family' | 'friends' | 'all';
 export interface StatusItem {
   id: number; kind: 'text' | 'image' | 'video'; body: string | null; bg: string | null; width: number | null; height: number | null;
   durationMs: number | null; createdAt: string; expiresAt: string; audience: Audience; viewed?: boolean; views?: number;
+  /** Mine: how many liked it. Someone else's: whether I did. */ likes?: number; liked?: boolean;
 }
 export interface StatusPerson { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; items: StatusItem[]; unseen: number; lastAt: string }
 interface Feed { mine: StatusItem[]; feed: StatusPerson[] }
@@ -378,7 +379,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const firstUnseen = (i: number) => Math.max(0, people[i]?.items.findIndex(x => !x.viewed) ?? 0);
   const [at, setAt] = useState(() => (mine ? 0 : firstUnseen(start)));
   const [paused, setPaused] = useState(false);
-  const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string }>>(null);
+  const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>>(null);
   // The reply bar rides on the keyboard.
   const [kbGap, setKbGap] = useState(0);
   useEffect(() => {
@@ -514,16 +515,16 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         </View>
 
         {/* A photo's caption; on my own, who saw it. */}
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom, space.md) + space.sm, paddingHorizontal: space.lg, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
+        <View style={{ position: 'absolute', left: 0, right: 0, bottom: kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom - 10, space.md), paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
             </View>
           )}
           {!mine && person.user.id !== meId && (
-            <ReplyBar key={item.id} statusId={item.id} bottomGap={kbGap}
+            <ReplyBar key={item.id} statusId={item.id} liked={!!item.liked} bottomGap={kbGap}
               onFocus={() => hold(true)} onBlur={() => hold(false)}
-              onSent={() => { toast(t.stReplySent); hold(false); }}
+              onSent={() => { toast(t.stReplySent); hold(false); }} onLiked={on => { item.liked = on; }}
               onEncrypted={circleId => { onClose(); setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: String(circleId) } }), 350); }} />
           )}
           {mine && (
@@ -553,17 +554,22 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   );
 }
 
-const QUICK = ['😍', '😂', '❤️'];
+const QUICK = ['😍', '😂', '🙏'];
 /**
- * Under someone else's status, as WhatsApp's: "Reply…" with the three quick reactions beside it; once something is
- * typed, the reactions give way to the green send button. Either goes to the poster as a message in their chat.
+ * Under someone else's status, as WhatsApp's: the Reply box with the quick reactions inside it at its end, and the
+ * heart beside it. Tapping into the box hides the reactions; once something is typed the heart gives way to the green
+ * send button. A reply or reaction reaches the poster in their chat; the heart is a like, shown to them alone.
  */
-function ReplyBar({ statusId, bottomGap, onFocus, onBlur, onSent, onEncrypted }: { statusId: number; bottomGap: number; onFocus: () => void; onBlur: () => void; onSent: () => void; onEncrypted: (circleId: number) => void }) {
+function ReplyBar({ statusId, liked: likedAtFirst, bottomGap, onFocus, onBlur, onSent, onLiked, onEncrypted }: { statusId: number; liked: boolean; bottomGap: number;
+  onFocus: () => void; onBlur: () => void; onSent: () => void; onLiked: (on: boolean) => void; onEncrypted: (circleId: number) => void }) {
   const p = usePalette();
   const [text, setText] = useState('');
+  const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [liked, setLiked] = useState(likedAtFirst);
   const [burst, setBurst] = useState<string | null>(null);
   const pop = useRef(new Animated.Value(0)).current;
+  const beat = useRef(new Animated.Value(1)).current;
   async function send(body: string) {
     if (!body.trim() || busy) return;
     setBusy(true);
@@ -580,29 +586,46 @@ function ReplyBar({ statusId, bottomGap, onFocus, onBlur, onSent, onEncrypted }:
     Animated.sequence([Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 10 }), Animated.timing(pop, { toValue: 0, duration: 260, delay: 380, useNativeDriver: true })]).start(() => setBurst(null));
     void send(e);
   }
+  function like() {
+    const on = !liked;
+    setLiked(on); onLiked(on);
+    if (on) { beat.setValue(0.6); Animated.spring(beat, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 14 }).start(); }
+    void api(`/status/${statusId}/like`, { body: { on } }).catch(() => { setLiked(!on); onLiked(!on); });
+  }
   const typing = text.trim().length > 0;
   return (
     <View style={{ alignSelf: 'stretch' }}>
       {burst && (
-        <Animated.Text pointerEvents="none" style={{ position: 'absolute', alignSelf: 'center', bottom: 90 + (bottomGap ? 0 : 20), fontSize: 72, opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.15] }) }] }}>{burst}</Animated.Text>
+        <Animated.Text pointerEvents="none" style={{ position: 'absolute', alignSelf: 'center', bottom: 80, fontSize: 72, opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1.15] }) }] }}>{burst}</Animated.Text>
       )}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-        <View style={{ flex: 1, height: 48, borderRadius: 24, paddingHorizontal: space.lg, backgroundColor: '#ffffff26', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff40', justifyContent: 'center' }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, paddingStart: space.lg, paddingEnd: 6,
+          backgroundColor: '#ffffff1f', borderWidth: StyleSheet.hairlineWidth, borderColor: '#ffffff3d' }}>
           <TextInput value={text} onChangeText={setText} placeholder={t.stReply} placeholderTextColor="#ffffffb0" maxLength={2000} accessibilityLabel={t.stReply}
-            onFocus={onFocus} onBlur={onBlur} returnKeyType="send" onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
-            style={{ height: 48, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+            onFocus={() => { setFocused(true); onFocus(); }} onBlur={() => { setFocused(false); onBlur(); }} returnKeyType="send"
+            onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
+            style={{ flex: 1, height: 48, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+          {/* The reactions live inside the box, and step aside while it is being typed in. */}
+          {!focused && !typing && QUICK.map(e => (
+            <Pressable key={e} onPress={() => react(e)} disabled={busy} accessibilityRole="button" accessibilityLabel={e} hitSlop={3}
+              style={({ pressed }) => ({ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.82 : 1 }] })}>
+              <Text style={{ fontSize: 23 }}>{e}</Text>
+            </Pressable>
+          ))}
         </View>
         {typing ? (
           <Pressable onPress={() => { void send(text); }} disabled={busy} accessibilityRole="button" accessibilityLabel={t.send}
             style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
             {busy ? <ActivityIndicator color={p.onBrand} /> : <Icon name="send" size={20} color={p.onBrand} />}
           </Pressable>
-        ) : QUICK.map(e => (
-          <Pressable key={e} onPress={() => react(e)} disabled={busy} accessibilityRole="button" accessibilityLabel={e} hitSlop={4}
-            style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.85 : 1 }] })}>
-            <Text style={{ fontSize: 27 }}>{e}</Text>
+        ) : (
+          <Pressable onPress={like} accessibilityRole="button" accessibilityLabel={t.stLike} accessibilityState={{ selected: liked }} hitSlop={6}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+            <Animated.View style={{ transform: [{ scale: beat }] }}>
+              <Icon name={liked ? 'heart-fill' : 'heart'} size={30} color={liked ? p.brand : '#ffffff'} strokeWidth={1.8} />
+            </Animated.View>
           </Pressable>
-        ))}
+        )}
       </View>
     </View>
   );
@@ -638,7 +661,7 @@ function ConfirmCard({ title, body, ok, busy, onCancel, onOk }: { title: string;
   );
 }
 
-function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string }>; onClose: () => void }) {
+function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>; onClose: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   // Slides up from the foot, as the app's sheets do.
@@ -660,6 +683,7 @@ function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name:
           <View key={v.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 58 }}>
             <Avatar name={v.name} size={42} photo={avatarSource(v.id, v.avatarAt)} />
             <View style={{ flex: 1 }}><Txt style={{ fontSize: 16.5 }}>{v.name}</Txt><Muted style={{ fontSize: 13.5 }}>{ago(v.viewedAt)}</Muted></View>
+            {v.liked && <Icon name="heart-fill" size={22} color={p.brand} />}
           </View>
         ))}
       </ScrollView>

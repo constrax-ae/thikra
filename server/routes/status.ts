@@ -7,6 +7,8 @@ import { isFile } from '../lib/moments.ts';
 import { limited } from '../lib/helpers.ts';
 import { directChat } from '../lib/circles.ts';
 import { sendText } from '../lib/moments.ts';
+import { pushToUser } from '../push.ts';
+import { textLang } from '../lib/lang.ts';
 import { photoSql } from '../lib/audience.ts';
 import { serveMedia, MAX_IMAGE, MAX_THUMB } from '../lib/attachments.ts';
 import { removeStatuses, sweepStatuses } from '../lib/status.ts';
@@ -73,21 +75,22 @@ const COLS = 's.id, s.user_id, s.kind, s.body, s.bg, s.width, s.height, s.durati
  */
 app.get('/api/status', c => {
   const me = c.get('user').id as number;
-  const mine = all(`SELECT ${COLS}, (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS views
+  const mine = all(`SELECT ${COLS}, (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS views, (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id AND v.liked_at IS NOT NULL) AS likes
       FROM statuses s WHERE s.user_id = ? AND ${LIVE} ORDER BY s.created_at, s.id`, me)
-    .map(r => ({ ...item(r), views: r.views as number }));
+    .map(r => ({ ...item(r), views: r.views as number, likes: r.likes as number }));
   const rows = all(`SELECT ${COLS},
         EXISTS (SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ${uid(me)}) AS viewed,
+        EXISTS (SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ${uid(me)} AND v.liked_at IS NOT NULL) AS liked,
         ${sharesSql(me, 'circle')} AS family, ${sharesSql(me, 'direct')} AS friend,
         u.name AS name, ${photoSql(me, 'u')} AS avatarAt
       FROM statuses s JOIN users u ON u.id = s.user_id
      WHERE s.user_id != ? AND ${LIVE} AND ${visibleSql(me)}
      ORDER BY s.created_at, s.id`, me);
-  const people = new Map<number, { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; items: Array<ReturnType<typeof item> & { viewed: boolean }>; unseen: number; lastAt: string }>();
+  const people = new Map<number, { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; items: Array<ReturnType<typeof item> & { viewed: boolean; liked: boolean }>; unseen: number; lastAt: string }>();
   for (const r of rows) {
     const id = r.user_id as number;
     const p = people.get(id) ?? { user: { id, name: String(r.name ?? ''), avatarAt: (r.avatarAt as string | null) ?? null }, family: !!r.family, friend: !!r.friend, items: [], unseen: 0, lastAt: '' };
-    p.items.push({ ...item(r), viewed: !!r.viewed });
+    p.items.push({ ...item(r), viewed: !!r.viewed, liked: !!r.liked });
     if (!r.viewed) p.unseen++;
     p.lastAt = r.created_at as string;
     people.set(id, p);
@@ -184,8 +187,31 @@ app.get('/api/status/:id/viewers', c => {
   const me = c.get('user').id as number;
   const s = one(`SELECT id FROM statuses s WHERE id = ? AND user_id = ? AND ${LIVE}`, Number(c.req.param('id')), me);
   if (!s) return c.json({ error: 'not_found' }, 404);
-  return c.json(all(`SELECT u.id, u.name, ${photoSql(me, 'u')} AS avatarAt, v.viewed_at AS viewedAt
-      FROM status_views v JOIN users u ON u.id = v.viewer_id WHERE v.status_id = ? ORDER BY v.viewed_at DESC`, s.id));
+  return c.json(all(`SELECT u.id, u.name, ${photoSql(me, 'u')} AS avatarAt, v.viewed_at AS viewedAt, v.liked_at IS NOT NULL AS liked
+      FROM status_views v JOIN users u ON u.id = v.viewer_id WHERE v.status_id = ? ORDER BY v.viewed_at DESC`, s.id).map(r => ({ ...r, liked: !!r.liked })));
+});
+
+/**
+ * The heart (WhatsApp's status like): private, no counter for anyone but the poster, who sees it in the viewers list
+ * and is told "<name> liked your status". Liking counts as having seen it. A like taken back tells no one.
+ */
+app.post('/api/status/:id/like', async c => {
+  const u = c.get('user');
+  const s = reachable(Number(c.req.param('id')), u.id);
+  if (!s || s.owner === u.id) return c.json({ error: 'not_found' }, 404);
+  const b = await c.req.json().catch(() => ({}));
+  const on = b.on !== false;
+  const was = one('SELECT liked_at FROM status_views WHERE status_id = ? AND viewer_id = ?', s.id, u.id)?.liked_at ?? null;
+  run('INSERT OR IGNORE INTO status_views (status_id, viewer_id) VALUES (?, ?)', s.id, u.id);
+  run(`UPDATE status_views SET liked_at = ${on ? "COALESCE(liked_at, datetime('now'))" : 'NULL'} WHERE status_id = ? AND viewer_id = ?`, s.id, u.id);
+  live.publishTo([s.owner as number], { t: 'status_view', id: s.id });
+  if (on && !was && !(await limited(`status-like-push:${u.id}:${s.owner}`, 10, 3600_000))) {
+    const owner = one('SELECT lang FROM users WHERE id = ?', s.owner);
+    const name = String(u.name ?? '');
+    const body = textLang(owner?.lang) === 'en' ? `${name} liked your status` : `أعجب ${name} بحالتك`;
+    void pushToUser(s.owner as number, { title: 'Tamtim', body, circle: 0, tag: `status-like-${s.id}`, url: '/#/updates' }).catch(() => 0);
+  }
+  return c.json({ ok: true, liked: on });
 });
 
 /**

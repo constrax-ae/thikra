@@ -360,6 +360,7 @@
  "GET /api/status/:id/thumb",
  "POST /api/status/:id/view",
  "GET /api/status/:id/viewers",
+ "POST /api/status/:id/like",
  "POST /api/status/:id/reply",
  "DELETE /api/status/:id",
  "ALL /api/*",
