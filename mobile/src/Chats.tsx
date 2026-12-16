@@ -58,9 +58,10 @@ const KIND_ICON: Record<string, IconName> = { image: 'image-fill', video: 'video
 /** One chat row. Memoised: the list refreshes every few seconds and unchanged rows should not redraw. */
 /** An encrypted chat's last message, read on this phone (the server only knows that there is one). */
 type DevicePreview = { text: string; kind: string; userId: number | null };
+let memPreviews: { user?: number; rows: Record<number, DevicePreview>; read: boolean } = { rows: {}, read: false };
 const kindWord = (k: string) => (k === 'deleted' ? t.deletedPreview : k === 'voice' ? t.voice : k === 'image' ? t.photo : k === 'video' ? t.attachVideo : k === 'file' ? t.attachFile : cardWord(k));
 
-const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref, selected }: { c: Chat; dp?: DevicePreview; meId?: number; typing?: string; onOpen: (c: Chat) => void; onMenu: (c: Chat) => void; /** Android: picked by a long press, with the top bar's actions on it. */ selected?: boolean; /** Given in the list itself, where a row can be swiped. */ onPref?: (c: Chat, body: object) => void }) {
+const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, onPref, selected }: { c: Chat; dp?: DevicePreview; /** This phone has not read its encrypted chats' last lines yet. */ reading?: boolean; meId?: number; typing?: string; onOpen: (c: Chat) => void; onMenu: (c: Chat) => void; /** Android: picked by a long press, with the top bar's actions on it. */ selected?: boolean; /** Given in the list itself, where a row can be swiped. */ onPref?: (c: Chat, body: object) => void }) {
   const p = usePalette();
   const unread = c.unread > 0 || !!c.markedUnread;
   const enc = c.lastKind === 'encrypted';
@@ -95,6 +96,9 @@ const Row = memo(function Row({ c, dp, meId, typing, onOpen, onMenu, onPref, sel
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 4, minWidth: 0 }}>
             {typing ? (
               <Txt color="green" numberOfLines={1} style={{ flex: 1, fontSize: 15, lineHeight: 20 }}>{typing}</Txt>
+            ) : enc && !dp && reading ? (
+              // Being read on this phone: a soft line where the words will be, not a lock and "New message".
+              <View style={{ marginTop: 5, height: 12, width: '58%', borderRadius: 6, backgroundColor: p.line, opacity: 0.7 }} />
             ) : !c.lastKind ? (
               // Nothing said yet: a one-to-one chat invites the first word (its "2 members" told nobody anything); a group says who is in it.
               <Txt color="muted" numberOfLines={1} style={{ fontSize: 15, lineHeight: 20 }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`}</Txt>
@@ -235,7 +239,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const [muting, setMuting] = useState(false);   // the row menu's second step: for how long
   const { e2ee } = useE2ee();
   const typersOf = useTyping(me?.id ?? 0);
-  const [devicePreview, setDevicePreview] = useState<Record<number, DevicePreview>>({});
+  // Kept for as long as the app runs (in memory only: the decrypted lines are not written outside the sealed store),
+  // so coming back to the list never flashes. `readOnce`: until this phone has read them, a row shows a soft placeholder
+  // line, not a lock and "New message".
+  const [devicePreview, setDevicePreview] = useState<Record<number, DevicePreview>>(() => (memPreviews.user === me?.id ? memPreviews.rows : {}));
+  const [readOnce, setReadOnce] = useState(() => memPreviews.user === me?.id && memPreviews.read);
+  // If this phone cannot read them (encryption not set up yet), the placeholder gives way to the usual words.
+  useEffect(() => { if (readOnce) return; const tm = setTimeout(() => setReadOnce(true), 4000); return () => clearTimeout(tm); }, [readOnce]);
 
   const load = useCallback(async () => {
     try {
@@ -288,14 +298,31 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
     if (!e2ee || !list) return;
     let on = true;
     const refresh = async () => {
-      const out: Record<number, DevicePreview> = {};
-      for (const c of list.filter(x => x.encrypted).slice(0, 30)) {
-        let pv = await e2ee.preview(c.id).catch(() => null);
+      const chats = list.filter(x => x.encrypted).slice(0, 30);
+      const keep = (next: Record<number, DevicePreview>) => { memPreviews = { user: me?.id, rows: next, read: true }; return next; };
+      const put = (id: number, pv: { text: string; kind: string; userId: number | null }) =>
+        setDevicePreview(cur => keep({ ...cur, [id]: { text: pv.text, kind: pv.kind, userId: pv.userId } }));
+      // First what this phone already read (quick, all at once); then, one chat at a time, any with something newer
+      // fetched and decrypted, each shown as soon as it is read (one slow chat used to hold back every other line).
+      const behind: Chat[] = [];
+      const known = await Promise.all(chats.map(c => e2ee.preview(c.id).catch(() => null)));
+      if (!on) return;
+      const first: Record<number, DevicePreview> = {};
+      chats.forEach((c, i) => {
+        const pv = known[i];
+        if (pv) first[c.id] = { text: pv.text, kind: pv.kind, userId: pv.userId };
         const stale = !!pv?.at && !!c.lastAt && toDate(c.lastAt).getTime() > toDate(pv.at).getTime() + 1000;
-        if ((!pv && c.lastKind) || stale) { await e2ee.history(c.id, `after=0&limit=${stale ? 10 : 30}`).catch(() => []); pv = await e2ee.preview(c.id).catch(() => null); }
-        if (pv) out[c.id] = { text: pv.text, kind: pv.kind, userId: pv.userId };
+        if ((!pv && c.lastKind) || stale) behind.push(c);
+      });
+      setDevicePreview(cur => keep({ ...cur, ...first }));
+      setReadOnce(true);
+      for (const c of behind) {
+        if (!on) return;
+        const stale = !!known[chats.indexOf(c)];
+        await e2ee.history(c.id, `after=0&limit=${stale ? 10 : 30}`).catch(() => []);
+        const pv = await e2ee.preview(c.id).catch(() => null);
+        if (on && pv) put(c.id, pv);
       }
-      if (on) setDevicePreview(out);
     };
     void refresh();
     const off = onChatChange(() => { void refresh(); });
@@ -590,7 +617,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           <SectionLabel style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 2 }}>{item.text}</SectionLabel>
         ) : item.k === 'chat' ? (
           // Every row at once, as WhatsApp draws its list: no fade or stagger, which read as the list arriving piece by piece.
-          <Row c={item.c} dp={devicePreview[item.c.id]} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={ios ? onOpen : onOpenRow} onMenu={ios ? setMenu : pickRow} onPref={rowPref} selected={!ios && sel.includes(item.c.id)} />
+          <Row c={item.c} dp={devicePreview[item.c.id]} reading={!readOnce} meId={me?.id} typing={typingLabel(typersOf(item.c.id), t, item.c.kind !== 'direct')} onOpen={ios ? onOpen : onOpenRow} onMenu={ios ? setMenu : pickRow} onPref={rowPref} selected={!ios && sel.includes(item.c.id)} />
         ) : (
           <Pressable onPress={() => openPerson(item.person)} accessibilityRole="button"
             style={({ pressed }) => [s.row, pressed && { backgroundColor: p.pressed }]}>
@@ -618,7 +645,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       <LockGate open={gate !== null} otherDevice={lockedChats.length > 0} onClose={() => setGate(null)}
         onDone={() => { const g = gate; setGate(null); if (g === 'folder') setTimeout(() => setFolder(true), 450); else if (g) void pref(g, { locked: true }); }} />
       <LockedFolder open={folder && unlocked} chats={lockedChats} onClose={() => setFolder(false)} onOpen={c => { setFolder(false); onOpen(c); }}
-        renderRow={c => <Row c={c} dp={devicePreview[c.id]} meId={me?.id} typing={typingLabel(typersOf(c.id), t, c.kind !== 'direct')}
+        renderRow={c => <Row c={c} dp={devicePreview[c.id]} reading={!readOnce} meId={me?.id} typing={typingLabel(typersOf(c.id), t, c.kind !== 'direct')}
           onOpen={x => { setFolder(false); setTimeout(() => onOpen(x), 280); }} onMenu={setMenu} />}>
         {inFolder && menuSheet}
       </LockedFolder>
