@@ -198,5 +198,8 @@
  "stDeleteBody": "所有能看到它的人都将看不到它。",
  "stPosted": "状态已分享",
  "stLasts": "24 小时后消失",
- "stBg": "背景颜色"
+ "stBg": "背景颜色",
+ "ffHere": "你有 {n} 位联系人在使用 Tamtim",
+ "ffHereBody": "打个招呼，或邀请其他家人加入。",
+ "ffShareLink": "分享邀请链接"
 }

@@ -198,5 +198,8 @@
  "stDeleteBody": "Den tas bort för alla som kunde se den.",
  "stPosted": "Status delad",
  "stLasts": "Försvinner efter 24 timmar",
- "stBg": "Bakgrundsfärg"
+ "stBg": "Bakgrundsfärg",
+ "ffHere": "{n} av dina kontakter finns på Tamtim",
+ "ffHereBody": "Säg hej, eller bjud in resten av familjen.",
+ "ffShareLink": "Dela inbjudningslänk"
 }

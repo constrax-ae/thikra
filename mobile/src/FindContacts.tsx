@@ -7,7 +7,7 @@
 // good): the Contacts screen and Settings > Notifications keep their own ways in. The web's FindContacts, same words.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Storage } from 'expo-sqlite/kv-store';
 import { getPermissionsAsync as contactsPermission } from 'expo-contacts';
@@ -21,7 +21,8 @@ import { toast } from './feedback';
 import { t } from './i18n';
 import { openChat } from './nav';
 import { enablePush } from './push';
-import { Avatar, Muted, Txt } from './ui';
+import { Avatar, Field, Muted, Txt } from './ui';
+import { Icon } from './icons';
 import { font, space, usePalette } from './theme';
 
 const contactsKey = (userId: number) => `findContacts.${userId}`;
@@ -43,6 +44,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const [away, setAway] = useState<Unknown[]>([]);
   const [busy, setBusy] = useState(false);
   const [limited, setLimited] = useState(false);
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     if (!userId) return;
@@ -109,13 +111,18 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   }
 
   if (!found) return null;
+  const needle = q.trim().toLowerCase();
+  const digits = needle.replace(/\D/g, '');
+  const hit = (name: string, number: string) => !needle || name.toLowerCase().includes(needle) || (!!digits && number.replace(/\D/g, '').includes(digits));
+  const shownHere = here.filter(k => hit(`${k.contactName} ${k.name}`, k.e164));
+  const shownAway = away.filter(x => hit(x.name, x.raw));
   const inviteText = t.contacts.inviteText.replace('{link}', API_URL);
   return (
     <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={closeFound} statusBarTranslucent>
       <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: Platform.OS === 'ios' ? 0 : inset.top, paddingBottom: Math.max(inset.bottom, space.lg) }}>
 
           <>
-            {/* WhatsApp's sheet bar: the title in the middle, Done in the corner. */}
+            {/* The sheet's bar: the title in the middle, Done in the corner. */}
             <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
               <View style={{ flex: 1 }} />
               <Text accessibilityRole="header" numberOfLines={1} style={{ ...font.bold, fontSize: 17, color: p.ink }}>{t.findCt.title}</Text>
@@ -125,31 +132,46 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
                 </Pressable>
               </View>
             </View>
-            <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
+            {/* As WhatsApp's contacts sheet: the search first, then one action row, then the people. */}
+            <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+              <Field icon="search" value={q} onChange={setQ} placeholder={t.contacts.searchPh} clearable onCard />
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
               {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
-              <Section title={t.findCt.onTamtim.replace('{n}', String(here.length))}>
+              {!needle && (
+                <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+                  <Pressable onPress={() => { void Share.share({ message: inviteText }); }} accessibilityRole="button"
+                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, minHeight: 58, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="link" size={19} color={p.onSoft} />
+                    </View>
+                    <Txt style={{ flex: 1, fontSize: 17 }}>{t.ffShareLink}</Txt>
+                  </Pressable>
+                </View>
+              )}
+
+              <Section title={t.contacts.onTamtim}>
                 {here.length === 0
                   ? <Muted style={{ padding: space.lg, fontSize: 15, lineHeight: 21 }}>{t.firstNoneHere}</Muted>
-                  : here.map((k, i) => (
-                    <View key={k.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
+                  : shownHere.length === 0 ? <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>
+                  : shownHere.map((k, i) => (
+                    // A tap on the person opens the chat, as in WhatsApp's list: no button needed.
+                    <Pressable key={k.id} onPress={() => { void chat(k); }} accessibilityRole="button" accessibilityLabel={`${t.findCt.chat} ${k.contactName}`}
+                      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
                       <Avatar name={k.name} size={44} photo={avatarSource(k.id, k.avatarAt)} />
-                      <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingEnd: space.lg,
-                        borderBottomWidth: i < here.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Txt numberOfLines={1} style={{ fontSize: 17 }}>{k.contactName}</Txt>
-                          {k.name !== k.contactName && <Muted numberOfLines={1}>{k.name}</Muted>}
-                        </View>
-                        <Pressable onPress={() => { void chat(k); }} accessibilityRole="button" accessibilityLabel={`${t.findCt.chat} ${k.contactName}`} hitSlop={6}
-                          style={({ pressed }) => ({ height: 34, paddingHorizontal: 16, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? p.pressed : p.greenSoft })}>
-                          <Txt weight="medium" style={{ color: p.onSoft }}>{t.findCt.chat}</Txt>
-                        </Pressable>
+                      <View style={{ flex: 1, minWidth: 0, minHeight: 62, justifyContent: 'center', paddingEnd: space.lg,
+                        borderBottomWidth: i < shownHere.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
+                        <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{k.contactName}</Txt>
+                        <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{k.name !== k.contactName ? k.name : k.e164}</Muted>
                       </View>
-                    </View>
+                    </Pressable>
                   ))}
               </Section>
+
               {away.length > 0 && (
                 <Section title={t.firstInvite}>
-                  {away.slice(0, 200).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+                  {shownAway.slice(0, 200).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
+                  {shownAway.length === 0 && <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>}
                 </Section>
               )}
             </ScrollView>
@@ -164,7 +186,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   const p = usePalette();
   return (
     <View style={{ gap: 7 }}>
-      <Muted style={{ fontSize: 13.5, paddingHorizontal: space.lg, ...font.medium }}>{title}</Muted>
+      <Muted style={{ fontSize: 13, letterSpacing: 0.4, textTransform: 'uppercase', paddingHorizontal: space.lg, ...font.medium }}>{title}</Muted>
       <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>{children}</View>
     </View>
   );

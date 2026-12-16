@@ -198,5 +198,8 @@
  "stDeleteBody": "Hij verdwijnt voor iedereen die hem kon zien.",
  "stPosted": "Status gedeeld",
  "stLasts": "Verdwijnt na 24 uur",
- "stBg": "Achtergrondkleur"
+ "stBg": "Achtergrondkleur",
+ "ffHere": "{n} van je contacten zitten op Tamtim",
+ "ffHereBody": "Zeg hallo of nodig de rest van je familie uit.",
+ "ffShareLink": "Uitnodigingslink delen"
 }

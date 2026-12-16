@@ -198,5 +198,8 @@
  "stDeleteBody": "Viene rimosso per tutti quelli che potevano vederlo.",
  "stPosted": "Stato condiviso",
  "stLasts": "Scompare dopo 24 ore",
- "stBg": "Colore di sfondo"
+ "stBg": "Colore di sfondo",
+ "ffHere": "{n} dei tuoi contatti sono su Tamtim",
+ "ffHereBody": "Saluta, o invita il resto della tua famiglia.",
+ "ffShareLink": "Condividi il link di invito"
 }

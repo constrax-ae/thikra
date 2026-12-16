@@ -198,5 +198,8 @@
  "stDeleteBody": "Zniknie u wszystkich, którzy mogli go zobaczyć.",
  "stPosted": "Status udostępniony",
  "stLasts": "Znika po 24 godzinach",
- "stBg": "Kolor tła"
+ "stBg": "Kolor tła",
+ "ffHere": "{n} Twoich kontaktów jest w Tamtim",
+ "ffHereBody": "Przywitaj się lub zaproś resztę rodziny.",
+ "ffShareLink": "Udostępnij link z zaproszeniem"
 }

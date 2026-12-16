@@ -198,5 +198,8 @@
  "stDeleteBody": "Il est retiré pour tous ceux qui pouvaient le voir.",
  "stPosted": "Statut partagé",
  "stLasts": "Disparaît après 24 heures",
- "stBg": "Couleur de fond"
+ "stBg": "Couleur de fond",
+ "ffHere": "{n} de vos contacts sont sur Tamtim",
+ "ffHereBody": "Dites bonjour, ou invitez le reste de votre famille.",
+ "ffShareLink": "Partager le lien d’invitation"
 }
