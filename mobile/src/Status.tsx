@@ -508,8 +508,11 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         {/* The bars, then who and when. */}
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, paddingTop: inset.top + 6, paddingHorizontal: space.sm }} pointerEvents="box-none">
           <View style={{ flexDirection: 'row', gap: 4 }}>
+            {/* Watched bars full, the current one filling, the rest empty. The key changes with that state, so a bar
+                that stops being the current one is drawn fresh: still tied to the running animation, it was emptied
+                again when the next status reset it to the start. */}
             {person.items.map((_, i) => (
-              <View key={i} style={{ flex: 1, height: 2.5, borderRadius: 2, backgroundColor: '#ffffff55', overflow: 'hidden' }}>
+              <View key={`${who}-${i}-${i < at ? 'done' : i > at ? 'next' : 'now'}`} style={{ flex: 1, height: 2.5, borderRadius: 2, backgroundColor: '#ffffff55', overflow: 'hidden' }}>
                 <Animated.View style={{ height: '100%', width: '100%', backgroundColor: '#fff', transformOrigin: isRtl ? 'right' : 'left',
                   transform: [{ scaleX: i < at ? 1 : i > at ? 0 : progress }] }} />
               </View>
