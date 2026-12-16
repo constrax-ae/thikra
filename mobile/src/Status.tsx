@@ -14,7 +14,9 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { Storage } from 'expo-sqlite/kv-store';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { api, apiForm, avatarSource, sessionHeaders } from './api';
+import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
+import { openDirect } from './e2ee';
+import { openChat } from './nav';
 import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
@@ -450,6 +452,22 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
     hold(true);
     setViewers(await api<NonNullable<typeof viewers>>(`/status/${item.id}/viewers`).catch(() => []));
   }
+  /** Their contact info: the info page of the one-to-one chat (the one already there, or one started now). */
+  async function openProfile(userId: number) {
+    hold(true);
+    try {
+      const pick = (rows: Chat[]) => rows.find(c => c.kind === 'direct' && c.peerId === userId && !c.request) ?? rows.find(c => c.kind === 'direct' && c.peerId === userId);
+      let chat = pick(await api<Chat[]>('/circles'));
+      if (!chat) {
+        const { id } = await openDirect({ userId });
+        chat = (await api<Chat[]>('/circles')).find(c => c.id === id);
+      }
+      if (!chat) throw new Error('no chat');
+      const target = chat;
+      onClose();
+      setTimeout(() => openChat({ ...target, openInfo: true }), Platform.OS === 'ios' ? 350 : 50);
+    } catch { toast(t.failed); hold(false); }
+  }
   // Asked inside the viewer itself. iOS's own alert closed this full-screen window along with it (Cancel or not),
   // and the app's confirm sheet cannot open over it.
   const [asking, setAsking] = useState(false);
@@ -501,11 +519,16 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.close} hitSlop={10} style={{ width: 32, alignItems: 'center' }}>
               <Icon name="x" size={24} color="#fff" />
             </Pressable>
-            <Avatar name={person.user.name} size={36} photo={avatarSource(person.user.id, person.user.avatarAt)} />
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ ...font.bold, fontSize: 16, color: '#fff' }}>{mine ? t.stMine : person.user.name}</Text>
-              <Text style={{ ...font.regular, fontSize: 13, color: '#ffffffcc' }}>{ago(item.createdAt)}</Text>
-            </View>
+            {/* Their picture and name open their contact info, as in WhatsApp. */}
+            <Pressable onPress={mine ? undefined : () => { void openProfile(person.user.id); }} disabled={mine} accessibilityRole={mine ? undefined : 'button'}
+              accessibilityLabel={mine ? undefined : `${t.contactInfo}, ${person.user.name}`} hitSlop={6}
+              style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, opacity: pressed ? 0.7 : 1 })}>
+              <Avatar name={person.user.name} size={36} photo={avatarSource(person.user.id, person.user.avatarAt)} />
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={{ ...font.bold, fontSize: 16, color: '#fff' }}>{mine ? t.stMine : person.user.name}</Text>
+                <Text style={{ ...font.regular, fontSize: 13, color: '#ffffffcc' }}>{ago(item.createdAt)}</Text>
+              </View>
+            </Pressable>
             {mine && (
               <Pressable onPress={remove} accessibilityRole="button" accessibilityLabel={t.stDelete} hitSlop={10} style={{ padding: 6 }}>
                 <Icon name="trash" size={21} color="#fff" />

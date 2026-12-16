@@ -53,12 +53,13 @@ export function encryptOldChat(circleId: number): boolean {
   return true;
 }
 
-/** Switch every chat that may switch. Returns what was switched and what was left, with why. */
-export function encryptOldChats(): { switched: number[]; left: Array<{ id: number; why: Skip }> } {
-  const switched: number[] = [], left: Array<{ id: number; why: Skip }> = [];
+/** Switch every chat that may switch, except the ones listed. Returns what was switched and what was left, with why. */
+export function encryptOldChats(except: number[] = []): { switched: number[]; left: Array<{ id: number; why: Skip | 'kept' }> } {
+  const switched: number[] = [], left: Array<{ id: number; why: Skip | 'kept' }> = [];
   if (!e2eeEnabled()) return { switched, left };
   for (const c of oldChats()) {
     if (c.skip) { left.push({ id: c.id, why: c.skip }); continue; }
+    if (except.includes(c.id)) { left.push({ id: c.id, why: 'kept' }); continue; }   // the owner asked to keep these readable for now (a demo's chats)
     if (encryptOldChat(c.id)) switched.push(c.id);
   }
   return { switched, left };

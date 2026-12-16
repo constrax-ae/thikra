@@ -71,3 +71,12 @@ test('nothing switches on a server with encryption off', () => {
   finally { process.env.THIKRA_E2EE = '1'; }
   assert.equal(enc(id).encrypted, 0);
 });
+
+test('chats the owner listed stay readable for now', () => {
+  const g = user(10), h = user(11);
+  const keep = directChat(g, h).id, go = directChat(g, a).id;
+  const r = encryptOldChats([keep]);
+  assert.ok(r.switched.includes(go));
+  assert.ok(r.left.some(x => x.id === keep && x.why === 'kept'));
+  assert.equal(enc(keep).encrypted, 0);
+});
