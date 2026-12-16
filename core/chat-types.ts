@@ -33,7 +33,9 @@ export type Card =
   | { type: 'sticker'; pack: string; id: string }
   | { type: 'contact'; name: string; phones: string[] }
   | { type: 'location'; lat: number; lng: number; accuracy: number | null; label: string | null }
-  | { type: 'live'; lat: number; lng: number; accuracy: number | null; until: string; ended: boolean; at: string };
+  | { type: 'live'; lat: number; lng: number; accuracy: number | null; until: string; ended: boolean; at: string }
+  /** A reply to someone's status (WhatsApp's): the status as it was, carried in the message so it still shows after the 24 hours. */
+  | { type: 'status'; owner: number; name: string; kind: 'text' | 'image' | 'video'; text: string; bg: string | null; thumb: string | null };
 export interface LinkPreview { url: string; title: string; description: string; site: string; image: string | null }
 /** For the author of a message: everyone else in the chat, in exactly one of the three lists. `at` is null for receipts from before times were stored. */
 export interface MessageInfo { readBy: Array<{ id: number; name: string; at: string | null }>; deliveredTo: Array<{ id: number; name: string; at: string | null }>; pending: Array<{ id: number; name: string }> }

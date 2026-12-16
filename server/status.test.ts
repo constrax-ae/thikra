@@ -187,7 +187,20 @@ test('a reply to a status reaches its poster in their one-to-one chat, quoting t
   assert.equal(r.status, 201);
   const msgs = (await call(me.cookie, `/api/circles/${r.json.circleId}/messages?after=0`)).json as any[];
   const last = msgs[msgs.length - 1];
-  assert.equal(last.body, '↩ “Eid Mubarak to everyone”\nKhair Mubarak 😍', 'the poster gets the quote and the words');
+  assert.equal(last.body, 'Khair Mubarak 😍', 'the words, as they were typed');
+  assert.deepEqual(last.card, { type: 'status', owner: me.id, name: 'Poster', kind: 'text', text: 'Eid Mubarak to everyone', bg: 'teal', thumb: null },
+    'the status quoted above them, made by the server from the status itself (it stays after the 24 hours)');
+  // A photo status: the small picture comes from the phone, and only a small JPEG is taken.
+  const form = new FormData();
+  form.append('file', new File([Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5b0000000049454e44ae426082', 'hex')], 'p.png', { type: 'image/png' }));
+  form.append('audience', 'family');
+  const pic = { json: await (await app.request('/api/status/media', { method: 'POST', headers: { cookie: me.cookie }, body: form })).json() as any };
+  const tiny = 'data:image/jpeg;base64,' + Buffer.from('jpeg').toString('base64');
+  await call(mum.cookie, `/api/status/${pic.json.id}/reply`, 'POST', { body: 'Lovely', thumb: tiny });
+  await call(mum.cookie, `/api/status/${pic.json.id}/reply`, 'POST', { body: 'Again', thumb: '<svg onload=alert(1)>' });
+  const two = ((await call(me.cookie, `/api/circles/${r.json.circleId}/messages?after=0`)).json as any[]).slice(-2);
+  assert.equal(two[0].card.kind, 'image'); assert.equal(two[0].card.thumb, tiny);
+  assert.equal(two[1].card.thumb, null, 'anything but a small JPEG is dropped');
   assert.equal((await call(stranger.cookie, `/api/status/${id}/reply`, 'POST', { body: 'hi' })).status, 404, 'a stranger cannot answer what they cannot see');
   assert.equal((await call(me.cookie, `/api/status/${id}/reply`, 'POST', { body: 'me' })).status, 404, 'nor the poster their own');
   assert.equal((await call(mum.cookie, `/api/status/${id}/reply`, 'POST', { body: '  ' })).status, 400);

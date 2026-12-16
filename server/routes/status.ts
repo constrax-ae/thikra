@@ -1,5 +1,5 @@
 import { app } from '../app.ts';
-import { all, one, run } from '../db.ts';
+import { all, one, run, type Row } from '../db.ts';
 import { blobs } from '../storage.ts';
 import { sniff } from '../sniff.ts';
 import { live } from '../live.ts';
@@ -220,6 +220,13 @@ app.post('/api/status/:id/like', async c => {
  * who may see the status can answer it. When the two only have an end-to-end encrypted chat, the server cannot write
  * into it: it says so with that chat's id, and the phone opens it for the reply to be sent there.
  */
+/** A status as a reply card carries it: who posted it, its kind, its words (shortened), its colour. */
+function statusCard(s: Row, thumb: string | null) {
+  const name = String(one('SELECT name FROM users WHERE id = ?', s.owner)?.name ?? '');
+  const words = String(s.body ?? '').replace(/\s+/g, ' ').trim();
+  return { owner: s.owner as number, name, kind: s.kind as string, text: words.length > 300 ? `${words.slice(0, 299)}…` : words, bg: s.kind === 'text' ? (s.bg as string | null) ?? null : null, thumb };
+}
+
 app.post('/api/status/:id/reply', async c => {
   const u = c.get('user');
   const s = reachable(Number(c.req.param('id')), u.id);
@@ -238,10 +245,13 @@ app.post('/api/status/:id/reply', async c => {
     if (sealed) return c.json({ error: 'encrypted_chat', circleId: sealed.id }, 409);
   }
   const chat = plain ? { id: plain.id as number } : directChat(u.id, owner, false);
-  const what = s.kind === 'text' ? String(s.body ?? '') : s.body ? `${s.kind === 'video' ? '🎥' : '📷'} ${s.body}` : (s.kind === 'video' ? '🎥' : '📷');
-  const quote = what.length > 80 ? `${what.slice(0, 79)}…` : what;
+  // WhatsApp's status reply: the words, with the status quoted above them in a card (who, "Status", the caption, a small
+  // picture). The card is made here from the status itself; only its picture comes from the phone, which has the photo
+  // open, and it is checked to be a small JPEG. It stays with the message after the status is gone.
+  const thumb = typeof b.thumb === 'string' && b.thumb.length <= 40_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.thumb) && s.kind !== 'text' ? b.thumb : null;
+  const card = statusCard(s, thumb);
   try {
-    const sent = sendText(chat.id, u.id, `↩ “${quote}”\n${words}`, null);
+    const sent = sendText(chat.id, u.id, words, null, null, 0, undefined, undefined, { type: 'status', data: card });
     return c.json({ id: sent.id, circleId: chat.id }, 201);
   } catch (e: any) {
     if (e?.code === 'blocked') return c.json({ error: 'blocked' }, 403);

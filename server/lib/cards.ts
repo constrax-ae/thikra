@@ -7,14 +7,16 @@ import { isEncrypted } from './e2ee.ts';
 // One envelope for all of them: the message is a normal message (ordered, synced, replied to, deleted like any other) and ONE row
 // beside it says what it carries. The server never reads a message's text to build a card: the sender's device names it.
 
-export type CardType = 'link' | 'gif' | 'sticker' | 'contact' | 'location' | 'live';
+export type CardType = 'link' | 'gif' | 'sticker' | 'contact' | 'location' | 'live' | 'status';
 export type Card =
   | { type: 'link'; url: string; title: string; description: string; site: string; image: number | null }
   | { type: 'gif'; provider: string; title: string }
   | { type: 'sticker'; pack: string; id: string }
   | { type: 'contact'; name: string; phones: string[] }
   | { type: 'location'; lat: number; lng: number; accuracy: number | null; label: string | null }
-  | { type: 'live'; lat: number; lng: number; accuracy: number | null; until: string; ended: boolean; at: string };
+  | { type: 'live'; lat: number; lng: number; accuracy: number | null; until: string; ended: boolean; at: string }
+  /** A reply to someone's status: made by the server from the status itself (only the small picture comes from the phone). */
+  | { type: 'status'; owner: number; name: string; kind: 'text' | 'image' | 'video'; text: string; bg: string | null; thumb: string | null };
 
 /** How long a live location may run for. */
 export const LIVE_MINUTES = [15, 60, 480];

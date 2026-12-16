@@ -6,7 +6,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import Reanimated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Svg, { Circle } from 'react-native-svg';
@@ -18,6 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
 import { getE2ee, openDirect } from './e2ee';
 import { openChat } from './nav';
+import { savedChats } from './chatCache';
 import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
@@ -26,7 +26,7 @@ import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
 import { Avatar, Chip, Muted, Sheet, Txt } from './ui';
-import { font, space, usePalette } from './theme';
+import { NATIVE_DRIVER, font, space, usePalette } from './theme';
 import { TAB_SPACE } from './Tabs';
 
 export type Audience = 'family' | 'friends' | 'all';
@@ -40,9 +40,21 @@ interface Feed { mine: StatusItem[]; feed: StatusPerson[] }
 type Filter = 'all' | 'family' | 'friends';
 
 /** The colours a text status sits on (the server keeps the key). */
-export const BACKGROUNDS: Record<string, string> = {
-  green: '#1b7a4b', teal: '#0f7380', blue: '#2b57a6', purple: '#6a4c9c', rose: '#a8355a', amber: '#a86d12', slate: '#3b4652',
-};
+import { BACKGROUNDS } from './statusColors';
+export { BACKGROUNDS };
+
+/** A photo status as a small picture for a reply's quote (a few kilobytes, carried in the message). */
+async function statusThumb(id: number): Promise<string | null> {
+  try {
+    const { File, Paths } = await import('expo-file-system');
+    const { ImageManipulator, SaveFormat } = await import('expo-image-manipulator');
+    const file = new File(Paths.cache, `status-${id}.jpg`);
+    if (!file.exists) await File.downloadFileAsync(`${API_URL}/api/status/${id}/media`, file, { headers: sessionHeaders() ?? {} });
+    const img = await ImageManipulator.manipulate(file.uri).resize({ width: 140 }).renderAsync();
+    const out = await img.saveAsync({ compress: 0.5, format: SaveFormat.JPEG, base64: true });
+    return out.base64 && out.base64.length <= 38_000 ? `data:image/jpeg;base64,${out.base64}` : null;
+  } catch { return null; }
+}
 const BG_KEYS = Object.keys(BACKGROUNDS);
 const KEY = 'tamtim.status';
 const AUD_KEY = 'tamtim.status.audience';
@@ -387,6 +399,11 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const [kbGap, setKbGap] = useState(0);
   const [reply, setReply] = useState<ReplyState | null>(null);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The pill fades in, and out before it goes (a layout-animation fade never ran inside this full-screen modal).
+  const pillFade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reply === 'sent' || reply === 'failed') { pillFade.setValue(0); Animated.timing(pillFade, { toValue: 1, duration: 160, useNativeDriver: NATIVE_DRIVER }).start(); }
+  }, [reply, pillFade]);
   useEffect(() => () => clearTimeout(replyTimer.current), []);
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', e => setKbGap(e.endCoordinates.height));
@@ -546,13 +563,13 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
 
         {/* How a reply is getting on, on the status itself (a toast would sit behind this screen). It floats under the
             header, so nothing on the status moves when it comes and goes. */}
-        {reply && (
-          <Reanimated.View key={reply} entering={FadeIn.duration(160)} exiting={FadeOut.duration(200)} pointerEvents="none" accessibilityLiveRegion="polite"
-            style={{ position: 'absolute', top: inset.top + 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8,
+        {reply && reply !== 'sending' && (
+          <Animated.View pointerEvents="none" accessibilityLiveRegion="polite"
+            style={{ opacity: pillFade, transform: [{ translateY: pillFade.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }], position: 'absolute', top: inset.top + 64, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8,
               paddingHorizontal: 14, height: 34, borderRadius: 17, backgroundColor: reply === 'failed' ? '#b3261ee6' : '#000000b3' }}>
-            {reply === 'sending' ? <ActivityIndicator size="small" color="#fff" /> : <Icon name={reply === 'sent' ? 'check' : 'x'} size={16} color="#fff" />}
-            <Text style={{ color: '#fff', fontSize: 14, ...font.medium }}>{reply === 'sending' ? t.tick.sending : reply === 'sent' ? t.stReplySent : t.tick.failed}</Text>
-          </Reanimated.View>
+            <Icon name={reply === 'sent' ? 'check' : 'x'} size={16} color="#fff" />
+            <Text style={{ color: '#fff', fontSize: 14, ...font.medium }}>{reply === 'sent' ? t.stReplySent : t.tick.failed}</Text>
+          </Animated.View>
         )}
 
         {/* A photo's caption; on my own, who saw it. */}
@@ -563,14 +580,16 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             </View>
           )}
           {!mine && person.user.id !== meId && (
-            <ReplyBar key={item.id} statusId={item.id} quote={item.kind === 'text' ? item.body ?? '' : `${item.kind === 'video' ? '🎥' : '📷'}${item.body ? ` ${item.body}` : ''}`}
+            <ReplyBar key={item.id} status={item} ownerId={person.user.id} ownerName={person.user.name} meId={meId}
               liked={!!item.liked} bottomGap={kbGap}
               onFocus={() => hold(true)} onBlur={() => hold(false)}
               onReply={state => {
                 clearTimeout(replyTimer.current);
                 setReply(state);
-                if (state === 'sending') hold(true);
-                else { hold(false); replyTimer.current = setTimeout(() => setReply(null), state === 'sent' ? 1800 : 3200); }
+                if (state === 'sending') { hold(true); setReply(null); return; }
+                // Not sent with the keyboard still up: the status stays paused while they try again.
+                if (state === 'sent' || !kbGap) hold(false);
+                replyTimer.current = setTimeout(() => Animated.timing(pillFade, { toValue: 0, duration: 200, useNativeDriver: NATIVE_DRIVER }).start(() => setReply(null)), state === 'sent' ? 1500 : 3200);
               }} onLiked={on => { item.liked = on; }}
               onEncrypted={circleId => { onClose(); setTimeout(() => router.push({ pathname: '/chat/[id]', params: { id: String(circleId) } }), 350); }} />
           )}
@@ -608,7 +627,7 @@ const QUICK = ['😍', '😂', '🙏'];
  * send button. A reply or reaction reaches the poster in their chat; the heart is a like, shown to them alone.
  */
 type ReplyState = 'sending' | 'sent' | 'failed';
-function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, onBlur, onReply, onLiked, onEncrypted }: { statusId: number; /** The status in a few words, as the server quotes it. */ quote: string; liked: boolean; bottomGap: number;
+function ReplyBar({ status, ownerId, ownerName, meId, liked: likedAtFirst, bottomGap, onFocus, onBlur, onReply, onLiked, onEncrypted }: { status: StatusItem; ownerId: number; ownerName: string; meId?: number; liked: boolean; bottomGap: number;
   onFocus: () => void; onBlur: () => void; /** How the reply is getting on, shown on the status itself. */ onReply: (state: ReplyState) => void; onLiked: (on: boolean) => void; onEncrypted: (circleId: number) => void }) {
   const p = usePalette();
   const [text, setText] = useState('');
@@ -619,32 +638,43 @@ function ReplyBar({ statusId, quote, liked: likedAtFirst, bottomGap, onFocus, on
   const pop = useRef(new Animated.Value(0)).current;
   const beat = useRef(new Animated.Value(1)).current;
   const sending = useRef(false);
+  const statusId = status.id;
+  // The photo's small picture for the quote, made while they look at it, so sending does not wait on it.
+  const thumb = useRef<Promise<string | null> | null>(null);
+  useEffect(() => { if (status.kind === 'image') thumb.current = statusThumb(status.id); }, [status.id, status.kind]);
   async function send(body: string) {
     const words = body.trim();
     if (!words || sending.current) return;
-    // As in WhatsApp the box empties at once and the status says how the reply is getting on: an encrypted reply
-    // takes a moment, and a spinner on a button alone looked like nothing was happening.
-    sending.current = true; setBusy(true);
-    onReply('sending'); setText(''); Keyboard.dismiss();
-    // A typed reply comes back into the box to try again; a quick reaction does not.
-    const failed = () => { setText(cur => cur || (QUICK.includes(words) ? '' : words)); onReply('failed'); };
-    try {
-      await api(`/status/${statusId}/reply`, { body: { body: words } });
-      onReply('sent');
-    } catch (e) {
-      const err = e as { code?: string; data?: { circleId?: number } };
-      const circleId = err.code === 'encrypted_chat' ? err.data?.circleId : undefined;
-      if (!circleId) { failed(); return; }
-      // Their chat is end-to-end encrypted: the server cannot write the reply into it, so this phone encrypts and
-      // sends it there itself, with the same quote of the status in front.
+    // As in WhatsApp: the send button spins while it goes, then the box empties and the status says it was sent.
+    sending.current = true; setBusy(true); onReply('sending');
+    const done = () => { setText(''); Keyboard.dismiss(); onReply('sent'); };
+    const pic = thumb.current ? await Promise.race([thumb.current, new Promise<null>(r => setTimeout(() => r(null), 1500))]) : null;
+    // In the chat the reply is the words with the status quoted above them (who, "Status", the caption, the picture).
+    const said = (status.body ?? '').replace(/\s+/g, ' ').trim();
+    const card = { type: 'status' as const, owner: ownerId, name: ownerName, kind: status.kind, text: said.length > 300 ? `${said.slice(0, 299)}…` : said,
+      bg: status.kind === 'text' ? status.bg ?? null : null, thumb: pic };
+    // Into an end-to-end encrypted chat the phone seals the reply itself (the server cannot write there). The chat list
+    // on this phone already says which kind the chat with them is, so an encrypted one does not wait on the server's
+    // refusal first; the server chooses the same way (their plain chat if there is one).
+    const sealed = async (circleId: number) => {
       const device = getE2ee();
       if (!device) { onReply('failed'); onEncrypted(circleId); return; }   // encryption not set up on this phone: the chat shows how
-      try {
-        const q = quote.length > 80 ? `${quote.slice(0, 79)}…` : quote;
-        await device.sendText(circleId, `↩ “${q}”\n${words}`);
-        onReply('sent');
-      } catch { failed(); }
-    } finally { sending.current = false; setBusy(false); }
+      await device.sendText(circleId, words, { card });
+      done();
+    };
+    try {
+      const mineChats = (savedChats(meId) ?? []).filter(c => c.kind === 'direct' && c.peerId === ownerId);
+      const encrypted = !mineChats.some(c => !c.encrypted) ? mineChats.find(c => c.encrypted) : undefined;
+      if (encrypted) await sealed(encrypted.id);
+      else {
+        try { await api(`/status/${statusId}/reply`, { body: { body: words, thumb: pic } }); done(); }
+        catch (e) {
+          const err = e as { code?: string; data?: { circleId?: number } };
+          if (err.code === 'encrypted_chat' && err.data?.circleId) await sealed(err.data.circleId); else throw e;
+        }
+      }
+    } catch { onReply('failed'); }   // the words stay in the box to try again
+    finally { sending.current = false; setBusy(false); }
   }
   function react(e: string) {
     setBurst(e); pop.setValue(0);

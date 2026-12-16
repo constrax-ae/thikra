@@ -18,6 +18,7 @@ import { toast } from './feedback';
 import { openWeb } from './browser';
 import { locale, ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
+import { BACKGROUNDS } from './statusColors';
 import { isSharing, onShareChange, stopSharing } from './livelocation';
 import { Sheet } from './ui';
 import { elevation, font, radius, space, usePalette, type Palette } from './theme';
@@ -341,4 +342,39 @@ export function useLinkPreview(link: string | null, on: boolean, circleId: numbe
     return () => { gone = true; clearTimeout(timer); };
   }, [link, on, dismissed, circleId]);
   return { found: found && found.asked === link ? found : null, dismiss: () => setDismissed(link) };
+}
+
+/**
+ * A reply to a status, as WhatsApp shows it: a quote above the words, with a coloured bar, "Name · Status", the caption
+ * (a camera or video mark before it) and the picture, or for a text status its colour with its words, at the end.
+ */
+export function StatusQuote({ card, mine, meId, p, k = 1 }: { card: Extract<Card, { type: 'status' }>; mine: boolean; meId: number; p: Palette; k?: number }) {
+  const who = card.owner === meId ? t.you : card.name;
+  const words = card.text || (card.kind === 'video' ? t.attachVideo : card.kind === 'image' ? t.photo : '');
+  const side = 52;
+  return (
+    <View accessible accessibilityLabel={`${who} · ${t.stTitle}: ${words}`}
+      // Wide enough for "Name · Status" and two lines of the caption: a short reply ("😍") must not squeeze it.
+      style={{ flexDirection: 'row', minWidth: Math.round(236 * k), minHeight: side, marginBottom: 6, borderRadius: radius.sm, overflow: 'hidden', borderStartWidth: 4, borderStartColor: p.green,
+        backgroundColor: mine ? '#0000000d' : p.greenSoft }}>
+      <View style={{ flex: 1, paddingHorizontal: space.sm, paddingVertical: 5, justifyContent: 'center', gap: 1 }}>
+        <Text numberOfLines={1} style={{ fontSize: Math.round(13 * k), ...font.heavy, color: p.green }}>{who} · {t.stTitle}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {card.kind !== 'text' && <Icon name={card.kind === 'video' ? 'video' : 'camera'} size={Math.round(14 * k)} color={p.muted} />}
+          <Text numberOfLines={2} style={[{ flexShrink: 1, fontSize: Math.round(13.5 * k), lineHeight: Math.round(18 * k), ...font.regular, color: p.muted }, alignOwn(words)]}>{words}</Text>
+        </View>
+      </View>
+      {card.thumb ? (
+        <Image source={{ uri: card.thumb }} style={{ width: side, alignSelf: 'stretch' }} resizeMode="cover" accessibilityIgnoresInvertColors />
+      ) : card.kind === 'text' ? (
+        <View style={{ width: side, alignSelf: 'stretch', backgroundColor: BACKGROUNDS[card.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', padding: 4 }}>
+          <Text numberOfLines={3} style={{ color: '#fff', fontSize: 7.5, lineHeight: 9, textAlign: 'center', ...font.bold }}>{card.text}</Text>
+        </View>
+      ) : (
+        <View style={{ width: side, alignSelf: 'stretch', backgroundColor: '#00000026', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={card.kind === 'video' ? 'video' : 'image'} size={20} color={p.muted} />
+        </View>
+      )}
+    </View>
+  );
 }

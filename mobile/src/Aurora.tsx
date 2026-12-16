@@ -5,15 +5,16 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { motionOn } from './prefs';
-import { NATIVE_DRIVER } from './theme';
 
 /** The splash and hero colour: the brand green, a shade deeper so the cream logo glows on it. Also the native splash's. */
 export const BRAND_DEEP = '#103529';
 
-const loop = (v: Animated.Value, ms: number, easing = Easing.inOut(Easing.sin), delay = 0) => Animated.loop(Animated.sequence([
+// Endless loops run on the native driver where they can: driven from JavaScript, the Memory card's background (its drift
+// and 22 twinkles, on a tab that stays mounted) kept the JS thread busy for good, and everything else waited behind it.
+const loop = (v: Animated.Value, ms: number, easing = Easing.inOut(Easing.sin), delay = 0, native = true) => Animated.loop(Animated.sequence([
   Animated.delay(delay),
-  Animated.timing(v, { toValue: 1, duration: ms, easing, useNativeDriver: NATIVE_DRIVER }),
-  Animated.timing(v, { toValue: 0, duration: ms, easing, useNativeDriver: NATIVE_DRIVER }),
+  Animated.timing(v, { toValue: 1, duration: ms, easing, useNativeDriver: native }),
+  Animated.timing(v, { toValue: 0, duration: ms, easing, useNativeDriver: native }),
 ]));
 
 /** Fills its parent. `intro` (0 → 1) lets the splash fade the lights in; the sign-in screen leaves it at 1. */
@@ -22,10 +23,11 @@ export function Aurora({ intro }: { intro?: Animated.Value }) {
   const drift = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!motionOn()) return;
-    const l = loop(drift, 9000);
+    // With the sign-in screen's fade-in (`intro`, run from JavaScript) on the same views, the drift stays on JavaScript too.
+    const l = loop(drift, 9000, undefined, 0, !intro);
     l.start();
     return () => l.stop();
-  }, [drift]);
+  }, [drift, intro]);
   const lights = intro ?? 1;
   const blob = (id: string, color: string, size: number, x: [number, number], y: [number, number], o: number) => (
     <Animated.View pointerEvents="none" style={{ position: 'absolute', width: size, height: size, opacity: lights,

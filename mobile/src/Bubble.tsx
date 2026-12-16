@@ -10,7 +10,7 @@ import { Formatted } from './Formatted';
 import { VoiceNote } from './Voice';
 import { PollBubble } from './Poll';
 import { StickerView } from './Stickers';
-import { ContactCard, LinkCard, LiveCard, LocationCard, previewsOn } from './Cards';
+import { ContactCard, LinkCard, LiveCard, LocationCard, StatusQuote, previewsOn } from './Cards';
 import { ViewOnceBubble } from './ViewOnce';
 import { openEncryptedFile, useEncryptedImage } from './media';
 import { Icon } from './icons';
@@ -172,7 +172,7 @@ export const Bubble = memo(function Bubble(
   // Short words share their line with the time, as in WhatsApp: the text ends in an unseen copy of the time, which keeps
   // just the room it needs, and the real one is drawn over it. Only where the words end on the time's own side: Arabic in
   // an English layout (or the other way round) ends under it, so there the time takes a line of its own.
-  const plainText = !!msg.body && !isVoice && !msg.viewOnce && !msg.undecryptable && !msg.waiting && !msg.poll && (!msg.card || msg.card.type === 'link');
+  const plainText = !!msg.body && !isVoice && !msg.viewOnce && !msg.undecryptable && !msg.waiting && !msg.poll && (!msg.card || msg.card.type === 'link' || msg.card.type === 'status');
   const side = (x: string | undefined) => startsRtl(x) ?? I18nManager.isRTL;
   const inline = plainText && !upload && !(msg.card?.type === 'link' && previewsOn()) && side(msg.body) === I18nManager.isRTL && side(msg.body.split('\n').filter(x => x.trim()).pop()) === I18nManager.isRTL;
   const gap = '\u00a0';
@@ -222,6 +222,9 @@ export const Bubble = memo(function Bubble(
             </Text>
           </Pressable>
         )}
+
+        {/* A reply to a status: the status quoted above the words. */}
+        {msg.card?.type === 'status' && !msg.deleted && <StatusQuote card={msg.card} mine={mine} meId={meId} p={p} k={k} />}
 
         {/* Photos at full size: the 320px thumbnail is visibly soft at bubble width on a phone screen. */}
         {images.length > 0 && (

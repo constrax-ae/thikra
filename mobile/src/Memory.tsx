@@ -28,7 +28,7 @@ import { cardWord, locale, t } from './i18n';
 import { Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
-import { elevation, font, radius, space, usePalette, NATIVE_DRIVER } from './theme';
+import { elevation, font, radius, space, usePalette } from './theme';
 
 export interface Entry {
   id: number; title: string; summary: string; category: string | null;
@@ -282,8 +282,8 @@ function AgentDot({ on }: { on: boolean }) {
   useEffect(() => {
     if (!on || !moving) { v.setValue(1); return; }   // off, or animations off: a steady dot
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(v, { toValue: 0.35, duration: 900, useNativeDriver: NATIVE_DRIVER }),
-      Animated.timing(v, { toValue: 1, duration: 900, useNativeDriver: NATIVE_DRIVER }),
+      Animated.timing(v, { toValue: 0.35, duration: 900, useNativeDriver: true }),   // endless: kept off the JS thread
+      Animated.timing(v, { toValue: 1, duration: 900, useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();

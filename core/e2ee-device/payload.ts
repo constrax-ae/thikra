@@ -56,6 +56,9 @@ function validCard(c: any): boolean {
     case 'sticker': return str(c.pack, 100) && str(c.id, 100);
     case 'contact': return str(c.name, 200) && Array.isArray(c.phones) && c.phones.length <= 10 && c.phones.every((x: unknown) => str(x, 40));
     case 'location': return Number.isFinite(c.lat) && Number.isFinite(c.lng) && Math.abs(c.lat) <= 90 && Math.abs(c.lng) <= 180 && (c.accuracy == null || Number.isFinite(c.accuracy)) && (c.label == null || str(c.label, 200));
+    // A status reply: the status as the replier saw it. Shown as a quote only (words and a small JPEG, never a link).
+    case 'status': return Number.isInteger(c.owner) && c.owner > 0 && str(c.name, 200) && ['text', 'image', 'video'].includes(c.kind) && str(c.text, 700)
+      && (c.bg == null || (typeof c.bg === 'string' && /^[a-z0-9-]{1,20}$/i.test(c.bg))) && (c.thumb == null || (typeof c.thumb === 'string' && c.thumb.length <= LIMITS.thumb && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(c.thumb)));
     default: return false;   // a GIF card needs the server: not allowed here
   }
 }

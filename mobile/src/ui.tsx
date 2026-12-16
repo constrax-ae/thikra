@@ -491,8 +491,8 @@ export function Skeleton({ height = 16, width = '100%', radius: r = radius.sm }:
   useEffect(() => {
     if (!moving) { v.setValue(0.6); return; }   // animations off: a still placeholder
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(v, { toValue: 0.9, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
-      Animated.timing(v, { toValue: 0.45, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
+      Animated.timing(v, { toValue: 0.9, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),   // endless: kept off the JS thread
+      Animated.timing(v, { toValue: 0.45, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
@@ -678,8 +678,8 @@ export function HeroArt({ icon = 'group', size = 1 }: { icon?: IconName; size?: 
   useEffect(() => {
     if (!moving) { pulse.setValue(0.8); return; }
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: NATIVE_DRIVER }),
-      Animated.timing(pulse, { toValue: 0.45, duration: 900, useNativeDriver: NATIVE_DRIVER }),
+      Animated.timing(pulse, { toValue: 1, duration: 900, useNativeDriver: true }),   // endless: kept off the JS thread
+      Animated.timing(pulse, { toValue: 0.45, duration: 900, useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();

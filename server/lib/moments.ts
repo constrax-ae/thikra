@@ -8,7 +8,7 @@ import { count, log, timed } from '../metrics.ts';
 import { isReadOnly } from '../billing.ts';
 import { today } from '../app.ts';
 import { storeMentions } from './polls.ts';
-import { attachLinkPreview } from './cards.ts';
+import { attachLinkPreview, storeCard, type CardType } from './cards.ts';
 import { EncryptedChat, isEncrypted } from './e2ee.ts';
 
 // ---- moments and conflicts ----------------------------------------------------------
@@ -85,7 +85,8 @@ export function blockedInDirect(circleId: number, userId: number): boolean {
       WHERE o.circle_id = ? AND o.user_id != ? LIMIT 1`, userId, userId, circleId, userId);
 }
 /** Shared by the HTTP route and the WebSocket gateway, so both behave identically. */
-export function sendText(circleId: number, userId: number, body: string, clientMsgId: string | null, replyTo: number | null = null, forwardCount = 0, mentions?: unknown, preview?: unknown) {
+export function sendText(circleId: number, userId: number, body: string, clientMsgId: string | null, replyTo: number | null = null, forwardCount = 0, mentions?: unknown, preview?: unknown,
+  card?: { type: CardType; data: Record<string, unknown> }) {
   if (isEncrypted(circleId)) throw new EncryptedChat();   // an encrypted chat takes only ciphertext (POST /api/circles/:id/e2ee/messages)
   if (blockedInDirect(circleId, userId)) throw Object.assign(new Error('blocked'), { code: 'blocked' });
   // A reply must quote a message of this same circle; anything else is silently sent as a plain message.
@@ -95,6 +96,7 @@ export function sendText(circleId: number, userId: number, body: string, clientM
   if (sent.duplicate) { count('send_duplicate'); return sent; }
   count('send_ok');
   storeMentions(circleId, sent.id, userId, mentions);
+  if (card) storeCard(sent.id, card.type, card.data);   // before the message is announced, so the live frame and the push carry it
   if (preview !== undefined && preview !== null) attachLinkPreview(circleId, sent.id, userId, body, preview);   // the link card the sender's device asked for   // before the message is announced, so the push and the live frame carry them
   // The sender has obviously seen their own chat up to here: moves their marks silently (no event, it would only be noise).
   run('UPDATE circle_members SET read_seq = MAX(read_seq, ?), delivered_seq = MAX(delivered_seq, ?) WHERE circle_id = ? AND user_id = ?', sent.seq, sent.seq, circleId, userId);
