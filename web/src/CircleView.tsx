@@ -2192,7 +2192,7 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
     } catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); setBusy(''); }
   }
   return (
-    <section aria-label={group ? t.req.groupTitle : t.req.title} className="mt-2 rounded-2xl bg-card border border-line elevated-1 p-4 animate-fade-in">
+    <section aria-label={group ? t.req.groupTitle : t.req.title} className="mt-2 mb-[max(0.75rem,env(safe-area-inset-bottom))] rounded-2xl bg-card border border-line elevated-1 p-4 animate-fade-in">
       <div className="flex items-start gap-3">
         <span aria-hidden className="w-10 h-10 rounded-xl bg-gold/15 text-gold-dark flex items-center justify-center shrink-0"><Icon name={group ? 'group' : 'envelope'} className="w-5 h-5" /></span>
         <div className="min-w-0">
