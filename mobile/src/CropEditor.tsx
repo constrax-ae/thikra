@@ -2,7 +2,8 @@
 // frame to move it, drag a corner to resize it; "Whole photo" resets it, "Crop photo" keeps it. The result is a rectangle
 // in the photo's own pixels (after any rotation), which preparePhoto() applies when the photo is sent.
 import { useMemo, useRef, useState } from 'react';
-import { Image, Modal, PanResponder, Pressable, StatusBar, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Modal, PanResponder, Pressable, StatusBar, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from './i18n';
 import { font, radius, space } from './theme';

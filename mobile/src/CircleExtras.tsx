@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, type CircleDetail } from './api';
 import { iso, t, ltr } from './i18n';

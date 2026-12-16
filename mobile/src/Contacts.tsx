@@ -7,7 +7,8 @@
 //
 // The address book never leaves the phone: see src/addressBook.ts for what is sent and what is not.
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, Share, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Image, Linking, Platform, Pressable, ScrollView, SectionList, Share, StyleSheet, View } from 'react-native';
+import { TextInput } from './Text';
 import * as ImagePicker from 'expo-image-picker';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -25,7 +26,7 @@ import { Icon, type IconName } from './icons';
 import { preparePhoto } from './media';
 import { openChat } from './nav';
 import { Avatar, Button, Field, Group, Muted, PageBar, Row, Sheet, SheetRow, Txt } from './ui';
-import { font, space, usePalette } from './theme';
+import { cardEdge, font, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
 /** How many people the server takes in one "add members" call (server/routes/contacts.ts). */
@@ -419,7 +420,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: p.inset }} contentContainerStyle={{ flexGrow: 1, padding: space.lg, gap: space.xl, paddingBottom: Math.max(inset.bottom, space.lg) }}>
             {/* WhatsApp's: the photo and the name together in one white card, no underline. */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 14, backgroundColor: p.card }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 14, backgroundColor: p.card, ...cardEdge(p) }}>
               <Pressable onPress={() => { void pickPhoto(); }} accessibilityRole="button" accessibilityLabel={t.changePhoto} style={{ width: 56, height: 56, borderRadius: 28, overflow: 'hidden', backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}>
                 {photo ? <Image source={{ uri: photo.uri }} style={{ width: 56, height: 56 }} /> : <Icon name="camera" size={24} color={p.muted} />}
               </Pressable>

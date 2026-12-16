@@ -3,7 +3,8 @@
 // viewer shows it, and closing ends it. In an encrypted chat it is decrypted only when opened, into a temporary file
 // that is deleted when the viewer closes (never kept in the cache like other photos).
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StatusBar, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, StatusBar, View } from 'react-native';
+import { Text } from './Text';
 import { allowScreenshots, blockScreenshots } from './screenGuard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { File, Paths } from 'expo-file-system';

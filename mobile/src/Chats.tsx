@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { BackHandler, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { BackHandler, FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Text, TextInput } from './Text';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Notices } from './Notices';
 import { FindContacts } from './FindContacts';

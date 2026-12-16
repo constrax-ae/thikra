@@ -4,7 +4,8 @@
 // encrypted messages from this device (core e2ee engine: sendPoll / vote); the server never sees them.
 import { useState } from 'react';
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { api, ApiError, type Msg } from './api';
 import { getE2ee } from './e2ee';
 import { askConfirm, toast } from './feedback';
@@ -105,7 +106,9 @@ export function PollComposer({ open, circleId, enc, onClose, onSent }: { open: b
       reset(); onSent(); onClose();
     } catch (e) { fail(e); setBusy(false); }
   }
-  const field = { minHeight: 48, paddingHorizontal: space.lg, paddingVertical: 12, fontSize: 17, ...font.regular, color: p.ink } as const;
+  // On Android the page and the group are both plain white (WhatsApp for Android), so each field has a line under it.
+  const field = { minHeight: 48, paddingHorizontal: space.lg, paddingVertical: 12, fontSize: 17, ...font.regular, color: p.ink,
+    ...(Platform.OS === 'android' ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line } : {}) } as const;
   return (
     <Page open={open} onClose={() => { reset(); onClose(); }} title={t.newPoll} action={t.send} onAction={() => { void create(); }} off={!ready} busy={busy}>
       <Group title={t.pollQuestion}>

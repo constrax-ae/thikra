@@ -3,7 +3,8 @@
 // hide everything but the photo, a pull down to close, who sent it and when, and the chat's other photos in a strip. Photos of an encrypted chat show the decrypted original from this phone's cache.
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { useImmersive } from './immersive';
-import { ActivityIndicator, Alert, Animated, FlatList, I18nManager, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Animated, FlatList, I18nManager, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { mediaSource, openFile, type Attachment } from './api';

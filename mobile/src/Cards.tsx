@@ -4,7 +4,8 @@
 // to the phone's contacts through the share sheet (a .vcf file).
 import { useEffect, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Image, Linking, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Platform, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { router } from 'expo-router';
 import * as Contacts from 'expo-contacts';
 import * as Location from 'expo-location';

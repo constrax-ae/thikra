@@ -4,7 +4,8 @@ import { alignOwn } from './textDir';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, type Chat, type CircleDetail, type Me, type Msg, mediaSource } from './api';
@@ -712,8 +713,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         <View style={{ alignSelf: mineDel ? 'flex-end' : 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
                           paddingHorizontal: 10, paddingVertical: 7, borderRadius: ios ? 16 : 12, maxWidth: '80%', backgroundColor: mineDel ? p.mine : p.other }}>
                           <Icon name="ban" size={15} color={mineDel ? p.mineMuted : p.muted} />
-                          {/* No italic on Android: Tajawal has none, the slant is faked and Android then measures the line short. */}
-                          <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: Platform.OS === 'ios' ? 'italic' : 'normal' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
+                                                    <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: 'italic' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
                         </View>
                       </View>
                     );

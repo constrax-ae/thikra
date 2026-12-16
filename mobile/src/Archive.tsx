@@ -8,7 +8,7 @@ import { Avatar, Badge, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSk
 import { Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
-import { radius, space, usePalette } from './theme';
+import { cardEdge, radius, space, usePalette } from './theme';
 
 export interface Entry {
   id: number; title: string; summary: string; category: string | null;
@@ -69,7 +69,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
 
       {/* The family story in one row: the book, the year, and the way to read it. */}
       <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg + 2,
-        backgroundColor: p.card }]}>
+        backgroundColor: p.card, ...cardEdge(p) }]}>
         <IconTile name="book" size={44} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Txt weight="medium" numberOfLines={1}>{detail?.storyTitle || t.storyHead}</Txt>
@@ -111,7 +111,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={list === null ? <TimelineSkeleton rows={3} /> : (
-          <View style={{ borderRadius: 14, backgroundColor: p.card }}>
+          <View style={{ borderRadius: 14, backgroundColor: p.card, ...cardEdge(p) }}>
             <EmptyState art icon="archive" title={q.trim() ? t.chatNoMatch : t.archEmptyTitle}
               body={q.trim() ? undefined : detail?.agentActive ? t.emptyArchive : t.archiveAgentOff} />
           </View>
@@ -136,7 +136,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                   <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
                 </View>
                 <Pressable onLongPress={manager && !e.protected ? () => remove(e) : undefined} delayLongPress={400}
-                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm }]}>
+                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm, ...cardEdge(p) }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 }}>
                     {!!e.category && (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 24, borderRadius: 12, backgroundColor: p.greenSoft }}>

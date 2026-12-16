@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { parseWhatsApp, type ParsedChat } from '../../core/whatsapp.ts';

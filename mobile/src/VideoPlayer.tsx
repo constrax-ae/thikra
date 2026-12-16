@@ -3,7 +3,8 @@
 // the server with this person's session.
 import { useEffect, useState } from 'react';
 import { useImmersive } from './immersive';
-import { ActivityIndicator, Modal, Platform, Pressable, StatusBar, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, StatusBar, View } from 'react-native';
+import { Text } from './Text';
 import { useIsDark } from './theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';

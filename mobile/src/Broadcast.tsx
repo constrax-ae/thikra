@@ -3,7 +3,8 @@
 // ENCRYPTED private chat with each person, encrypted on this phone one by one, never to a readable chat. A retry after a
 // failure uses the same ids, so nobody gets the message twice.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
 import { useE2ee } from './e2ee';
@@ -11,7 +12,7 @@ import { askConfirm } from './feedback';
 import { t } from './i18n';
 import { Icon } from './icons';
 import { Avatar, PageBar } from './ui';
-import { font, radius, space, usePalette } from './theme';
+import { cardEdge, font, radius, space, usePalette } from './theme';
 
 interface ListRow { id: number; name: string; count: number }
 interface Person { id: number; name: string; via?: string }
@@ -87,7 +88,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
   }
 
   const title = view.kind === 'edit' ? (view.id === null ? t.priv.broadcastNew : name || t.priv.broadcast) : view.kind === 'send' ? view.name : t.priv.broadcast;
-  const field = { borderRadius: 12, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.card } as const;
+  const field = { borderRadius: 12, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.card, ...cardEdge(p) } as const;
   const primary = (label: string, onPress: () => void, disabled?: boolean, icon?: 'send' | 'check') => (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
       style={({ pressed }) => [{ flex: 1, minHeight: 52, borderRadius: 26, backgroundColor: p.brand, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.45 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }]}>
@@ -113,7 +114,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
           {!lists && <ActivityIndicator color={p.green} style={{ marginVertical: space.lg }} />}
           {lists && lists.length === 0 && <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', paddingVertical: space.lg }}>{t.priv.broadcastEmpty}</Text>}
-          {!!lists?.length && <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>{lists.map((l, i) => (
+          {!!lists?.length && <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden', ...cardEdge(p) }}>{lists.map((l, i) => (
             <View key={l.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, minHeight: 64,
               borderTopWidth: i ? StyleSheet.hairlineWidth : 0, borderTopColor: p.line }}>
               <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={20} color={p.muted} /></View>
@@ -141,7 +142,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
           <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.priv.broadcastName} placeholderTextColor={p.muted} accessibilityLabel={t.priv.broadcastName} style={[field, { minHeight: 50 }]} />
           <Text style={{ ...font.regular, fontSize: 14, color: p.muted, marginTop: space.sm, paddingHorizontal: space.xs }}>{t.priv.broadcastPeople}{pick.length ? ` · ${pick.length}` : ''}</Text>
           {people.length === 0 && <Text style={{ ...font.regular, fontSize: 14, color: p.muted }}>{t.priv.broadcastNoOne}</Text>}
-          <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+          <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden', ...cardEdge(p) }}>
             {people.map((x, i) => {
               const on = pick.includes(x.id), full = !on && pick.length >= 100;
               return (

@@ -2,7 +2,8 @@
 // in the message box (with the saved skin tone, if it has tones). A long press on an emoji that has tones opens a row
 // above the grid: the plain one and five tones; tapping one sends it and remembers the tone on this phone.
 import { useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { Storage } from 'expo-sqlite/kv-store';
 import { EMOJI_GROUPS, TONES, addRecent, applyTone, readTone, withTone, type EmojiItem } from '../../core/emoji';
 import { t } from './i18n';

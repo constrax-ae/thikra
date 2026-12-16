@@ -4,7 +4,8 @@
 //  - Last seen: everyone / my family / nobody (hide yours and you do not see others').
 //  - Where you are signed in: every session, when it was last used; end one, sign out here, or end all others.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { api, ApiError, type Me } from './api';
 import { askConfirm, toast } from './feedback';
 import { t, locale } from './i18n';

@@ -1,12 +1,13 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
 import { useMotion } from './prefs';
-import { dur, elevation, font, move, radius, space, useIsDark, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
+import { cardEdge, dur, elevation, font, move, radius, space, useIsDark, useText, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 
 /**
  * The controls every screen shares — the phone's copy of the web's design system
@@ -293,7 +294,7 @@ export function Silhouette({ size, many }: { size: number; many?: boolean }) {
 
 export function Card({ children, style, padded = true }: { children: ReactNode; style?: StyleProp<ViewStyle>; padded?: boolean }) {
   const p = usePalette();
-  return <View style={[{ backgroundColor: p.card, borderRadius: 14 }, padded && { padding: space.lg }, style]}>{children}</View>;
+  return <View style={[{ backgroundColor: p.card, borderRadius: 14, ...cardEdge(p) }, padded && { padding: space.lg }, style]}>{children}</View>;
 }
 
 /** A small uppercase heading over a group of rows ("MY FAMILY"). */
@@ -306,10 +307,11 @@ export function SectionLabel({ children, style }: { children: ReactNode; style?:
  * with thin lines between its rows; on Android the rows run the full width with space between blocks.
  */
 /**
- * Android settings pages: WhatsApp for Android draws them as one plain list on the page, with a thin line between blocks
- * and grey headings, instead of bands. Wrapped round Settings and its inner pages; contact info keeps its bands.
+ * Android: WhatsApp for Android draws every page as one plain white list, with a thin line between blocks and grey
+ * headings, never grey bands. That is the default there now (the client's choice, 16 Dec 2026: one background on every
+ * screen); this wrapper stays for the places that name it.
  */
-const PlainCtx = createContext(false);
+const PlainCtx = createContext(Platform.OS === 'android');
 export function PlainGroups({ children }: { children: ReactNode }) {
   return <PlainCtx.Provider value={Platform.OS === 'android'}>{children}</PlainCtx.Provider>;
 }

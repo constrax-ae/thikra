@@ -1,7 +1,8 @@
 // Chat lists: the filters a person makes for themselves ("Siblings", "School run"), the web's Lists.tsx. They are private:
 // the server keeps them per person, nobody is told a list exists, and taking a chat out of a list does nothing to the chat.
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { TextInput } from './Text';
 import { api, ApiError, type Chat } from './api';
 import { askConfirm } from './feedback';
 import { Icon } from './icons';

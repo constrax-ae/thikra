@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, Platform, Pressable, TextInput, View } from 'react-native';
+import { Animated, Keyboard, Platform, Pressable, View } from 'react-native';
+import { MAX_SCALE, TextInput } from './Text';
 import type { ComponentRef } from 'react';
 import { font, move, usePalette } from './theme';
 
@@ -66,7 +67,7 @@ function Box({ digit, active, invalid, secure, gap }: { digit: string; active: b
   return (
     <View style={{ width: 34, height: 52, marginStart: gap ? 18 : 0, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2,
       borderBottomColor: invalid ? p.danger : active ? p.focus : digit ? p.muted : p.line }}>
-      <Animated.Text style={{ fontSize: 28, ...font.medium, color: invalid ? p.danger : p.ink, transform: [{ scale: pop }] }}>{digit && secure ? '•' : digit}</Animated.Text>
+      <Animated.Text maxFontSizeMultiplier={MAX_SCALE} style={{ fontSize: 28, ...font.medium, color: invalid ? p.danger : p.ink, transform: [{ scale: pop }] }}>{digit && secure ? '•' : digit}</Animated.Text>
     </View>
   );
 }

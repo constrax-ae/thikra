@@ -13,7 +13,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { alignOwn } from './textDir';
 import Reanimated, { useAnimatedStyle, useFrameCallback, useSharedValue } from 'react-native-reanimated';
-import { Animated, Easing, I18nManager, PanResponder, Pressable, Text, View } from 'react-native';
+import { Animated, Easing, I18nManager, PanResponder, Pressable, View } from 'react-native';
+import { Text } from './Text';
 import { useAudioPlayer, type AudioPlayer, type AudioSource } from 'expo-audio';
 import { useQuietStatus } from './audioStatus';
 import { Storage } from 'expo-sqlite/kv-store';

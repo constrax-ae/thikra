@@ -3,7 +3,8 @@
 //    time, a 6-digit PIN is chosen (typed twice) and stays on this phone.
 //  - LockedFolder: once open, the locked chats; tap one to open it; "Lock now" closes them again.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mediaSource, type Chat } from './api';
 import { chatLock } from './chatLock';

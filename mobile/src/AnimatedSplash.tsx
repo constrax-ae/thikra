@@ -3,6 +3,7 @@
 // the logo breathe once, and opens into the first screen. About a second; with animations off it simply goes.
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
+import { MAX_SCALE } from './Text';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { motionOn } from './prefs';
@@ -25,7 +26,7 @@ export function SplashPage({ line, scale }: { line?: Animated.Value; scale?: Ani
         <Image source={dark ? LOGO.dark : LOGO.light} style={{ width: W, height: H }} resizeMode="contain" accessibilityLabel={t.appName} />
       </Animated.View>
       {line && (
-        <Animated.Text style={{ position: 'absolute', bottom: inset.bottom + 28, left: 24, right: 24, textAlign: 'center', fontSize: 14, ...font.regular, color: p.muted, opacity: line }}>{t.tagline}</Animated.Text>
+        <Animated.Text maxFontSizeMultiplier={MAX_SCALE} style={{ position: 'absolute', bottom: inset.bottom + 28, left: 24, right: 24, textAlign: 'center', fontSize: 14, ...font.regular, color: p.muted, opacity: line }}>{t.tagline}</Animated.Text>
       )}
     </View>
   );

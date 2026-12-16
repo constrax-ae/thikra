@@ -19,7 +19,8 @@ function savedMemory(user: number | undefined): Entry[] | null {
   } catch { return null; }
 }
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Text } from './Text';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
@@ -28,7 +29,7 @@ import { cardWord, locale, t } from './i18n';
 import { Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
-import { elevation, font, radius, space, usePalette } from './theme';
+import { cardEdge, elevation, font, radius, space, usePalette } from './theme';
 
 export interface Entry {
   id: number; title: string; summary: string; category: string | null;
@@ -318,7 +319,7 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
       {noCircles ? (
         <View style={{ gap: space.lg }}>
           {/* How it comes to life, in three short steps. */}
-          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
             {([['home', t.memStep1], ['sparkle', t.memStep2], ['star', t.memStep3]] as Array<[IconName, string]>).map(([icon, line], i) => (
               <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
                 <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -347,7 +348,7 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
       ) : (
         <View style={{ gap: 7 }}>
           <Muted style={{ fontSize: 13.5, paddingHorizontal: space.lg, ...font.medium }}>{t.agentMode}</Muted>
-          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+          <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
             {circles.map((c, i) => {
               const active = on[c.id] ?? !!c.agentActive;
               const admin = c.role === 'owner' || c.role === 'admin';
@@ -389,7 +390,7 @@ function FamilyEmpty() {
   return (
     <View style={{ gap: space.xl, paddingTop: space.sm }}>
       {/* The example: one family's section, as it will look here, fading towards its foot. */}
-      <View style={{ backgroundColor: p.card, borderRadius: 18, padding: space.lg, gap: space.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={{ backgroundColor: p.card, borderRadius: 18, padding: space.lg, gap: space.md, ...cardEdge(p) }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View style={{ flex: 1 }}>{bar('46%', 14)}</View>
           <View style={{ height: 28, width: 70, borderRadius: 14, backgroundColor: p.fill }} />
@@ -416,7 +417,7 @@ function FamilyEmpty() {
       </View>
 
       {/* What a family holds, in one white block. */}
-      <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+      <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
         {items.map(([icon, title, body], i) => (
           <View key={icon} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }}>
             <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -462,7 +463,7 @@ function ExampleTimeline() {
       {rows.map(([icon, label, date, op], i) => (
         <View key={i} style={{ opacity: op, marginBottom: space.md }}>
           <View style={{ position: 'absolute', left: -21, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
-          <View style={{ backgroundColor: p.card, borderRadius: 16, padding: 14, gap: 10 }}>
+          <View style={{ backgroundColor: p.card, borderRadius: 16, padding: 14, gap: 10, ...cardEdge(p) }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 24, borderRadius: 12, backgroundColor: p.greenSoft }}>
                 <Icon name={icon} size={12} color={p.onSoft} />

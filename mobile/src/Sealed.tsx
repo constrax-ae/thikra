@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { TextInput } from './Text';
 import { hasCamera } from './Attach';
 import { askConfirm } from './feedback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

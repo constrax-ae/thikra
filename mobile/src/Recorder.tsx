@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, I18nManager, Linking, Platform, Pressable, Text, View } from 'react-native';
+import { Alert, Animated, I18nManager, Linking, Platform, Pressable, View } from 'react-native';
+import { Text } from './Text';
 import { Icon, type IconName } from './icons';
 import {
   AudioModule, RecordingPresets, setAudioModeAsync, useAudioPlayer, useAudioRecorder, useAudioRecorderState,

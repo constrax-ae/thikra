@@ -2,7 +2,8 @@
 // devices (approve a new one, remove one), linking a new phone or browser by QR code or typed code, the new-device
 // policy, the recovery code, and forgetting this phone. Same engine, same words, same rules as the web.
 import { useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { MONO, Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DeviceInfo } from '../../core/e2ee-device/engine';
 import { e2eeProblem, forgetDevice, restoreDevice, startFreshDevice, stopE2ee, useE2ee } from './e2ee';
@@ -14,7 +15,7 @@ import { useMe, useSession } from './session';
 import { Button, Card, Field, IconButton, IconTile, ListSkeleton, Muted, Picker, Txt } from './ui';
 import { radius, space, usePalette } from './theme';
 
-const mono = { fontFamily: 'Menlo', writingDirection: 'ltr' as const };
+const mono = { fontFamily: MONO, writingDirection: 'ltr' as const };
 
 export function Devices({ onBack }: { onBack: () => void }) {
   const p = usePalette();

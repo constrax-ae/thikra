@@ -2,7 +2,8 @@
 // means, and for an encrypted chat the safety number with its QR code and scanner), and the device notices the phone
 // itself writes into a chat (keys changed, a new device waiting to be added).
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { MONO, Text } from './Text';
 import type { Notice } from '../../core/e2ee-device/engine';
 import type { CircleDetail } from './api';
 import { onChatChange, useE2ee } from './e2ee';
@@ -80,7 +81,7 @@ export function ChatSecuritySheet({ open, onClose, circle, meId, encrypted }: { 
                 <Muted>{t.e2ee.safetyHelp.replace('{name}', iso(name))}</Muted>
                 <View accessibilityLabel={t.e2ee.safetyTitle} style={{ paddingVertical: space.md, borderRadius: radius.md, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }}>
                   {number ? rows(number).map((r, i) => (
-                    <Text key={i} style={{ fontFamily: 'Menlo', fontSize: 19, letterSpacing: 1.5, lineHeight: 30, textAlign: 'center', color: p.ink, writingDirection: 'ltr' }}>{ltr(r)}</Text>
+                    <Text key={i} style={{ fontFamily: MONO, fontSize: 19, letterSpacing: 1.5, lineHeight: 30, textAlign: 'center', color: p.ink, writingDirection: 'ltr' }}>{ltr(r)}</Text>
                   )) : <Text style={{ textAlign: 'center', color: p.muted }}>…</Text>}
                 </View>
                 <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 }}>
@@ -162,7 +163,7 @@ export function NoticeLine({ n, names, me, circle, onCompare }: { n: Notice; nam
         <Icon name="alert" size={16} color={p.goldDark} />
         <Txt size="small" style={{ flex: 1, lineHeight: 19 }}>{text}</Txt>
       </View>
-      {!!n.detail?.code && <Text style={{ marginStart: 24, fontFamily: 'Menlo', fontSize: 12, color: p.muted }}>{t.e2ee.deviceCode.replace('{code}', ltr(n.detail.code))}</Text>}
+      {!!n.detail?.code && <Text style={{ marginStart: 24, fontFamily: MONO, fontSize: 12, color: p.muted }}>{t.e2ee.deviceCode.replace('{code}', ltr(n.detail.code))}</Text>}
       {buttons && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginStart: 24 }}>{buttons}</View>}
     </View>
   );

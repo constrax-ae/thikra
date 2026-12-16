@@ -7,7 +7,8 @@
 // good): the Contacts screen and Settings > Notifications keep their own ways in. The web's FindContacts, same words.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Storage } from 'expo-sqlite/kv-store';
 import { getPermissionsAsync as contactsPermission } from 'expo-contacts';
@@ -23,7 +24,7 @@ import { openChat } from './nav';
 import { enablePush } from './push';
 import { Avatar, Field, Muted, Txt } from './ui';
 import { Icon } from './icons';
-import { font, space, usePalette } from './theme';
+import { cardEdge, font, space, usePalette } from './theme';
 
 const contactsKey = (userId: number) => `findContacts.${userId}`;
 const notifyKey = (userId: number) => `firstRun.notify.${userId}`;
@@ -146,7 +147,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
               contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
               {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
               {!needle && (
-                <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>
+                <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
                   <Pressable onPress={() => { void Share.share({ message: inviteText }); }} accessibilityRole="button"
                     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, minHeight: 58, backgroundColor: pressed ? p.pressed : 'transparent' })}>
                     <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -194,7 +195,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={{ gap: 7 }}>
       <Muted style={{ fontSize: 13, letterSpacing: 0.4, textTransform: 'uppercase', paddingHorizontal: space.lg, ...font.medium }}>{title}</Muted>
-      <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden' }}>{children}</View>
+      <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>{children}</View>
     </View>
   );
 }

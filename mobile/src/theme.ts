@@ -1,4 +1,4 @@
-import { Animated, useColorScheme, type TextStyle } from 'react-native';
+import { Animated, Platform, StyleSheet, useColorScheme, type TextStyle, type ViewStyle } from 'react-native';
 import { motionOn, textScale, usePrefs } from './prefs';
 
 /**
@@ -60,12 +60,27 @@ const dark: typeof light = {
 
 export type Palette = typeof light;
 
+/**
+ * Each phone's own WhatsApp: on the iPhone the settings, info and inner pages are grey (inset) with white cards, as iOS
+ * draws grouped pages; WhatsApp for Android has no grey pages, every screen is plain white with lines between its parts.
+ * So on Android the inset page is the plain one, and every screen there has the same background. Dark is one colour already.
+ */
+const androidLight: Palette = { ...light, inset: light.paper };
+const lightHere = Platform.OS === 'android' ? androidLight : light;
+
+/**
+ * The edge of a card that lies on a page. On the iPhone the grey page around it is enough; on Android the page is the
+ * card's own white, so a hairline marks it. Spread it into a card's style: `{ backgroundColor: p.card, ...cardEdge(p) }`.
+ */
+export const cardEdge = (p: Palette): ViewStyle =>
+  (Platform.OS === 'android' ? { borderWidth: StyleSheet.hairlineWidth, borderColor: p.line } : {});
+
 /** Follows the phone's setting, unless the person chose a theme for this device. */
 export function usePalette(): Palette {
   const system = useColorScheme();
   const { theme } = usePrefs();
   const isDark = theme === 'system' ? system === 'dark' : theme === 'dark';
-  return isDark ? dark : light;
+  return isDark ? dark : lightHere;
 }
 
 /** True when the dark palette is in use, for the few places that need to know. */
@@ -88,7 +103,7 @@ export function useText() {
 }
 
 /** For the few places outside a component that need a colour before render. */
-export const palettes = { light, dark };
+export const palettes = { light: lightHere, dark };
 
 // Spacing, radius and type follow the web's scale so the two apps feel like one product.
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
@@ -102,6 +117,7 @@ export const text = {
  * iPhone, Roboto (with Noto Arabic) on Android. No fontFamily is named, so the system picks it for each script, and the
  * weight says how heavy: regular 400, medium 500, bold 600 (the calm "bold" the web uses), heavy 700.
  * Spread it into a style: `{ ...font.medium, fontSize: 15 }`.
+ * Text and TextInput come from ./Text, never from react-native: it keeps every script and both phones drawn alike.
  */
 export const font = {
   regular: { fontWeight: '400' }, medium: { fontWeight: '500' }, bold: { fontWeight: '600' }, heavy: { fontWeight: '700' },

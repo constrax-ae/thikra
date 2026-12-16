@@ -2,7 +2,8 @@
 // person's colour: the phone's counterpart of web/src/Formatted.tsx, over the same parser (core/format.ts). Every piece
 // is a text node, so whatever a message contains is shown as text and never run as anything else.
 import { Fragment, type ReactNode } from 'react';
-import { Platform, Text, type TextStyle } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
+import { MONO, Text } from './Text';
 import { parseFormat, type Seg } from '../../core/format';
 import { splitLinks } from '../../core/links';
 import { splitMentions } from '../../core/mentions';
@@ -33,10 +34,10 @@ export function Formatted({ text, style, mentions = [], onLinkLongPress, onMenti
     const inner = draw(x.children);
     switch (x.style) {
       case 'b': return <Text key={k} style={{ ...font.heavy }}>{inner}</Text>;
-      // Tajawal has no italic and iOS will not slant a custom font, so italic words use the system face, which can.
-      case 'i': return <Text key={k} style={{ fontFamily: Platform.OS === 'ios' ? 'System' : undefined, fontStyle: 'italic' }}>{inner}</Text>;
+      // The phone's own font has a true italic on both systems.
+      case 'i': return <Text key={k} style={{ fontStyle: 'italic' }}>{inner}</Text>;
       case 's': return <Text key={k} style={{ textDecorationLine: 'line-through' }}>{inner}</Text>;
-      default: return <Text key={k} style={{ fontFamily: 'Menlo', fontSize: (style?.fontSize ?? 16) * 0.9, backgroundColor: `${p.ink}14`, writingDirection: 'ltr' }}>{inner}</Text>;
+      default: return <Text key={k} style={{ fontFamily: MONO, fontSize: (style?.fontSize ?? 16) * 0.9, backgroundColor: `${p.ink}14`, writingDirection: 'ltr' }}>{inner}</Text>;
     }
   });
   return <Text style={style}>{draw(parseFormat(text))}{tail}</Text>;

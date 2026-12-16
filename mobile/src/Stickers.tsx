@@ -4,7 +4,8 @@
 // encrypted message). GIF search goes through our own server; without a provider key it says so; encrypted chats
 // cannot send GIFs (the server would have to fetch them), as on the web.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Text, TextInput } from './Text';
 import { EmojiTab } from './EmojiTab';
 import { Storage } from 'expo-sqlite/kv-store';
 import { STICKER_PACKS, findSticker } from '../../core/stickers';

@@ -4,7 +4,8 @@
 //  - Draw: a finger draws in one of four inks; Undo, Clear all; "Add the drawing" burns it into the photo.
 // Boxes and lines are fractions of the photo (core/edit.ts), so the result lands in the same place at full size.
 import { useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, PanResponder, Pressable, StatusBar, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Modal, PanResponder, Pressable, StatusBar, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addPoint, dragBox, INKS, PEN, type Box, type DragMode, type Stroke } from '../../core/edit';

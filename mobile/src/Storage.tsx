@@ -9,7 +9,7 @@ import { openChatAt } from './nav';
 import { askConfirm } from './feedback';
 import { Icon } from './icons';
 import { locale, ltr, t } from './i18n';
-import { radius, space, usePalette } from './theme';
+import { cardEdge, radius, space, usePalette } from './theme';
 import { Avatar, Button, Group, Muted, Txt } from './ui';
 
 interface ChatUse { id: number; name: string; kind: string; encrypted?: number; role: string; bytes: number; imageBytes: number; videoBytes: number; voiceBytes: number; fileBytes: number; archivedBytes: number; files: number }
@@ -42,7 +42,7 @@ export function StorageByChat() {
   return (
     <View style={{ gap: space.xl, paddingBottom: space.sm }}>
       {/* Everything together: the number, one bar, and what each colour is. */}
-      <View style={{ backgroundColor: p.card, borderRadius: 14, padding: space.lg, gap: space.md }}>
+      <View style={{ backgroundColor: p.card, borderRadius: 14, padding: space.lg, gap: space.md, ...cardEdge(p) }}>
         <View>
           <Txt weight="bold" style={{ fontSize: 28, lineHeight: 35 }}>{ltr(sizeText(total))}</Txt>
           <Muted style={{ fontSize: 14 }}>{t.store.total}</Muted>

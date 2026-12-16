@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Text } from './Text';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
@@ -12,7 +13,7 @@ import { askConfirm, toast } from './feedback';
 import { Icon, type IconName } from './icons';
 import { t, locale } from './i18n';
 import { Avatar, Button, DropMenu, PageBar, Sheet, type DropItem } from './ui';
-import { dur, font, move, NATIVE_DRIVER, radius, space, usePalette } from './theme';
+import { cardEdge, dur, font, move, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 
 /**
  * What a long press on a message offers.
@@ -349,7 +350,7 @@ export function InfoSheet({ msg, onClose }: { msg: Msg | null; onClose: () => vo
   // WhatsApp's Message info: a page, the message itself on the chat's wall at the top, then who read it, who has it, and
   // who does not yet, each a group of its own with the time.
   const group = (title: string, icon: 'check-double' | 'check' | 'clock', people: Person[], tint: string) => people.length > 0 && (
-    <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden' }}>
+    <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden', ...cardEdge(p) }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: space.md, minHeight: 46 }}>
         <Icon name={icon} size={18} color={tint} />
         <Text style={{ flex: 1, ...font.medium, fontSize: 16, color: p.ink }}>{title}</Text>

@@ -1,7 +1,8 @@
 // The parts of a chat's info page (ChatInfo.tsx) that stand on their own: the invite card and how long its link lives, a
 // member's menu, deleting a group, and one photo full screen.
 import { useEffect, useRef, useState } from 'react';
-import { Image, Linking, Modal, Platform, Pressable, Share, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, Linking, Modal, Platform, Pressable, Share, View, useWindowDimensions } from 'react-native';
+import { TextInput } from './Text';
 import * as Clipboard from 'expo-clipboard';
 import { Contact } from 'expo-contacts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

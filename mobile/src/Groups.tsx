@@ -3,7 +3,8 @@
 //    and the description (add / edit).
 //  - Rules (managers): who sends messages, who edits the group info, approval for new members with the people waiting.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
+import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { api, ApiError, mediaSource, setGroupPhoto, type CircleDetail } from './api';
@@ -12,7 +13,7 @@ import { preparePhoto } from './media';
 import { t } from './i18n';
 import { Icon } from './icons';
 import { Avatar, Card, Group, Picker, Row, ToggleRow, Txt } from './ui';
-import { elevation, font, radius, space, usePalette } from './theme';
+import { cardEdge, elevation, font, radius, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
 
@@ -110,7 +111,7 @@ function DescriptionPage({ open, value, onChange, onCancel, onSave, busy, placeh
           </View>
         </View>
         <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, gap: 7 }}>
-          <View style={{ backgroundColor: p.card, borderRadius: 14, paddingHorizontal: space.lg, paddingVertical: space.md }}>
+          <View style={{ backgroundColor: p.card, borderRadius: 14, paddingHorizontal: space.lg, paddingVertical: space.md, ...cardEdge(p) }}>
             <TextInput value={value} onChangeText={onChange} multiline maxLength={DESC_MAX} autoFocus placeholder={placeholder} placeholderTextColor={p.muted}
               accessibilityLabel={t.groupDescription} selectionColor={p.brand}
               style={{ minHeight: 120, maxHeight: 260, fontSize: 17, lineHeight: 23, ...font.regular, color: p.ink, textAlignVertical: 'top', padding: 0 }} />
