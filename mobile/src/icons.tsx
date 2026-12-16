@@ -18,7 +18,7 @@ export type IconName =
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link' | 'camera' | 'reply' | 'hide'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
-  | 'chats-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info';
+  | 'chats-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   chats: <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" />,
@@ -87,6 +87,10 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   more: <><Circle cx="5.5" cy="12" r="1.1" fill={c} /><Circle cx="12" cy="12" r="1.1" fill={c} /><Circle cx="18.5" cy="12" r="1.1" fill={c} /></>,
   envelope: <><Rect x="3.5" y="5.5" width="17" height="13" rx="2" /><Path d="m4 7 8 6 8-6" /></>,
   reply: <><Path d="m10 5-6 5 6 5" /><Path d="M4 10h11a5 5 0 0 1 5 5v4" /></>,
+  eye: <><Path d="M3 12s3.300-6.500 9-6.500S21 12 21 12s-3.300 6.500-9 6.500S3 12 3 12z" /><Circle cx="12" cy="12" r="2.800" /></>,
+  // Status (WhatsApp's Updates): a ring broken into arcs, the mark of a story.
+  status: <><Path d="M12 3a9 9 0 0 1 8.600 6.300" /><Path d="M20.900 13.500A9 9 0 0 1 14.500 20.700" /><Path d="M10 20.800A9 9 0 0 1 3.100 13.800" /><Path d="M3.300 9.700A9 9 0 0 1 8.400 3.700" /><Circle cx="12" cy="12" r="4.200" /></>,
+  'status-fill': <><Path d="M12 3a9 9 0 0 1 8.600 6.300" /><Path d="M20.900 13.500A9 9 0 0 1 14.500 20.700" /><Path d="M10 20.800A9 9 0 0 1 3.100 13.800" /><Path d="M3.300 9.700A9 9 0 0 1 8.400 3.700" /><Circle cx="12" cy="12" r="4.200" fill={c} /></>,
   hide: <><Path d="M3.5 12s3-6 8.5-6c1.6 0 3 .5 4.2 1.2M20.5 12s-3 6-8.5 6c-1.6 0-3-.5-4.2-1.2" /><Path d="M4 20 20 4" /></>,
   camera: <><Path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" /><Circle cx="12" cy="12.8" r="3.4" /></>,
   sparkle: <><Path d="M11 3.5c.7 4.6 2 5.9 6.5 6.5-4.5.7-5.8 2-6.5 6.5-.7-4.5-2-5.8-6.5-6.5 4.5-.6 5.8-1.9 6.5-6.5z" /><Path d="M18.5 14.5c.3 1.9 1 2.6 3 3-2 .3-2.7 1-3 3-.3-2-1-2.7-3-3 2-.4 2.7-1.1 3-3z" /></>,

@@ -1,1166 +1,1223 @@
 {
-  "GET /healthz": {
-    "summary": "Liveness for a load balancer or uptime check. No auth, no data.",
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "POST /api/auth/request": {
-    "summary": "Send a sign-in code by SMS to a phone number (creates nothing yet).",
-    "request": {
-      "phone": "string: international (+971...) or national form",
-      "lang": "string: ar | en, language of the SMS"
-    },
-    "response": {
-      "ok": "boolean",
-      "newUser": "boolean: this number has no account yet (the next step then needs a name)",
-      "devCode": "string: the code, ONLY in development"
-    },
-    "errors": [
-      "invalid_phone",
-      "too_many_requests",
-      "sms_blocked",
-      "sms_unavailable",
-      "sms_failed"
-    ]
-  },
-  "POST /api/auth/verify": {
-    "summary": "Check the SMS code. Starts a session (cookie), or asks for the two-step PIN.",
-    "request": {
-      "phone": "string",
-      "code": "string: 6 digits",
-      "name": "string: required for a new account",
-      "lang": "string: ar | en"
-    },
-    "response": {
-      "ok": "boolean",
-      "needPin": "boolean: the account has a PIN; no session yet",
-      "ticket": "string: present with needPin, valid 5 minutes, use it on /api/auth/pin"
-    },
-    "errors": [
-      "invalid_phone",
-      "code_expired",
-      "wrong_code",
-      "name_required"
-    ]
-  },
-  "POST /api/auth/pin": {
-    "summary": "Second step of sign-in: the 6-digit PIN. Starts the session. 5 wrong tries lock it for 15 minutes.",
-    "request": {
-      "ticket": "string",
-      "pin": "string: 6 digits"
-    },
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "code_expired",
-      "wrong_pin",
-      "pin_locked"
-    ]
-  },
-  "POST /api/auth/pin-forgot": {
-    "summary": "Start the 7-day wait after which the SMS code alone signs in and the PIN is cleared.",
-    "request": {
-      "ticket": "string"
-    },
-    "response": {
-      "ok": "boolean",
-      "resetAt": "integer: when the wait ends (ms since epoch)"
-    },
-    "errors": [
-      "code_expired"
-    ]
-  },
-  "POST /api/auth/logout": {
-    "summary": "End this session.",
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "GET /api/me": {
-    "summary": "The signed-in person.",
-    "response": {
-      "id": "integer",
-      "phone": "string",
-      "name": "string",
-      "lang": "string",
-      "is_admin": "integer",
-      "read_receipts": "integer",
-      "push_preview": "integer",
-      "has_pin": "integer: 1 when two-step verification is on"
-    }
-  },
-  "PATCH /api/me": {
-    "summary": "Change name, language, read receipts, push preview.",
-    "request": {
-      "name": "string",
-      "lang": "string: ar | en",
-      "read_receipts": "boolean",
-      "push_preview": "boolean",
-      "link_previews": "boolean: off means the server never fetches the page behind a link you send, and no card is attached (plan §15)",
-      "wallpaper": "string|null: the wallpaper behind every chat that has not chosen its own (plan §22) — a built-in name, #rrggbb, or 'photo:<id>' of your own picture"
-    }
-  },
-  "DELETE /api/me": {
-    "summary": "Delete the account."
-  },
-  "POST /api/me/phone/request": {
-    "summary": "Change phone number, step 1: a code goes to the NEW number.",
-    "request": {
-      "phone": "string"
-    },
-    "response": {
-      "ok": "boolean",
-      "devCode": "string: development only"
-    },
-    "errors": [
-      "invalid_phone",
-      "same_phone",
-      "phone_taken",
-      "too_many_requests",
-      "sms_blocked"
-    ]
-  },
-  "POST /api/me/phone/confirm": {
-    "summary": "Change phone number, step 2: confirm with the code. The account, circles and history stay.",
-    "request": {
-      "phone": "string",
-      "code": "string"
-    },
-    "response": {
-      "ok": "boolean",
-      "phone": "string"
-    },
-    "errors": [
-      "invalid_phone",
-      "phone_taken",
-      "code_expired",
-      "wrong_code"
-    ]
-  },
-  "POST /api/me/pin": {
-    "summary": "Turn on or change two-step verification (6-digit PIN). Changing needs the current PIN.",
-    "request": {
-      "pin": "string: 6 digits",
-      "current": "string: required when a PIN already exists"
-    },
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "invalid_pin",
-      "wrong_pin",
-      "pin_locked"
-    ]
-  },
-  "POST /api/me/pin/remove": {
-    "summary": "Turn two-step verification off (needs the PIN).",
-    "request": {
-      "pin": "string"
-    },
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "wrong_pin",
-      "pin_locked"
-    ]
-  },
-  "GET /api/circles": {
-    "summary": "The chat list: circles, groups and one-to-one chats with last message, unread count and personal settings."
-  },
-  "POST /api/circles": {
-    "summary": "Create a family circle (with the agent) or a plain group.",
-    "request": {
-      "name": "string",
-      "kind": "string: circle | group"
-    },
-    "status": 201,
-    "errors": [
-      "name_required"
-    ]
-  },
-  "POST /api/direct": {
-    "summary": "Open (or create) a one-to-one chat with a registered person by phone number.",
-    "request": {
-      "phone": "string"
-    },
-    "response": {
-      "id": "number: the one-to-one chat (the same one every time for a pair and a kind)",
-      "user": "{ id, name, avatarAt, about }: who the number turned out to belong to, so the screen can show the person; about is null when they blocked you"
-    },
-    "errors": [
-      "invalid_phone",
-      "user_not_found",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/people": {
-    "summary": "The people you know here: everyone in your circles and groups, and everyone you have a one-to-one chat with — which is how someone you started a chat with by number stays findable afterwards. Never yourself, never someone either of you blocked, never a chat you locked, and never an invitation or message request nobody has answered.",
-    "response": {
-      "[].id": "number",
-      "[].name": "string: the name they chose",
-      "[].avatarAt": "string|null: when their picture last changed",
-      "[].via": "string: the groups you share, up to two, or empty for someone you only have a private chat with",
-      "[].chatId": "number|null: the one-to-one chat you already have with them"
-    }
-  },
-  "POST /api/circles/join": {
-    "summary": "Join a circle with its invite code.",
-    "request": {
-      "code": "string"
-    },
-    "errors": [
-      "too_many_requests"
-    ]
-  },
-  "GET /api/circles/:id": {
-    "summary": "One circle: members (with delivered/read marks), settings, last sequence number."
-  },
-  "GET /api/circles/:id/messages": {
-    "summary": "Messages. Sync by sequence (`after_seq`) or by revision (`after_rev`, also returns edits and deletions); pages are oldest-first.",
-    "query": {
-      "after_seq": "integer: messages with seq greater than this",
-      "after_rev": "integer: messages whose revision is greater than this",
-      "after": "integer: legacy, by id"
-    }
-  },
-  "POST /api/circles/:id/messages": {
-    "summary": "Send a text message. Idempotent by `client_msg_id`: a retry returns 200 with the same id.",
-    "request": {
-      "body": "string: up to 4000 characters",
-      "client_msg_id": "string: up to 64 characters",
-      "reply_to": "integer: message id",
-      "preview": "string: a link that is in the body and was just asked from POST /api/link-preview; attaches its card"
-    },
-    "response": {
-      "id": "integer",
-      "seq": "integer"
-    },
-    "status": 201,
-    "errors": [
-      "empty",
-      "blocked",
-      "not_found"
-    ]
-  },
-  "POST /api/circles/:id/read": {
-    "summary": "Mark messages read up to a sequence number.",
-    "request": {
-      "seq": "integer"
-    }
-  },
-  "PATCH /api/messages/:mid": {
-    "summary": "Edit your own text message (15 minutes).",
-    "request": {
-      "body": "string"
-    }
-  },
-  "DELETE /api/messages/:mid": {
-    "summary": "Delete for everyone (member 48 hours, manager 7 days; an opened sealed letter only by its author)."
-  },
-  "POST /api/messages/:mid/react": {
-    "summary": "React with one of the allowed emoji.",
-    "request": {
-      "emoji": "string"
-    }
-  },
-  "POST /api/circles/:id/attachments": {
-    "summary": "Send up to 10 files with a caption as ONE message (multipart form). Either `file` parts, or `upload` = ids of finished resumable uploads in order (never both). `thumb`, `w`, `h` are per file, in the same order.",
-    "errors": [
-      "upload_not_found",
-      "upload_incomplete (with offset)",
-      "attachment_too_large (with max and name)"
-    ],
-    "request": {
-      "view_once": "'1': opened one time by each recipient (one photo or video, or one voice note; no caption, thumbnail or transcript)"
-    }
-  },
-  "POST /api/circles/:id/voice": {
-    "summary": "Send a voice note (multipart form). Keep the recording on the device until this answers, and retry with the same client_msg_id: it is stored once.",
-    "request": {
-      "audio": "file: audio/webm, mp4, ogg, mpeg, wav or aac (ADTS: a note recorded in pieces and joined on the phone; told by its bytes), up to 5 MB",
-      "duration": "integer: milliseconds, as measured by the recorder",
-      "waveform": "string: JSON array of 4-64 numbers 0-100, the shape measured on the device",
-      "client_msg_id": "string (max 64)",
-      "reply_to": "integer: message id",
-      "transcript": "string: optional, from on-device speech recognition",
-      "view_once": "'1': opened one time by each recipient (one photo or video, or one voice note; no caption, thumbnail or transcript)"
-    },
-    "response": {
-      "id": "integer",
-      "seq": "integer"
-    },
-    "errors": [
-      "invalid_audio",
-      "admins_only",
-      "blocked",
-      "circle_frozen"
-    ],
-    "status": 201
-  },
-  "GET /api/circles/:id/search": {
-    "summary": "Arabic-aware search inside one chat.",
-    "query": {
-      "q": "string"
-    }
-  },
-  "GET /api/search": {
-    "summary": "The same search over every chat you are in, newest first (50). Answers { results, skipped }: `skipped` is how many of your chats could not be looked inside — an encrypted one (the server holds only ciphertext) or one you locked — so the screen can say so instead of implying there was nothing.",
-    "query": {
-      "q": "string (at least 2 characters)"
-    }
-  },
-  "GET /api/starred": {
-    "summary": "Everything you have starred, in every chat, newest first (200). Same shape and the same exclusions as GET /api/search."
-  },
-  "POST /api/circles/:id/sealed": {
-    "summary": "Write a sealed letter (text, voice, video or photo) opened on a date, an occasion or after the author's death (event and death need the agent on).",
-    "errors": [
-      "agent_required",
-      "occasion_required",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/circles/:id/sealed-envelopes": {
-    "summary": "What the family sees: how many letters are waiting and how far the agent is from concluding, never titles or content.",
-    "response": {
-      "total": "integer",
-      "events": "array",
-      "deaths": "array",
-      "waitHours": "integer",
-      "agentActive": "boolean"
-    }
-  },
-  "GET /api/me/memory": {
-    "summary": "The agent's archive across all your family circles, newest first."
-  },
-  "GET /api/me/export": {
-    "summary": "Download your data in an open format (zip)."
-  },
-  "GET /api/circles/:id/book": {
-    "summary": "The yearly family book as a printable page.",
-    "query": {
-      "year": "integer",
-      "lang": "string: ar | en"
-    }
-  },
-  "GET /api/admin/stats": {
-    "summary": "Platform totals (no content)."
-  },
-  "POST /api/users/:id/report": {
-    "summary": "Report a PERSON you share a chat with (a pattern, not one message). No conversation content travels: only the reason and the note the reporter writes. One open report per person; ten reports an hour.",
-    "body": {
-      "reason": "'spam' | 'abuse' | 'harassment' | 'illegal' | 'other'",
-      "note": "string, optional, 500 max"
-    }
-  },
-  "POST /api/circles/:id/report": {
-    "summary": "Report a whole CHAT you are in. Same shape and same rules as reporting a person; no messages are sent with it.",
-    "body": {
-      "reason": "'spam' | 'abuse' | 'harassment' | 'illegal' | 'other'",
-      "note": "string, optional, 500 max"
-    }
-  },
-  "GET /api/admin/reports": {
-    "summary": "Reports sent by members, open first. The only place staff see message text (of reported messages); each look is written to the audit log.",
-    "errors": [
-      "forbidden",
-      "admin_requires_pin"
-    ]
-  },
-  "GET /api/admin/metrics": {
-    "summary": "Latency percentiles, counters and live connections of THIS node. No content, no names."
-  },
-  "POST /api/admin/reports/:id/action": {
-    "summary": "A moderator's decision on a report: dismiss, warn, remove_message, suspend_user, ban, escalate. suspend_user and ban also need the user-moderation permission. Sealed letters cannot be removed by moderation.",
-    "request": {
-      "action": "string: dismiss | warn | remove_message | suspend_user | ban | escalate",
-      "note": "string: reason, up to 500 characters",
-      "days": "integer: for suspend_user; omit for until lifted"
-    },
-    "response": {
-      "ok": "boolean",
-      "status": "string: resolved | escalated"
-    },
-    "errors": [
-      "invalid_action",
-      "not_found",
-      "already_resolved",
-      "message_gone",
-      "sealed_protected",
-      "user_gone",
-      "not_yourself",
-      "forbidden"
-    ]
-  },
-  "POST /api/admin/reports/:id/resolve": {
-    "summary": "Older single action: resolve (dismiss) a report with a note.",
-    "request": {
-      "resolution": "string"
-    }
-  },
-  "GET /api/admin/audit": {
-    "summary": "The audit log of staff actions, newest first. Append-only. Never holds message text or a full phone number.",
-    "query": {
-      "before": "integer: id to page from",
-      "limit": "integer: up to 200",
-      "action": "string: only this action"
-    }
-  },
-  "GET /api/admin/users": {
-    "summary": "Find people. By name, or by the last 4+ digits of a phone number. Numbers are always masked here.",
-    "query": {
-      "q": "string",
-      "before": "integer: id to page from"
-    }
-  },
-  "GET /api/admin/users/:id": {
-    "summary": "One person's account facts (no message content). `reveal=1` shows the full number, needs the reveal permission, and is audited.",
-    "query": {
-      "reveal": "string: 1 to show the full phone number"
-    },
-    "errors": [
-      "not_found",
-      "forbidden"
-    ]
-  },
-  "POST /api/admin/users/:id/suspend": {
-    "summary": "Suspend a person (sessions end at once; no sign-in, no live connection). With `days` it lifts itself.",
-    "request": {
-      "reason": "string",
-      "days": "integer: 0 or omitted = until lifted"
-    },
-    "errors": [
-      "not_found",
-      "not_yourself",
-      "forbidden"
-    ]
-  },
-  "POST /api/admin/users/:id/unsuspend": {
-    "summary": "Lift a suspension."
-  },
-  "POST /api/admin/users/:id/revoke-sessions": {
-    "summary": "Sign a person out everywhere."
-  },
-  "GET /api/admin/staff": {
-    "summary": "The people with an admin role."
-  },
-  "POST /api/admin/users/:id/role": {
-    "summary": "Give or take a staff role. Owner only. The last owner cannot be removed.",
-    "request": {
-      "role": "string | null: owner | moderator | support, or null to remove"
-    },
-    "errors": [
-      "invalid_role",
-      "not_found",
-      "last_owner"
-    ]
-  },
-  "GET /api/admin/analytics": {
-    "summary": "Usage without content: 30 daily series (sign-ups, active people, messages, new circles), weekly and monthly users, retention (day 1, 7, 30; only since activity tracking began), sealed-letter counts by status.",
-    "response": {
-      "days": "array",
-      "wau": "integer",
-      "mau": "integer",
-      "trackingSince": "string",
-      "retention": "object",
-      "sealed": "object",
-      "archivedLast30": "integer"
-    }
-  },
-  "GET /api/admin/sms": {
-    "summary": "SMS operations (owner): provider, daily cap and use today, blocked calling codes, and per country (last 14 days) sent, failed, blocked, capped, verified and the completion rate. Only calling codes are stored, never numbers.",
-    "response": {
-      "provider": "string",
-      "dailyCap": "integer",
-      "usedToday": "integer",
-      "blockedCodes": "array",
-      "countries": "array"
-    }
-  },
-  "POST /api/admin/sms/blocked": {
-    "summary": "Replace the list of blocked country calling codes (owner). Blocked countries get no code. Audited.",
-    "request": {
-      "codes": "array: calling codes such as 966, up to 4 digits each"
-    },
-    "response": {
-      "ok": "boolean",
-      "blockedCodes": "array"
-    }
-  },
-  "GET /api/admin/flags": {
-    "summary": "Platform switches (owner): signups_open, agent_enabled, sealed_enabled, with their current value and what they do.",
-    "response": {
-      "name": "string",
-      "on": "boolean",
-      "default": "boolean",
-      "description": "string"
-    }
-  },
-  "POST /api/admin/flags/:name": {
-    "summary": "Turn a platform switch on or off (owner). Audited.",
-    "request": {
-      "on": "boolean"
-    },
-    "response": {
-      "ok": "boolean",
-      "name": "string",
-      "on": "boolean"
-    },
-    "errors": [
-      "not_found",
-      "invalid_value"
-    ]
-  },
-  "POST /api/circles/:id/albums": {
-    "summary": "Create an album (managers of a family circle): the place for photos and voices kept from an old chat.",
-    "request": {
-      "title": "string",
-      "source": "string: whatsapp | manual",
-      "from": "string: first day, YYYY-MM-DD",
-      "to": "string: last day, YYYY-MM-DD"
-    },
-    "response": {
-      "id": "integer"
-    },
-    "status": 201,
-    "errors": [
-      "forbidden",
-      "name_required",
-      "not_a_circle",
-      "archive_readonly"
-    ]
-  },
-  "GET /api/circles/:id/albums": {
-    "summary": "The circle's albums with, for each, how many photos, voices and videos per year."
-  },
-  "POST /api/albums/:aid/items": {
-    "summary": "Add one file to an album (multipart: file, optional thumb, takenAt 'YYYY-MM-DD HH:MM' as in the original chat, sender, w, h). Photos, voice recordings and videos only, judged by their bytes. Sending the same file again returns duplicate:true.",
-    "response": {
-      "id": "integer",
-      "kind": "string: image | voice | video",
-      "duplicate": "boolean"
-    },
-    "status": 201,
-    "errors": [
-      "forbidden",
-      "invalid_attachment",
-      "invalid_date",
-      "attachment_too_large",
-      "storage_full",
-      "archive_readonly",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/albums/:aid/items": {
-    "summary": "Items of an album, oldest first, a page at a time.",
-    "query": {
-      "year": "integer",
-      "kind": "string: image | voice | video",
-      "after": "integer: item id to continue after",
-      "limit": "integer: up to 200"
-    }
-  },
-  "GET /api/album-items/:id/file": {
-    "summary": "The file of an album item (voices play inline, Range supported); `thumb=1` gives the small preview of a photo or video.",
-    "query": {
-      "thumb": "string: 1 for the preview"
-    }
-  },
-  "DELETE /api/album-items/:id": {
-    "summary": "Remove one item from its album (managers)."
-  },
-  "DELETE /api/circles/:id/albums/:aid": {
-    "summary": "Remove a whole album and its files (managers).",
-    "response": {
-      "ok": "boolean",
-      "removed": "integer"
-    }
-  },
-  "POST /api/messages/:mid/played": {
-    "summary": "I started playing this voice note. Recorded once per listener; the message then lists me in playedBy and everyone gets an update frame. A no-op for the sender.",
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "not_found"
-    ]
-  },
-  "POST /api/circles/:id/uploads": {
-    "summary": "Start a resumable upload of one file. Nothing appears in the chat until POST /api/circles/:id/attachments is called with the finished upload ids.",
-    "request": {
-      "name": "string: file name",
-      "size": "integer: total bytes (max 100 MB; a photo max 20 MB is checked at the end, by its bytes)"
-    },
-    "response": {
-      "id": "string",
-      "offset": "integer: 0",
-      "chunk": "integer: the largest piece accepted, in bytes"
-    },
-    "errors": [
-      "attachment_too_large (with max)",
-      "invalid_attachment",
-      "admins_only",
-      "blocked",
-      "circle_frozen",
-      "too_many_requests"
-    ],
-    "status": 201
-  },
-  "GET /api/uploads/:uid": {
-    "summary": "How many bytes of this upload the server holds. Ask after a dropped connection and continue from there.",
-    "response": {
-      "offset": "integer",
-      "size": "integer"
-    },
-    "errors": [
-      "upload_not_found"
-    ]
-  },
-  "PUT /api/uploads/:uid": {
-    "summary": "Append one piece (raw bytes in the body, at most `chunk`). Accepted only if `offset` is exactly what the server holds; otherwise 409 with the real offset.",
-    "query": {
-      "offset": "where this piece starts"
-    },
-    "response": {
-      "offset": "integer: bytes held now"
-    },
-    "errors": [
-      "offset_mismatch (with offset)",
-      "chunk_too_large",
-      "upload_not_found"
-    ]
-  },
-  "DELETE /api/uploads/:uid": {
-    "summary": "Cancel an upload and delete its bytes. Always answers ok.",
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "POST /api/link-preview": {
-    "summary": "The preview of a link, asked by the SENDER's device while writing. The server fetches the page itself (public addresses only) and keeps the answer for a week. Then send the text message with `preview: <the same url>` to attach the card.",
-    "request": {
-      "url": "string: http(s), ports 80/443 only"
-    },
-    "response": {
-      "preview": "object or null: { url, title, description, site, image (hash for /api/link-preview/image/:hash, or null) }"
-    },
-    "errors": [
-      "unsafe_link",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/link-preview/image/:hash": {
-    "summary": "The picture of a stored link preview (for the card above the message box). In a sent message the picture is `card.image`, a media id."
-  },
-  "GET /api/gifs": {
-    "summary": "Search GIFs through the server (GIPHY, family rating). Empty q = trending. Without a provider key: configured false and no items.",
-    "query": {
-      "q": "search words",
-      "offset": "for the next page (24 per page)"
-    },
-    "response": {
-      "configured": "boolean",
-      "items": "array of { id, title, w, h }; the thumbnail is GET /api/gifs/:gid/preview"
-    },
-    "errors": [
-      "too_many_requests"
-    ]
-  },
-  "GET /api/gifs/:gid/preview": {
-    "summary": "A GIF's small thumbnail, fetched by the server. The device never contacts the provider.",
-    "errors": [
-      "gifs_off",
-      "not_found"
-    ]
-  },
-  "POST /api/circles/:id/cards": {
-    "summary": "Send a contact, a location, a live location, a sticker or a GIF. It is an ordinary message with empty text and `card` set.",
-    "request": {
-      "type": "string: contact | location | live | sticker | gif",
-      "name": "string: contact name (max 100)",
-      "phones": "array: 1-5 phone numbers",
-      "lat": "number: -90..90",
-      "lng": "number: -180..180",
-      "accuracy": "number: metres, optional",
-      "label": "string: optional place name (max 100)",
-      "pack": "string: sticker pack id (core/stickers.ts)",
-      "id": "string: sticker id, or the GIF id from /api/gifs",
-      "client_msg_id": "string (max 64)",
-      "reply_to": "integer: message id",
-      "minutes": "number: live location only — 15, 60 or 480"
-    },
-    "response": {
-      "id": "integer",
-      "seq": "integer"
-    },
-    "errors": [
-      "invalid_card",
-      "admins_only",
-      "blocked",
-      "circle_frozen",
-      "gifs_off",
-      "gif_unavailable",
-      "not_found",
-      "too_many_requests"
-    ],
-    "status": 201
-  },
-  "PUT /api/circles/:id/disappearing": {
-    "summary": "Set the chat's disappearing-messages timer. Applies to NEW messages only (each gets expiresAt when stored). A notice (sys disappearOn/disappearOff) goes into the chat. Private chat: either person; group: owner/admins; family circle: refused.",
-    "request": {
-      "seconds": "86400 | 604800 | 7776000 | null (off)"
-    },
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "invalid_value",
-      "forbidden",
-      "not_in_circle"
-    ]
-  },
-  "POST /api/messages/:mid/open": {
-    "summary": "Open a view-once photo, video or voice note (once per person). After 200 the file is served for 15 minutes from /api/media/:id or /api/messages/:mid/audio, then 410 view_once_gone. Before it: 403 view_once_closed. The sender sees the person in viewOnce.openedBy.",
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "not_found",
-      "view_once_closed",
-      "already_opened"
-    ]
-  },
-  "GET /api/broadcast-lists": {
-    "summary": "My broadcast lists.",
-    "response": {
-      "items": "[{id, name, count}]"
-    }
-  },
-  "POST /api/broadcast-lists": {
-    "summary": "Make a list of people I share a chat with (up to 100; up to 30 lists).",
-    "request": {
-      "name": "string",
-      "members": "number[]: user ids"
-    },
-    "response": {
-      "id": "number"
-    },
-    "errors": [
-      "invalid_value",
-      "too_many_lists"
-    ]
-  },
-  "GET /api/broadcast-lists/:id": {
-    "summary": "One of my lists with its members.",
-    "response": {
-      "id": "number",
-      "name": "string",
-      "members": "[{id, name}]"
-    }
-  },
-  "PATCH /api/broadcast-lists/:id": {
-    "summary": "Rename a list and/or replace its members.",
-    "request": {
-      "name": "string?",
-      "members": "number[]?"
-    },
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "DELETE /api/broadcast-lists/:id": {
-    "summary": "Delete a list (messages already sent stay).",
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "POST /api/broadcast-lists/:id/chats": {
-    "summary": "The private chat id of each person on the list, creating missing chats. To send a broadcast the DEVICE sends one ordinary message into each chat (POST /api/circles/:id/messages). A person who blocked me (or whom I blocked) is left out with no sign.",
-    "response": {
-      "chats": "[{userId, circleId}]"
-    }
-  },
-  "GET /api/transcribe": {
-    "summary": "Is voice-to-text set up on this server?",
-    "response": {
-      "configured": "boolean"
-    }
-  },
-  "POST /api/transcribe": {
-    "summary": "Turn ONE voice note into text. multipart: audio (the bytes the reader's device holds, up to 5 MB), lang (optional). Nothing is stored and the message is not changed. 10 a day per person.",
-    "response": {
-      "text": "string"
-    },
-    "errors": [
-      "transcribe_off",
-      "invalid_audio",
-      "too_many_requests",
-      "transcribe_failed"
-    ]
-  },
-  "PATCH /api/circles/:id/prefs": {
-    "summary": "My own settings for one chat (any subset). locked: the chat-lock flag only (the PIN stays on the device); a locked chat shows no preview in the list or a push. wallpaper: my background for this chat.",
-    "request": {
-      "pinned": "boolean",
-      "muted": "boolean",
-      "muteHours": "number",
-      "archived": "boolean",
-      "favourite": "boolean",
-      "markedUnread": "boolean",
-      "locked": "boolean",
-      "wallpaper": "string|null: none | dots | dusk | dunes | forest | rose | #rrggbb; null = my default",
-      "notify": "string: all | mentions | none — what this chat may interrupt me with (mute is a timer; this is standing, and none silences mentions too)"
-    },
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "too_many_pinned",
-      "invalid_value"
-    ]
-  },
-  "GET /api/keys/status": {
-    "summary": "Is end-to-end encryption switched on in this server?",
-    "response": {
-      "enabled": "boolean"
-    }
-  },
-  "POST /api/keys/devices": {
-    "summary": "Register this device for encrypted chats. Its id is part of its name inside the protocol, so it comes before its key packages.",
-    "request": {
-      "label": "string: optional, up to 40"
-    },
-    "response": {
-      "deviceId": "number",
-      "identity": "string: u<user>.d<device>"
-    },
-    "errors": [
-      "e2ee_unavailable",
-      "too_many_devices",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/keys/devices": {
-    "summary": "My devices, with their identity key and how many unused key packages each has.",
-    "response": {
-      "id": "number",
-      "label": "string|null",
-      "createdAt": "string",
-      "revokedAt": "string|null",
-      "identityKey": "string|null: base64",
-      "stock": "number"
-    }
-  },
-  "POST /api/keys/devices/:did/packages": {
-    "summary": "Publish MLS key packages (and optionally one last-resort package) for my device. Each must name this device and carry its one identity key.",
-    "request": {
-      "packages": "string[]: base64, at most 50",
-      "lastResort": "string: base64, replaces the previous one"
-    },
-    "response": {
-      "stock": "number"
-    },
-    "errors": [
-      "not_found",
-      "invalid_package",
-      "too_many_packages"
-    ]
-  },
-  "DELETE /api/keys/devices/:did": {
-    "summary": "Retire a device. Its packages go, and every encrypted chat of mine must change keys before anyone sends.",
-    "response": {
-      "ok": "boolean"
-    },
-    "errors": [
-      "not_found"
-    ]
-  },
-  "GET /api/keys/users/:uid": {
-    "summary": "The active devices of a person I share a chat with, with their identity keys (the safety number is made from them).",
-    "response": {
-      "userId": "number",
-      "devices": "array of { id, identityKey: base64, stock }"
-    },
-    "errors": [
-      "not_found"
-    ]
-  },
-  "POST /api/keys/users/:uid/claim": {
-    "summary": "Take one key package per device of a person, to start a chat or add them. A device with none left hands out its last-resort package.",
-    "response": {
-      "packages": "array of { deviceId, package: base64, lastResort }"
-    },
-    "errors": [
-      "not_found",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/circles/:id/e2ee": {
-    "summary": "The encryption state of a chat: epoch, the lowest epoch a message may carry, whether a new commit is required, and the members' devices with their identity keys.",
-    "response": {
-      "epoch": "number",
-      "minEpoch": "number",
-      "rekeyNeeded": "boolean",
-      "devices": "array of { userId, deviceId, identityKey }"
-    },
-    "errors": [
-      "not_found",
-      "not_encrypted"
-    ]
-  },
-  "POST /api/circles/:id/e2ee/commits": {
-    "summary": "Post the commit that moves the group to the next epoch, with welcomes for added devices. Only epoch = current + 1 is accepted.",
-    "request": {
-      "device": "number: my device",
-      "epoch": "number",
-      "commit": "string: base64",
-      "welcomes": "array of { device, welcome: base64 }"
-    },
-    "response": {
-      "epoch": "number"
-    },
-    "errors": [
-      "not_found",
-      "not_encrypted",
-      "forbidden",
-      "invalid_welcome",
-      "too_large",
-      "epoch_conflict",
-      "circle_frozen"
-    ]
-  },
-  "GET /api/circles/:id/e2ee/commits": {
-    "summary": "The commits after an epoch, in order, for a device catching up.",
-    "response": {
-      "epoch": "number",
-      "userId": "number",
-      "device": "number",
-      "commit": "string: base64"
-    },
-    "errors": [
-      "not_found",
-      "not_encrypted"
-    ]
-  },
-  "GET /api/circles/:id/e2ee/welcomes": {
-    "summary": "The welcomes waiting for one of my devices in this chat (query: device).",
-    "response": {
-      "id": "number",
-      "epoch": "number",
-      "welcome": "string: base64"
-    },
-    "errors": [
-      "not_found",
-      "not_encrypted",
-      "forbidden"
-    ]
-  },
-  "DELETE /api/e2ee/welcomes/:wid": {
-    "summary": "A welcome was used: delete it.",
-    "response": {
-      "ok": "boolean"
-    }
-  },
-  "POST /api/circles/:id/e2ee/messages": {
-    "summary": "Send an encrypted message (MLS ciphertext made on the device). The server keeps the bytes and a plain header (kind, epoch) and never reads text.",
-    "request": {
-      "ciphertext": "string: base64, at most 64 KB",
-      "kind": "string: text | media | voice | card | edit",
-      "epoch": "number: the key epoch it was made in",
-      "clientMsgId": "string: optional, makes a retry safe",
-      "replyTo": "number: optional",
-      "mentions": "number[]: user ids to notify",
-      "uploads": "string[]: finished resumable uploads of ciphertext (media, voice)",
-      "viewOnce": "boolean",
-      "target": "number: for edit, the message it is about"
-    },
-    "response": {
-      "id": "number",
-      "seq": "number"
-    },
-    "errors": [
-      "not_found",
-      "not_encrypted",
-      "circle_frozen",
-      "blocked",
-      "admins_only",
-      "too_large",
-      "invalid_value",
-      "epoch_ahead",
-      "rekey_required",
-      "forbidden",
-      "edit_window_closed",
-      "upload_not_found",
-      "upload_incomplete"
-    ]
-  },
-  "GET /api/lists": {
-    "summary": "My own chat lists (private filters over my chat list), each with the chats in it."
-  },
-  "POST /api/lists": {
-    "summary": "Make a chat list. Mine alone: nobody is told a list exists or which chats are in it.",
-    "request": {
-      "name": "string: 1-40 characters"
-    },
-    "response": {
-      "id": "integer",
-      "name": "string",
-      "circleIds": "array"
-    },
-    "errors": [
-      "name_required",
-      "too_many_lists (more than 20)"
-    ],
-    "status": 201
-  },
-  "PATCH /api/lists/:lid": {
-    "summary": "Rename a list, or set exactly which chats are in it. Chats I am not a member of are ignored.",
-    "request": {
-      "name": "string: optional",
-      "circleIds": "array: optional, up to 500 circle ids"
-    },
-    "errors": [
-      "name_required",
-      "invalid_value",
-      "not_found"
-    ]
-  },
-  "DELETE /api/lists/:lid": {
-    "summary": "Remove a list. The chats themselves are untouched.",
-    "errors": [
-      "not_found"
-    ]
-  },
-  "GET /api/storage/chats": {
-    "summary": "What each of my chats is using on the server, biggest first, split by photos, videos, voice notes and files (archived media counted separately)."
-  },
-  "POST /api/circles/:id/media/cleanup": {
-    "summary": "Clear out files in one chat by kind, age and size. Managers only, and it deletes for EVERYONE. Archived media (the family's Memory) is never touched. The default is a count, not a deletion.",
-    "request": {
-      "kinds": "array: image | video | audio | file (default: all)",
-      "olderThanDays": "number: 0 = any age",
-      "minBytes": "number: only messages whose files add up to at least this",
-      "preview": "boolean: false actually deletes; anything else only counts"
-    },
-    "response": {
-      "preview": "boolean",
-      "messages": "integer: how many messages",
-      "bytes": "integer"
-    },
-    "errors": [
-      "forbidden (not a manager)",
-      "invalid_value",
-      "not_found"
-    ]
-  },
-  "PUT /api/messages/:mid/live": {
-    "summary": "A new point for a live location I am sharing. Only the sender, only before it ends. Only the latest point is kept — there is no trail.",
-    "request": {
-      "lat": "number: -90..90",
-      "lng": "number: -180..180",
-      "accuracy": "number: metres, optional"
-    },
-    "errors": [
-      "live_over (it ended or ran out)",
-      "invalid_card",
-      "not_found"
-    ]
-  },
-  "POST /api/messages/:mid/live/stop": {
-    "summary": "Stop sharing a live location now. No further point is accepted.",
-    "errors": [
-      "not_found"
-    ]
-  },
-  "POST /api/circles/:id/clear": {
-    "summary": "CHAT-01 clear history: hide everything said so far in this chat, for the caller alone (a cutoff on their membership, not a delete). Answers { clearedThrough }."
-  },
-  "PUT /api/circles/:id/invite/expiry": {
-    "summary": "GRP-02: how long the invite link lives. { days: 1..365 } sets it, { days: null } makes it permanent. Managers only; the code itself is unchanged.",
-    "body": {
-      "days": "number 1-365, or null"
-    }
-  },
-  "GET /api/me/sessions": {
-    "summary": "RT-03: every device this account is signed in on — what the browser said it is, when it was first and last used, and which one is asking. No token ever leaves the server."
-  },
-  "DELETE /api/me/sessions/:id": {
-    "summary": "End one of your sessions (the id comes from GET /api/me/sessions). Ending your own is simply signing out; the answer says so."
-  },
-  "POST /api/me/sessions/revoke-others": {
-    "summary": "End every session except the one asking — what you press when a device is lost. Answers { ended }."
-  },
-  "POST /api/contacts/lookup": {
-    "summary": "Which of these phone numbers have a Tamtim account, with the name and photo each person chose. Only numbers travel — never names or address-book entries — and nothing is stored: the answer is computed and forgotten. On a phone the app sends the numbers of the contacts the system let it read (on iOS the person may grant only some of them); on the web the person types or pastes them. Someone who blocked the caller (or whom the caller blocked) is reported as not being here, so a block cannot be used to confirm a number, and the caller's own number is left out of the answer.",
-    "request": {
-      "phones": "string[]: up to 500 numbers, in any spelling (+966..., 00966..., local); unparseable ones are dropped. Rate-limited to 12 calls per 10 minutes and 120 per day per account"
-    },
-    "response": {
-      "contacts": "array of { phone (the spelling you sent), e164, onTamtim, and when onTamtim: id, name, avatarAt }"
-    },
-    "errors": [
-      "invalid_request",
-      "too_many_numbers",
-      "too_many_requests"
-    ]
-  },
-  "POST /api/circles/:id/members": {
-    "summary": "Add people to a group or circle from the caller's contacts (WhatsApp's \"Add members\"). Who may add is the chat's own invitePolicy: 'admins' or 'members'. Someone who already shares a chat or circle with the caller is added straight away and the chat says \"X added Y\"; anyone else is sent an invitation that waits for their answer (they accept or refuse it on /api/requests/:id/*), so a stranger cannot push people into groups. A block either way, a chat at its member ceiling, and a number with no account change nothing and are reported back.",
-    "request": {
-      "phones": "string[]: up to 50 numbers, in any spelling",
-      "userIds": "number[]: up to 50 ids from a contact lookup; an id is only accepted for someone the caller already shares a chat or circle with"
-    },
-    "response": {
-      "added": "array of { id, name }: in the chat now",
-      "invited": "array of { id, name }: sent an invitation, waiting for their answer",
-      "already": "array of { id, name }: in the chat, or already holding an invitation",
-      "full": "array of { id, name }: refused, the chat is at its 256-member ceiling",
-      "refused": "string[]: the userIds that were refused because the caller does not share a chat or circle with them",
-      "notOnTamtim": "string[]: the numbers with no account, as you spelled them, to be sent the invite link by SMS or WhatsApp",
-      "members": "number: how many people are in the chat now (an unanswered invitation does not count)"
-    },
-    "errors": [
-      "not_found",
-      "forbidden",
-      "circle_frozen",
-      "nobody_chosen",
-      "too_many_requests"
-    ]
-  },
-  "POST /api/me/wallpapers": {
-    "summary": "Upload a picture to put behind a conversation (plan §22). It belongs to the person who uploaded it: only they can list it, fetch it or point a chat at it. JPEG, PNG or WebP, decided by the bytes and not the name; at most 8 MB and 10 kept per person.",
-    "response": {
-      "id": "number",
-      "value": "string: 'photo:<id>', the value to send as a wallpaper"
-    },
-    "errors": [
-      "invalid_attachment",
-      "attachment_too_large",
-      "too_many_wallpapers",
-      "too_many_requests"
-    ]
-  },
-  "GET /api/me/wallpapers": {
-    "summary": "The pictures this person has uploaded for wallpapers, newest first.",
-    "response": {
-      "[].id": "number",
-      "[].value": "string: 'photo:<id>'",
-      "[].createdAt": "string"
-    }
-  },
-  "DELETE /api/me/wallpapers/:id": {
-    "summary": "Remove one of your wallpaper pictures. Any chat using it, and your own default, fall back to the app's own wallpaper.",
-    "errors": [
-      "not_found"
-    ]
-  },
-  "GET /api/wallpapers/:id": {
-    "summary": "One of your own wallpaper pictures. Nobody else can fetch it, so an id cannot be guessed into view.",
-    "errors": [
-      "not_found"
-    ]
+ "GET /healthz": {
+  "summary": "Liveness for a load balancer or uptime check. No auth, no data.",
+  "response": {
+   "ok": "boolean"
   }
+ },
+ "POST /api/auth/request": {
+  "summary": "Send a sign-in code by SMS to a phone number (creates nothing yet).",
+  "request": {
+   "phone": "string: international (+971...) or national form",
+   "lang": "string: ar | en, language of the SMS"
+  },
+  "response": {
+   "ok": "boolean",
+   "newUser": "boolean: this number has no account yet (the next step then needs a name)",
+   "devCode": "string: the code, ONLY in development"
+  },
+  "errors": [
+   "invalid_phone",
+   "too_many_requests",
+   "sms_blocked",
+   "sms_unavailable",
+   "sms_failed"
+  ]
+ },
+ "POST /api/auth/verify": {
+  "summary": "Check the SMS code. Starts a session (cookie), or asks for the two-step PIN.",
+  "request": {
+   "phone": "string",
+   "code": "string: 6 digits",
+   "name": "string: required for a new account",
+   "lang": "string: ar | en"
+  },
+  "response": {
+   "ok": "boolean",
+   "needPin": "boolean: the account has a PIN; no session yet",
+   "ticket": "string: present with needPin, valid 5 minutes, use it on /api/auth/pin"
+  },
+  "errors": [
+   "invalid_phone",
+   "code_expired",
+   "wrong_code",
+   "name_required"
+  ]
+ },
+ "POST /api/auth/pin": {
+  "summary": "Second step of sign-in: the 6-digit PIN. Starts the session. 5 wrong tries lock it for 15 minutes.",
+  "request": {
+   "ticket": "string",
+   "pin": "string: 6 digits"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "code_expired",
+   "wrong_pin",
+   "pin_locked"
+  ]
+ },
+ "POST /api/auth/pin-forgot": {
+  "summary": "Start the 7-day wait after which the SMS code alone signs in and the PIN is cleared.",
+  "request": {
+   "ticket": "string"
+  },
+  "response": {
+   "ok": "boolean",
+   "resetAt": "integer: when the wait ends (ms since epoch)"
+  },
+  "errors": [
+   "code_expired"
+  ]
+ },
+ "POST /api/auth/logout": {
+  "summary": "End this session.",
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "GET /api/me": {
+  "summary": "The signed-in person.",
+  "response": {
+   "id": "integer",
+   "phone": "string",
+   "name": "string",
+   "lang": "string",
+   "is_admin": "integer",
+   "read_receipts": "integer",
+   "push_preview": "integer",
+   "has_pin": "integer: 1 when two-step verification is on"
+  }
+ },
+ "PATCH /api/me": {
+  "summary": "Change name, language, read receipts, push preview.",
+  "request": {
+   "name": "string",
+   "lang": "string: ar | en",
+   "read_receipts": "boolean",
+   "push_preview": "boolean",
+   "link_previews": "boolean: off means the server never fetches the page behind a link you send, and no card is attached (plan §15)",
+   "wallpaper": "string|null: the wallpaper behind every chat that has not chosen its own (plan §22) — a built-in name, #rrggbb, or 'photo:<id>' of your own picture"
+  }
+ },
+ "DELETE /api/me": {
+  "summary": "Delete the account."
+ },
+ "POST /api/me/phone/request": {
+  "summary": "Change phone number, step 1: a code goes to the NEW number.",
+  "request": {
+   "phone": "string"
+  },
+  "response": {
+   "ok": "boolean",
+   "devCode": "string: development only"
+  },
+  "errors": [
+   "invalid_phone",
+   "same_phone",
+   "phone_taken",
+   "too_many_requests",
+   "sms_blocked"
+  ]
+ },
+ "POST /api/me/phone/confirm": {
+  "summary": "Change phone number, step 2: confirm with the code. The account, circles and history stay.",
+  "request": {
+   "phone": "string",
+   "code": "string"
+  },
+  "response": {
+   "ok": "boolean",
+   "phone": "string"
+  },
+  "errors": [
+   "invalid_phone",
+   "phone_taken",
+   "code_expired",
+   "wrong_code"
+  ]
+ },
+ "POST /api/me/pin": {
+  "summary": "Turn on or change two-step verification (6-digit PIN). Changing needs the current PIN.",
+  "request": {
+   "pin": "string: 6 digits",
+   "current": "string: required when a PIN already exists"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_pin",
+   "wrong_pin",
+   "pin_locked"
+  ]
+ },
+ "POST /api/me/pin/remove": {
+  "summary": "Turn two-step verification off (needs the PIN).",
+  "request": {
+   "pin": "string"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "wrong_pin",
+   "pin_locked"
+  ]
+ },
+ "GET /api/circles": {
+  "summary": "The chat list: circles, groups and one-to-one chats with last message, unread count and personal settings."
+ },
+ "POST /api/circles": {
+  "summary": "Create a family circle (with the agent) or a plain group.",
+  "request": {
+   "name": "string",
+   "kind": "string: circle | group"
+  },
+  "status": 201,
+  "errors": [
+   "name_required"
+  ]
+ },
+ "POST /api/direct": {
+  "summary": "Open (or create) a one-to-one chat with a registered person by phone number.",
+  "request": {
+   "phone": "string"
+  },
+  "response": {
+   "id": "number: the one-to-one chat (the same one every time for a pair and a kind)",
+   "user": "{ id, name, avatarAt, about }: who the number turned out to belong to, so the screen can show the person; about is null when they blocked you"
+  },
+  "errors": [
+   "invalid_phone",
+   "user_not_found",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/people": {
+  "summary": "The people you know here: everyone in your circles and groups, and everyone you have a one-to-one chat with — which is how someone you started a chat with by number stays findable afterwards. Never yourself, never someone either of you blocked, never a chat you locked, and never an invitation or message request nobody has answered.",
+  "response": {
+   "[].id": "number",
+   "[].name": "string: the name they chose",
+   "[].avatarAt": "string|null: when their picture last changed",
+   "[].via": "string: the groups you share, up to two, or empty for someone you only have a private chat with",
+   "[].chatId": "number|null: the one-to-one chat you already have with them"
+  }
+ },
+ "POST /api/circles/join": {
+  "summary": "Join a circle with its invite code.",
+  "request": {
+   "code": "string"
+  },
+  "errors": [
+   "too_many_requests"
+  ]
+ },
+ "GET /api/circles/:id": {
+  "summary": "One circle: members (with delivered/read marks), settings, last sequence number."
+ },
+ "GET /api/circles/:id/messages": {
+  "summary": "Messages. Sync by sequence (`after_seq`) or by revision (`after_rev`, also returns edits and deletions); pages are oldest-first.",
+  "query": {
+   "after_seq": "integer: messages with seq greater than this",
+   "after_rev": "integer: messages whose revision is greater than this",
+   "after": "integer: legacy, by id"
+  }
+ },
+ "POST /api/circles/:id/messages": {
+  "summary": "Send a text message. Idempotent by `client_msg_id`: a retry returns 200 with the same id.",
+  "request": {
+   "body": "string: up to 4000 characters",
+   "client_msg_id": "string: up to 64 characters",
+   "reply_to": "integer: message id",
+   "preview": "string: a link that is in the body and was just asked from POST /api/link-preview; attaches its card"
+  },
+  "response": {
+   "id": "integer",
+   "seq": "integer"
+  },
+  "status": 201,
+  "errors": [
+   "empty",
+   "blocked",
+   "not_found"
+  ]
+ },
+ "POST /api/circles/:id/read": {
+  "summary": "Mark messages read up to a sequence number.",
+  "request": {
+   "seq": "integer"
+  }
+ },
+ "PATCH /api/messages/:mid": {
+  "summary": "Edit your own text message (15 minutes).",
+  "request": {
+   "body": "string"
+  }
+ },
+ "DELETE /api/messages/:mid": {
+  "summary": "Delete for everyone (member 48 hours, manager 7 days; an opened sealed letter only by its author)."
+ },
+ "POST /api/messages/:mid/react": {
+  "summary": "React with one of the allowed emoji.",
+  "request": {
+   "emoji": "string"
+  }
+ },
+ "POST /api/circles/:id/attachments": {
+  "summary": "Send up to 10 files with a caption as ONE message (multipart form). Either `file` parts, or `upload` = ids of finished resumable uploads in order (never both). `thumb`, `w`, `h` are per file, in the same order.",
+  "errors": [
+   "upload_not_found",
+   "upload_incomplete (with offset)",
+   "attachment_too_large (with max and name)"
+  ],
+  "request": {
+   "view_once": "'1': opened one time by each recipient (one photo or video, or one voice note; no caption, thumbnail or transcript)"
+  }
+ },
+ "POST /api/circles/:id/voice": {
+  "summary": "Send a voice note (multipart form). Keep the recording on the device until this answers, and retry with the same client_msg_id: it is stored once.",
+  "request": {
+   "audio": "file: audio/webm, mp4, ogg, mpeg, wav or aac (ADTS: a note recorded in pieces and joined on the phone; told by its bytes), up to 5 MB",
+   "duration": "integer: milliseconds, as measured by the recorder",
+   "waveform": "string: JSON array of 4-64 numbers 0-100, the shape measured on the device",
+   "client_msg_id": "string (max 64)",
+   "reply_to": "integer: message id",
+   "transcript": "string: optional, from on-device speech recognition",
+   "view_once": "'1': opened one time by each recipient (one photo or video, or one voice note; no caption, thumbnail or transcript)"
+  },
+  "response": {
+   "id": "integer",
+   "seq": "integer"
+  },
+  "errors": [
+   "invalid_audio",
+   "admins_only",
+   "blocked",
+   "circle_frozen"
+  ],
+  "status": 201
+ },
+ "GET /api/circles/:id/search": {
+  "summary": "Arabic-aware search inside one chat.",
+  "query": {
+   "q": "string"
+  }
+ },
+ "GET /api/search": {
+  "summary": "The same search over every chat you are in, newest first (50). Answers { results, skipped }: `skipped` is how many of your chats could not be looked inside — an encrypted one (the server holds only ciphertext) or one you locked — so the screen can say so instead of implying there was nothing.",
+  "query": {
+   "q": "string (at least 2 characters)"
+  }
+ },
+ "GET /api/starred": {
+  "summary": "Everything you have starred, in every chat, newest first (200). Same shape and the same exclusions as GET /api/search."
+ },
+ "POST /api/circles/:id/sealed": {
+  "summary": "Write a sealed letter (text, voice, video or photo) opened on a date, an occasion or after the author's death (event and death need the agent on).",
+  "errors": [
+   "agent_required",
+   "occasion_required",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/circles/:id/sealed-envelopes": {
+  "summary": "What the family sees: how many letters are waiting and how far the agent is from concluding, never titles or content.",
+  "response": {
+   "total": "integer",
+   "events": "array",
+   "deaths": "array",
+   "waitHours": "integer",
+   "agentActive": "boolean"
+  }
+ },
+ "GET /api/me/memory": {
+  "summary": "The agent's archive across all your family circles, newest first."
+ },
+ "GET /api/me/export": {
+  "summary": "Download your data in an open format (zip)."
+ },
+ "GET /api/circles/:id/book": {
+  "summary": "The yearly family book as a printable page.",
+  "query": {
+   "year": "integer",
+   "lang": "string: ar | en"
+  }
+ },
+ "GET /api/admin/stats": {
+  "summary": "Platform totals (no content)."
+ },
+ "POST /api/users/:id/report": {
+  "summary": "Report a PERSON you share a chat with (a pattern, not one message). No conversation content travels: only the reason and the note the reporter writes. One open report per person; ten reports an hour.",
+  "body": {
+   "reason": "'spam' | 'abuse' | 'harassment' | 'illegal' | 'other'",
+   "note": "string, optional, 500 max"
+  }
+ },
+ "POST /api/circles/:id/report": {
+  "summary": "Report a whole CHAT you are in. Same shape and same rules as reporting a person; no messages are sent with it.",
+  "body": {
+   "reason": "'spam' | 'abuse' | 'harassment' | 'illegal' | 'other'",
+   "note": "string, optional, 500 max"
+  }
+ },
+ "GET /api/admin/reports": {
+  "summary": "Reports sent by members, open first. The only place staff see message text (of reported messages); each look is written to the audit log.",
+  "errors": [
+   "forbidden",
+   "admin_requires_pin"
+  ]
+ },
+ "GET /api/admin/metrics": {
+  "summary": "Latency percentiles, counters and live connections of THIS node. No content, no names."
+ },
+ "POST /api/admin/reports/:id/action": {
+  "summary": "A moderator's decision on a report: dismiss, warn, remove_message, suspend_user, ban, escalate. suspend_user and ban also need the user-moderation permission. Sealed letters cannot be removed by moderation.",
+  "request": {
+   "action": "string: dismiss | warn | remove_message | suspend_user | ban | escalate",
+   "note": "string: reason, up to 500 characters",
+   "days": "integer: for suspend_user; omit for until lifted"
+  },
+  "response": {
+   "ok": "boolean",
+   "status": "string: resolved | escalated"
+  },
+  "errors": [
+   "invalid_action",
+   "not_found",
+   "already_resolved",
+   "message_gone",
+   "sealed_protected",
+   "user_gone",
+   "not_yourself",
+   "forbidden"
+  ]
+ },
+ "POST /api/admin/reports/:id/resolve": {
+  "summary": "Older single action: resolve (dismiss) a report with a note.",
+  "request": {
+   "resolution": "string"
+  }
+ },
+ "GET /api/admin/audit": {
+  "summary": "The audit log of staff actions, newest first. Append-only. Never holds message text or a full phone number.",
+  "query": {
+   "before": "integer: id to page from",
+   "limit": "integer: up to 200",
+   "action": "string: only this action"
+  }
+ },
+ "GET /api/admin/users": {
+  "summary": "Find people. By name, or by the last 4+ digits of a phone number. Numbers are always masked here.",
+  "query": {
+   "q": "string",
+   "before": "integer: id to page from"
+  }
+ },
+ "GET /api/admin/users/:id": {
+  "summary": "One person's account facts (no message content). `reveal=1` shows the full number, needs the reveal permission, and is audited.",
+  "query": {
+   "reveal": "string: 1 to show the full phone number"
+  },
+  "errors": [
+   "not_found",
+   "forbidden"
+  ]
+ },
+ "POST /api/admin/users/:id/suspend": {
+  "summary": "Suspend a person (sessions end at once; no sign-in, no live connection). With `days` it lifts itself.",
+  "request": {
+   "reason": "string",
+   "days": "integer: 0 or omitted = until lifted"
+  },
+  "errors": [
+   "not_found",
+   "not_yourself",
+   "forbidden"
+  ]
+ },
+ "POST /api/admin/users/:id/unsuspend": {
+  "summary": "Lift a suspension."
+ },
+ "POST /api/admin/users/:id/revoke-sessions": {
+  "summary": "Sign a person out everywhere."
+ },
+ "GET /api/admin/staff": {
+  "summary": "The people with an admin role."
+ },
+ "POST /api/admin/users/:id/role": {
+  "summary": "Give or take a staff role. Owner only. The last owner cannot be removed.",
+  "request": {
+   "role": "string | null: owner | moderator | support, or null to remove"
+  },
+  "errors": [
+   "invalid_role",
+   "not_found",
+   "last_owner"
+  ]
+ },
+ "GET /api/admin/analytics": {
+  "summary": "Usage without content: 30 daily series (sign-ups, active people, messages, new circles), weekly and monthly users, retention (day 1, 7, 30; only since activity tracking began), sealed-letter counts by status.",
+  "response": {
+   "days": "array",
+   "wau": "integer",
+   "mau": "integer",
+   "trackingSince": "string",
+   "retention": "object",
+   "sealed": "object",
+   "archivedLast30": "integer"
+  }
+ },
+ "GET /api/admin/sms": {
+  "summary": "SMS operations (owner): provider, daily cap and use today, blocked calling codes, and per country (last 14 days) sent, failed, blocked, capped, verified and the completion rate. Only calling codes are stored, never numbers.",
+  "response": {
+   "provider": "string",
+   "dailyCap": "integer",
+   "usedToday": "integer",
+   "blockedCodes": "array",
+   "countries": "array"
+  }
+ },
+ "POST /api/admin/sms/blocked": {
+  "summary": "Replace the list of blocked country calling codes (owner). Blocked countries get no code. Audited.",
+  "request": {
+   "codes": "array: calling codes such as 966, up to 4 digits each"
+  },
+  "response": {
+   "ok": "boolean",
+   "blockedCodes": "array"
+  }
+ },
+ "GET /api/admin/flags": {
+  "summary": "Platform switches (owner): signups_open, agent_enabled, sealed_enabled, with their current value and what they do.",
+  "response": {
+   "name": "string",
+   "on": "boolean",
+   "default": "boolean",
+   "description": "string"
+  }
+ },
+ "POST /api/admin/flags/:name": {
+  "summary": "Turn a platform switch on or off (owner). Audited.",
+  "request": {
+   "on": "boolean"
+  },
+  "response": {
+   "ok": "boolean",
+   "name": "string",
+   "on": "boolean"
+  },
+  "errors": [
+   "not_found",
+   "invalid_value"
+  ]
+ },
+ "POST /api/circles/:id/albums": {
+  "summary": "Create an album (managers of a family circle): the place for photos and voices kept from an old chat.",
+  "request": {
+   "title": "string",
+   "source": "string: whatsapp | manual",
+   "from": "string: first day, YYYY-MM-DD",
+   "to": "string: last day, YYYY-MM-DD"
+  },
+  "response": {
+   "id": "integer"
+  },
+  "status": 201,
+  "errors": [
+   "forbidden",
+   "name_required",
+   "not_a_circle",
+   "archive_readonly"
+  ]
+ },
+ "GET /api/circles/:id/albums": {
+  "summary": "The circle's albums with, for each, how many photos, voices and videos per year."
+ },
+ "POST /api/albums/:aid/items": {
+  "summary": "Add one file to an album (multipart: file, optional thumb, takenAt 'YYYY-MM-DD HH:MM' as in the original chat, sender, w, h). Photos, voice recordings and videos only, judged by their bytes. Sending the same file again returns duplicate:true.",
+  "response": {
+   "id": "integer",
+   "kind": "string: image | voice | video",
+   "duplicate": "boolean"
+  },
+  "status": 201,
+  "errors": [
+   "forbidden",
+   "invalid_attachment",
+   "invalid_date",
+   "attachment_too_large",
+   "storage_full",
+   "archive_readonly",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/albums/:aid/items": {
+  "summary": "Items of an album, oldest first, a page at a time.",
+  "query": {
+   "year": "integer",
+   "kind": "string: image | voice | video",
+   "after": "integer: item id to continue after",
+   "limit": "integer: up to 200"
+  }
+ },
+ "GET /api/album-items/:id/file": {
+  "summary": "The file of an album item (voices play inline, Range supported); `thumb=1` gives the small preview of a photo or video.",
+  "query": {
+   "thumb": "string: 1 for the preview"
+  }
+ },
+ "DELETE /api/album-items/:id": {
+  "summary": "Remove one item from its album (managers)."
+ },
+ "DELETE /api/circles/:id/albums/:aid": {
+  "summary": "Remove a whole album and its files (managers).",
+  "response": {
+   "ok": "boolean",
+   "removed": "integer"
+  }
+ },
+ "POST /api/messages/:mid/played": {
+  "summary": "I started playing this voice note. Recorded once per listener; the message then lists me in playedBy and everyone gets an update frame. A no-op for the sender.",
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "not_found"
+  ]
+ },
+ "POST /api/circles/:id/uploads": {
+  "summary": "Start a resumable upload of one file. Nothing appears in the chat until POST /api/circles/:id/attachments is called with the finished upload ids.",
+  "request": {
+   "name": "string: file name",
+   "size": "integer: total bytes (max 100 MB; a photo max 20 MB is checked at the end, by its bytes)"
+  },
+  "response": {
+   "id": "string",
+   "offset": "integer: 0",
+   "chunk": "integer: the largest piece accepted, in bytes"
+  },
+  "errors": [
+   "attachment_too_large (with max)",
+   "invalid_attachment",
+   "admins_only",
+   "blocked",
+   "circle_frozen",
+   "too_many_requests"
+  ],
+  "status": 201
+ },
+ "GET /api/uploads/:uid": {
+  "summary": "How many bytes of this upload the server holds. Ask after a dropped connection and continue from there.",
+  "response": {
+   "offset": "integer",
+   "size": "integer"
+  },
+  "errors": [
+   "upload_not_found"
+  ]
+ },
+ "PUT /api/uploads/:uid": {
+  "summary": "Append one piece (raw bytes in the body, at most `chunk`). Accepted only if `offset` is exactly what the server holds; otherwise 409 with the real offset.",
+  "query": {
+   "offset": "where this piece starts"
+  },
+  "response": {
+   "offset": "integer: bytes held now"
+  },
+  "errors": [
+   "offset_mismatch (with offset)",
+   "chunk_too_large",
+   "upload_not_found"
+  ]
+ },
+ "DELETE /api/uploads/:uid": {
+  "summary": "Cancel an upload and delete its bytes. Always answers ok.",
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "POST /api/link-preview": {
+  "summary": "The preview of a link, asked by the SENDER's device while writing. The server fetches the page itself (public addresses only) and keeps the answer for a week. Then send the text message with `preview: <the same url>` to attach the card.",
+  "request": {
+   "url": "string: http(s), ports 80/443 only"
+  },
+  "response": {
+   "preview": "object or null: { url, title, description, site, image (hash for /api/link-preview/image/:hash, or null) }"
+  },
+  "errors": [
+   "unsafe_link",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/link-preview/image/:hash": {
+  "summary": "The picture of a stored link preview (for the card above the message box). In a sent message the picture is `card.image`, a media id."
+ },
+ "GET /api/gifs": {
+  "summary": "Search GIFs through the server (GIPHY, family rating). Empty q = trending. Without a provider key: configured false and no items.",
+  "query": {
+   "q": "search words",
+   "offset": "for the next page (24 per page)"
+  },
+  "response": {
+   "configured": "boolean",
+   "items": "array of { id, title, w, h }; the thumbnail is GET /api/gifs/:gid/preview"
+  },
+  "errors": [
+   "too_many_requests"
+  ]
+ },
+ "GET /api/gifs/:gid/preview": {
+  "summary": "A GIF's small thumbnail, fetched by the server. The device never contacts the provider.",
+  "errors": [
+   "gifs_off",
+   "not_found"
+  ]
+ },
+ "POST /api/circles/:id/cards": {
+  "summary": "Send a contact, a location, a live location, a sticker or a GIF. It is an ordinary message with empty text and `card` set.",
+  "request": {
+   "type": "string: contact | location | live | sticker | gif",
+   "name": "string: contact name (max 100)",
+   "phones": "array: 1-5 phone numbers",
+   "lat": "number: -90..90",
+   "lng": "number: -180..180",
+   "accuracy": "number: metres, optional",
+   "label": "string: optional place name (max 100)",
+   "pack": "string: sticker pack id (core/stickers.ts)",
+   "id": "string: sticker id, or the GIF id from /api/gifs",
+   "client_msg_id": "string (max 64)",
+   "reply_to": "integer: message id",
+   "minutes": "number: live location only — 15, 60 or 480"
+  },
+  "response": {
+   "id": "integer",
+   "seq": "integer"
+  },
+  "errors": [
+   "invalid_card",
+   "admins_only",
+   "blocked",
+   "circle_frozen",
+   "gifs_off",
+   "gif_unavailable",
+   "not_found",
+   "too_many_requests"
+  ],
+  "status": 201
+ },
+ "PUT /api/circles/:id/disappearing": {
+  "summary": "Set the chat's disappearing-messages timer. Applies to NEW messages only (each gets expiresAt when stored). A notice (sys disappearOn/disappearOff) goes into the chat. Private chat: either person; group: owner/admins; family circle: refused.",
+  "request": {
+   "seconds": "86400 | 604800 | 7776000 | null (off)"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_value",
+   "forbidden",
+   "not_in_circle"
+  ]
+ },
+ "POST /api/messages/:mid/open": {
+  "summary": "Open a view-once photo, video or voice note (once per person). After 200 the file is served for 15 minutes from /api/media/:id or /api/messages/:mid/audio, then 410 view_once_gone. Before it: 403 view_once_closed. The sender sees the person in viewOnce.openedBy.",
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "not_found",
+   "view_once_closed",
+   "already_opened"
+  ]
+ },
+ "GET /api/broadcast-lists": {
+  "summary": "My broadcast lists.",
+  "response": {
+   "items": "[{id, name, count}]"
+  }
+ },
+ "POST /api/broadcast-lists": {
+  "summary": "Make a list of people I share a chat with (up to 100; up to 30 lists).",
+  "request": {
+   "name": "string",
+   "members": "number[]: user ids"
+  },
+  "response": {
+   "id": "number"
+  },
+  "errors": [
+   "invalid_value",
+   "too_many_lists"
+  ]
+ },
+ "GET /api/broadcast-lists/:id": {
+  "summary": "One of my lists with its members.",
+  "response": {
+   "id": "number",
+   "name": "string",
+   "members": "[{id, name}]"
+  }
+ },
+ "PATCH /api/broadcast-lists/:id": {
+  "summary": "Rename a list and/or replace its members.",
+  "request": {
+   "name": "string?",
+   "members": "number[]?"
+  },
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "DELETE /api/broadcast-lists/:id": {
+  "summary": "Delete a list (messages already sent stay).",
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "POST /api/broadcast-lists/:id/chats": {
+  "summary": "The private chat id of each person on the list, creating missing chats. To send a broadcast the DEVICE sends one ordinary message into each chat (POST /api/circles/:id/messages). A person who blocked me (or whom I blocked) is left out with no sign.",
+  "response": {
+   "chats": "[{userId, circleId}]"
+  }
+ },
+ "GET /api/transcribe": {
+  "summary": "Is voice-to-text set up on this server?",
+  "response": {
+   "configured": "boolean"
+  }
+ },
+ "POST /api/transcribe": {
+  "summary": "Turn ONE voice note into text. multipart: audio (the bytes the reader's device holds, up to 5 MB), lang (optional). Nothing is stored and the message is not changed. 10 a day per person.",
+  "response": {
+   "text": "string"
+  },
+  "errors": [
+   "transcribe_off",
+   "invalid_audio",
+   "too_many_requests",
+   "transcribe_failed"
+  ]
+ },
+ "PATCH /api/circles/:id/prefs": {
+  "summary": "My own settings for one chat (any subset). locked: the chat-lock flag only (the PIN stays on the device); a locked chat shows no preview in the list or a push. wallpaper: my background for this chat.",
+  "request": {
+   "pinned": "boolean",
+   "muted": "boolean",
+   "muteHours": "number",
+   "archived": "boolean",
+   "favourite": "boolean",
+   "markedUnread": "boolean",
+   "locked": "boolean",
+   "wallpaper": "string|null: none | dots | dusk | dunes | forest | rose | #rrggbb; null = my default",
+   "notify": "string: all | mentions | none — what this chat may interrupt me with (mute is a timer; this is standing, and none silences mentions too)"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "too_many_pinned",
+   "invalid_value"
+  ]
+ },
+ "GET /api/keys/status": {
+  "summary": "Is end-to-end encryption switched on in this server?",
+  "response": {
+   "enabled": "boolean"
+  }
+ },
+ "POST /api/keys/devices": {
+  "summary": "Register this device for encrypted chats. Its id is part of its name inside the protocol, so it comes before its key packages.",
+  "request": {
+   "label": "string: optional, up to 40"
+  },
+  "response": {
+   "deviceId": "number",
+   "identity": "string: u<user>.d<device>"
+  },
+  "errors": [
+   "e2ee_unavailable",
+   "too_many_devices",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/keys/devices": {
+  "summary": "My devices, with their identity key and how many unused key packages each has.",
+  "response": {
+   "id": "number",
+   "label": "string|null",
+   "createdAt": "string",
+   "revokedAt": "string|null",
+   "identityKey": "string|null: base64",
+   "stock": "number"
+  }
+ },
+ "POST /api/keys/devices/:did/packages": {
+  "summary": "Publish MLS key packages (and optionally one last-resort package) for my device. Each must name this device and carry its one identity key.",
+  "request": {
+   "packages": "string[]: base64, at most 50",
+   "lastResort": "string: base64, replaces the previous one"
+  },
+  "response": {
+   "stock": "number"
+  },
+  "errors": [
+   "not_found",
+   "invalid_package",
+   "too_many_packages"
+  ]
+ },
+ "DELETE /api/keys/devices/:did": {
+  "summary": "Retire a device. Its packages go, and every encrypted chat of mine must change keys before anyone sends.",
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "not_found"
+  ]
+ },
+ "GET /api/keys/users/:uid": {
+  "summary": "The active devices of a person I share a chat with, with their identity keys (the safety number is made from them).",
+  "response": {
+   "userId": "number",
+   "devices": "array of { id, identityKey: base64, stock }"
+  },
+  "errors": [
+   "not_found"
+  ]
+ },
+ "POST /api/keys/users/:uid/claim": {
+  "summary": "Take one key package per device of a person, to start a chat or add them. A device with none left hands out its last-resort package.",
+  "response": {
+   "packages": "array of { deviceId, package: base64, lastResort }"
+  },
+  "errors": [
+   "not_found",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/circles/:id/e2ee": {
+  "summary": "The encryption state of a chat: epoch, the lowest epoch a message may carry, whether a new commit is required, and the members' devices with their identity keys.",
+  "response": {
+   "epoch": "number",
+   "minEpoch": "number",
+   "rekeyNeeded": "boolean",
+   "devices": "array of { userId, deviceId, identityKey }"
+  },
+  "errors": [
+   "not_found",
+   "not_encrypted"
+  ]
+ },
+ "POST /api/circles/:id/e2ee/commits": {
+  "summary": "Post the commit that moves the group to the next epoch, with welcomes for added devices. Only epoch = current + 1 is accepted.",
+  "request": {
+   "device": "number: my device",
+   "epoch": "number",
+   "commit": "string: base64",
+   "welcomes": "array of { device, welcome: base64 }"
+  },
+  "response": {
+   "epoch": "number"
+  },
+  "errors": [
+   "not_found",
+   "not_encrypted",
+   "forbidden",
+   "invalid_welcome",
+   "too_large",
+   "epoch_conflict",
+   "circle_frozen"
+  ]
+ },
+ "GET /api/circles/:id/e2ee/commits": {
+  "summary": "The commits after an epoch, in order, for a device catching up.",
+  "response": {
+   "epoch": "number",
+   "userId": "number",
+   "device": "number",
+   "commit": "string: base64"
+  },
+  "errors": [
+   "not_found",
+   "not_encrypted"
+  ]
+ },
+ "GET /api/circles/:id/e2ee/welcomes": {
+  "summary": "The welcomes waiting for one of my devices in this chat (query: device).",
+  "response": {
+   "id": "number",
+   "epoch": "number",
+   "welcome": "string: base64"
+  },
+  "errors": [
+   "not_found",
+   "not_encrypted",
+   "forbidden"
+  ]
+ },
+ "DELETE /api/e2ee/welcomes/:wid": {
+  "summary": "A welcome was used: delete it.",
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "POST /api/circles/:id/e2ee/messages": {
+  "summary": "Send an encrypted message (MLS ciphertext made on the device). The server keeps the bytes and a plain header (kind, epoch) and never reads text.",
+  "request": {
+   "ciphertext": "string: base64, at most 64 KB",
+   "kind": "string: text | media | voice | card | edit",
+   "epoch": "number: the key epoch it was made in",
+   "clientMsgId": "string: optional, makes a retry safe",
+   "replyTo": "number: optional",
+   "mentions": "number[]: user ids to notify",
+   "uploads": "string[]: finished resumable uploads of ciphertext (media, voice)",
+   "viewOnce": "boolean",
+   "target": "number: for edit, the message it is about"
+  },
+  "response": {
+   "id": "number",
+   "seq": "number"
+  },
+  "errors": [
+   "not_found",
+   "not_encrypted",
+   "circle_frozen",
+   "blocked",
+   "admins_only",
+   "too_large",
+   "invalid_value",
+   "epoch_ahead",
+   "rekey_required",
+   "forbidden",
+   "edit_window_closed",
+   "upload_not_found",
+   "upload_incomplete"
+  ]
+ },
+ "GET /api/lists": {
+  "summary": "My own chat lists (private filters over my chat list), each with the chats in it."
+ },
+ "POST /api/lists": {
+  "summary": "Make a chat list. Mine alone: nobody is told a list exists or which chats are in it.",
+  "request": {
+   "name": "string: 1-40 characters"
+  },
+  "response": {
+   "id": "integer",
+   "name": "string",
+   "circleIds": "array"
+  },
+  "errors": [
+   "name_required",
+   "too_many_lists (more than 20)"
+  ],
+  "status": 201
+ },
+ "PATCH /api/lists/:lid": {
+  "summary": "Rename a list, or set exactly which chats are in it. Chats I am not a member of are ignored.",
+  "request": {
+   "name": "string: optional",
+   "circleIds": "array: optional, up to 500 circle ids"
+  },
+  "errors": [
+   "name_required",
+   "invalid_value",
+   "not_found"
+  ]
+ },
+ "DELETE /api/lists/:lid": {
+  "summary": "Remove a list. The chats themselves are untouched.",
+  "errors": [
+   "not_found"
+  ]
+ },
+ "GET /api/storage/chats": {
+  "summary": "What each of my chats is using on the server, biggest first, split by photos, videos, voice notes and files (archived media counted separately)."
+ },
+ "POST /api/circles/:id/media/cleanup": {
+  "summary": "Clear out files in one chat by kind, age and size. Managers only, and it deletes for EVERYONE. Archived media (the family's Memory) is never touched. The default is a count, not a deletion.",
+  "request": {
+   "kinds": "array: image | video | audio | file (default: all)",
+   "olderThanDays": "number: 0 = any age",
+   "minBytes": "number: only messages whose files add up to at least this",
+   "preview": "boolean: false actually deletes; anything else only counts"
+  },
+  "response": {
+   "preview": "boolean",
+   "messages": "integer: how many messages",
+   "bytes": "integer"
+  },
+  "errors": [
+   "forbidden (not a manager)",
+   "invalid_value",
+   "not_found"
+  ]
+ },
+ "PUT /api/messages/:mid/live": {
+  "summary": "A new point for a live location I am sharing. Only the sender, only before it ends. Only the latest point is kept — there is no trail.",
+  "request": {
+   "lat": "number: -90..90",
+   "lng": "number: -180..180",
+   "accuracy": "number: metres, optional"
+  },
+  "errors": [
+   "live_over (it ended or ran out)",
+   "invalid_card",
+   "not_found"
+  ]
+ },
+ "POST /api/messages/:mid/live/stop": {
+  "summary": "Stop sharing a live location now. No further point is accepted.",
+  "errors": [
+   "not_found"
+  ]
+ },
+ "POST /api/circles/:id/clear": {
+  "summary": "CHAT-01 clear history: hide everything said so far in this chat, for the caller alone (a cutoff on their membership, not a delete). Answers { clearedThrough }."
+ },
+ "PUT /api/circles/:id/invite/expiry": {
+  "summary": "GRP-02: how long the invite link lives. { days: 1..365 } sets it, { days: null } makes it permanent. Managers only; the code itself is unchanged.",
+  "body": {
+   "days": "number 1-365, or null"
+  }
+ },
+ "GET /api/me/sessions": {
+  "summary": "RT-03: every device this account is signed in on — what the browser said it is, when it was first and last used, and which one is asking. No token ever leaves the server."
+ },
+ "DELETE /api/me/sessions/:id": {
+  "summary": "End one of your sessions (the id comes from GET /api/me/sessions). Ending your own is simply signing out; the answer says so."
+ },
+ "POST /api/me/sessions/revoke-others": {
+  "summary": "End every session except the one asking — what you press when a device is lost. Answers { ended }."
+ },
+ "POST /api/contacts/lookup": {
+  "summary": "Which of these phone numbers have a Tamtim account, with the name and photo each person chose. Only numbers travel — never names or address-book entries — and nothing is stored: the answer is computed and forgotten. On a phone the app sends the numbers of the contacts the system let it read (on iOS the person may grant only some of them); on the web the person types or pastes them. Someone who blocked the caller (or whom the caller blocked) is reported as not being here, so a block cannot be used to confirm a number, and the caller's own number is left out of the answer.",
+  "request": {
+   "phones": "string[]: up to 500 numbers, in any spelling (+966..., 00966..., local); unparseable ones are dropped. Rate-limited to 12 calls per 10 minutes and 120 per day per account"
+  },
+  "response": {
+   "contacts": "array of { phone (the spelling you sent), e164, onTamtim, and when onTamtim: id, name, avatarAt }"
+  },
+  "errors": [
+   "invalid_request",
+   "too_many_numbers",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/circles/:id/members": {
+  "summary": "Add people to a group or circle from the caller's contacts (WhatsApp's \"Add members\"). Who may add is the chat's own invitePolicy: 'admins' or 'members'. Someone who already shares a chat or circle with the caller is added straight away and the chat says \"X added Y\"; anyone else is sent an invitation that waits for their answer (they accept or refuse it on /api/requests/:id/*), so a stranger cannot push people into groups. A block either way, a chat at its member ceiling, and a number with no account change nothing and are reported back.",
+  "request": {
+   "phones": "string[]: up to 50 numbers, in any spelling",
+   "userIds": "number[]: up to 50 ids from a contact lookup; an id is only accepted for someone the caller already shares a chat or circle with"
+  },
+  "response": {
+   "added": "array of { id, name }: in the chat now",
+   "invited": "array of { id, name }: sent an invitation, waiting for their answer",
+   "already": "array of { id, name }: in the chat, or already holding an invitation",
+   "full": "array of { id, name }: refused, the chat is at its 256-member ceiling",
+   "refused": "string[]: the userIds that were refused because the caller does not share a chat or circle with them",
+   "notOnTamtim": "string[]: the numbers with no account, as you spelled them, to be sent the invite link by SMS or WhatsApp",
+   "members": "number: how many people are in the chat now (an unanswered invitation does not count)"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "circle_frozen",
+   "nobody_chosen",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/me/wallpapers": {
+  "summary": "Upload a picture to put behind a conversation (plan §22). It belongs to the person who uploaded it: only they can list it, fetch it or point a chat at it. JPEG, PNG or WebP, decided by the bytes and not the name; at most 8 MB and 10 kept per person.",
+  "response": {
+   "id": "number",
+   "value": "string: 'photo:<id>', the value to send as a wallpaper"
+  },
+  "errors": [
+   "invalid_attachment",
+   "attachment_too_large",
+   "too_many_wallpapers",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/me/wallpapers": {
+  "summary": "The pictures this person has uploaded for wallpapers, newest first.",
+  "response": {
+   "[].id": "number",
+   "[].value": "string: 'photo:<id>'",
+   "[].createdAt": "string"
+  }
+ },
+ "DELETE /api/me/wallpapers/:id": {
+  "summary": "Remove one of your wallpaper pictures. Any chat using it, and your own default, fall back to the app's own wallpaper.",
+  "errors": [
+   "not_found"
+  ]
+ },
+ "GET /api/wallpapers/:id": {
+  "summary": "One of your own wallpaper pictures. Nobody else can fetch it, so an id cannot be guessed into view.",
+  "errors": [
+   "not_found"
+  ]
+ },
+ "GET /api/status": {
+  "summary": "Status (24 hours): my own statuses with their view counts, and everyone else's I may see, one entry per person with family/friend tags, their items oldest first and how many I have not opened.",
+  "response": {
+   "mine": "Status[] (with views)",
+   "feed": "{ user: {id,name,avatarAt}, family: boolean, friend: boolean, items: Status[] (with viewed), unseen: number, lastAt: string }[]"
+  }
+ },
+ "POST /api/status": {
+  "summary": "Post words on a colour as a status for 24 hours.",
+  "request": {
+   "kind": "'text'",
+   "body": "string (1-700)",
+   "bg": "green|teal|blue|purple|rose|amber|slate",
+   "audience": "family|friends|all"
+  },
+  "response": {
+   "id": "number"
+  },
+  "status": 201,
+  "errors": [
+   "empty",
+   "too_long",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/status/media": {
+  "summary": "Post a photo or a video (up to 90 s) as a status. Multipart: file, caption?, audience, width?, height?, duration_ms?, thumb? (a video's first frame).",
+  "response": {
+   "id": "number"
+  },
+  "status": 201,
+  "errors": [
+   "invalid_attachment",
+   "attachment_too_large",
+   "video_too_long",
+   "too_long",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/status/:id/view": {
+  "summary": "Mark a status as opened (once per person; the poster's own opening is not counted).",
+  "response": {
+   "ok": "boolean"
+  }
+ },
+ "GET /api/status/:id/viewers": {
+  "summary": "Who opened one of my statuses, latest first. The poster only.",
+  "response": {
+   "[]": "{ id, name, avatarAt, viewedAt }"
+  }
+ },
+ "DELETE /api/status/:id": {
+  "summary": "Take one of my statuses down before its 24 hours are up.",
+  "response": {
+   "ok": "boolean"
+  }
+ }
 }

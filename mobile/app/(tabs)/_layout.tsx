@@ -13,8 +13,8 @@ const wide = (label: string) => `\u2002${label}\u2002`;
 export const unstable_settings = { initialRouteName: 'index' };
 
 // Route name ↔ tab. The chat list is the index route, so tamtim:// opens on it.
-const tabOf: Record<string, Tab> = { index: 'chats', memory: 'family', you: 'settings' };
-const routeOf: Record<Tab, string> = { chats: 'index', family: 'memory', settings: 'you' };
+const tabOf: Record<string, Tab> = { index: 'chats', updates: 'updates', memory: 'family', you: 'settings' };
+const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', family: 'memory', settings: 'you' };
 
 /** The three tabs, drawn with the app's own bar, with a quick cross-fade between them. */
 export default function TabsLayout() {
@@ -26,6 +26,10 @@ export default function TabsLayout() {
     return (
       <NativeTabs tintColor={p.ink} iconColor={{ default: p.muted, selected: p.ink }} badgeBackgroundColor={p.brand}
         labelStyle={{ default: { color: p.muted }, selected: { color: p.ink } }} minimizeBehavior="never">
+        <NativeTabs.Trigger name="updates">
+          <NativeTabs.Trigger.Icon sf={{ default: 'circle.dashed', selected: 'circle.dashed.inset.filled' }} />
+          <NativeTabs.Trigger.Label>{wide(t.tabUpdates)}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
         <NativeTabs.Trigger name="memories">
           <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' }} />
           <NativeTabs.Trigger.Label>{wide(t.memoryTitle)}</NativeTabs.Trigger.Label>
@@ -55,6 +59,7 @@ export default function TabsLayout() {
           onPick={t => { const r = state.routes.find(x => x.name === routeOf[t]); if (r) navigateToTab(r.key); }} />
       )}>
       <Tabs.Screen name="index" />
+      <Tabs.Screen name="updates" />
       <Tabs.Screen name="memory" options={{ sceneStyle: { backgroundColor: p.inset } }} />
       <Tabs.Screen name="you" options={{ sceneStyle: { backgroundColor: p.inset } }} />
       {/* The iPhone's Memory tab; on Android the timeline sits on the Family tab. */}

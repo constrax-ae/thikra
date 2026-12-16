@@ -5,7 +5,7 @@ import { Icon, type IconName } from './icons';
 import { t } from './i18n';
 import { font, move, usePalette } from './theme';
 
-export type Tab = 'chats' | 'family' | 'settings';
+export type Tab = 'chats' | 'updates' | 'family' | 'settings';
 const ios = Platform.OS !== 'android';
 
 /**
@@ -18,7 +18,9 @@ export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => vo
   const inset = useSafeAreaInsets();
   const family: [Tab, IconName, IconName, string] = ['family', 'home', 'home-fill', t.tabFamily];
   const chats: [Tab, IconName, IconName, string] = ['chats', 'chats', 'chats-fill', t.tabChats];
-  const items = ios ? [family, chats, ['settings', 'gear', 'gear-fill', t.settingsTab] as typeof family] : [chats, family];
+  const updates: [Tab, IconName, IconName, string] = ['updates', 'status', 'status-fill', t.tabUpdates];
+  // WhatsApp for Android's order: Chats, Updates, Communities.
+  const items = ios ? [updates, family, chats, ['settings', 'gear', 'gear-fill', t.settingsTab] as typeof family] : [chats, updates, family];
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: p.paper, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>

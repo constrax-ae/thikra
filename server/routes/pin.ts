@@ -1,4 +1,5 @@
 import { dropBlobIfUnused } from '../lib/deletes.ts';
+import { removeStatuses } from '../lib/status.ts';
 import { ADMIN_PHONES, app, sha } from '../app.ts';
 import { isEmail, normalizeEmail } from '../../core/email.ts';
 import { PIN_RE, PIN_RESET_MS, hashPin, startSession, dropTicket, ticketUser, tryPin } from '../lib/pin.ts';
@@ -136,6 +137,8 @@ app.delete('/api/me', async c => {
   if (owned > 0) return c.json({ error: 'owns_circles' }, 409);
   const avatar = one('SELECT avatar_hash FROM users WHERE id = ?', u.id)?.avatar_hash as string | null;
   rekeyAllFor(u.id);
+  // Their statuses and the files behind them go first (the rows would go with the account; the files would stay).
+  await removeStatuses(all('SELECT id, blob_hash, thumb_hash FROM statuses WHERE user_id = ?', u.id));
   run('DELETE FROM persons WHERE user_id = ?', u.id);
   run('DELETE FROM users WHERE id = ?', u.id);
   if (avatar) await dropBlobIfUnused(avatar);   // the profile picture goes with the account

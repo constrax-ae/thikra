@@ -18,6 +18,7 @@ export async function dropBlobIfUnused(hash: string) {
   if (one('SELECT 1 FROM link_previews WHERE image_hash = ?', hash)) return;   // the stored preview of a link still shows this picture
   if (one("SELECT 1 FROM sealed_messages WHERE blob_hash = ? AND status IN ('sealed','waiting','stopped')", hash)) return; // a letter still waiting to open keeps its file
   if (one('SELECT 1 FROM users WHERE avatar_hash = ?', hash)) return;   // someone's profile picture (the same photo may also have been sent in a chat)
+  if (one('SELECT 1 FROM statuses WHERE blob_hash = ? OR thumb_hash = ?', hash, hash)) return;   // a status still showing it
   run('DELETE FROM blobs WHERE hash = ?', hash);
   await blobs.delete(hash);
 }
