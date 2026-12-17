@@ -1098,3 +1098,33 @@ test('as WhatsApp: my own new device joins my chats by itself, my first device g
   const b3 = await device(b, 'tablet'); await da.sendText(id, 'z'); await b3.sync(id);
   assert.equal(texts(await b3.history(id)).at(-1), 'z');
 });
+
+// ---- Rakan's case (17 Dec): a person's phone becomes a new device, and the chat must work again without anyone approving ----
+test("Rakan's case: a reinstalled phone (old device gone) can write again once the other person's app is merely open", async () => {
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await da.sendText(id, 'old 1'); await db.history(id); await db.sendText(id, 'old 2'); await da.history(id);
+  await call(b.cookie, `/api/keys/devices/${db.deviceId}`, 'DELETE');   // the app reinstalled: the old device is gone
+  const db2 = await device(b, 'new iPhone');
+  await da.syncAll();                                                    // Nabeel only has the app open: no message, no tap
+  await db2.sendText(id, 'from the new phone');
+  assert.equal(texts(await da.history(id)).at(-1), 'from the new phone', 'the new phone writes, and Nabeel reads it');
+  await da.sendText(id, 'reply');
+  assert.equal(texts(await db2.history(id)).at(-1), 'reply', 'and reads what comes after');
+  assert.equal((await da.notices(id)).filter(n => n.kind === 'new_device_waiting' || n.kind === 'new_device_unconfirmed').length, 0, 'nobody was asked to approve');
+});
+
+test("Rakan's case: a second device (old one still signed in but closed) can write once the other person's app is open", async () => {
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await da.sendText(id, 'hello'); await db.history(id);
+  const db2 = await device(b, 'new iPhone');                             // the old one stays signed in, but is not opened
+  await da.syncAll();
+  await db2.sendText(id, 'from the second device');
+  assert.equal(texts(await da.history(id)).at(-1), 'from the second device');
+  await da.sendText(id, 'both');
+  assert.equal(texts(await db2.history(id)).at(-1), 'both');
+  assert.equal(texts(await db.history(id)).at(-1), 'both', 'the old device still reads too');
+});

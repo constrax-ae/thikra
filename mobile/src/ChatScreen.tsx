@@ -19,6 +19,7 @@ import { discard as discardUpload, retry as retryUpload, useUploads } from './up
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
 import { gifFile } from './media';
+import { JOINING, onWaiting, queueEncrypted, retryWaiting, waitingIn } from './encQueue';
 import { ContactSheet, LinkCard, LocationSheet, previewsOn, useLinkPreview } from './Cards';
 import { LockGate, useChatLock, useLockFlow } from './ChatLockUi';
 import { chatLock } from './chatLock';
@@ -346,9 +347,18 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       setOutboxTick(n => n + 1);
     });
   }, [enc, chat.id, reload]);
+  // An encrypted message waiting for this phone to join the chat: redrawn as it waits, and the chat reloaded once it went.
+  useEffect(() => {
+    if (!enc) return;
+    return onWaiting(c => { if (c !== chat.id) return; setOutboxTick(n => n + 1); void reload(); });
+  }, [enc, chat.id, reload]);
   const waiting = useMemo<Msg[]>(() => {
+    if (enc) return waitingIn(chat.id).map((w, n) => ({
+      id: -(n + 1), cid: w.cid, userId: me.id, author: me.name, kind: 'text' as const, body: w.body, deleted: 0,
+      createdAt: new Date(w.at).toISOString(), replyToId: w.replyTo, pending: !w.failed, failed: w.failed ? 'send' : undefined,
+    }) as Msg);
     const s = getSending();
-    if (!s || enc) return [];
+    if (!s) return [];
     return s.box.list(chat.id).map((i, n) => ({
       id: -(n + 1), cid: i.cid, userId: me.id, author: me.name, kind: 'text' as const, body: i.body, deleted: 0,
       createdAt: new Date(i.at).toISOString(), replyToId: i.replyTo, pending: !i.failed, failed: i.failed,
@@ -461,7 +471,17 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           const reply = wasReply?.id ?? null;
           const d = encDraft.current && encDraft.current.body === body && encDraft.current.reply === reply ? encDraft.current : { body, reply, cid: newCid() };
           encDraft.current = d;
-          await e2ee.sendText(chat.id, body, { cid: d.cid, replyTo: reply, mentions: kind === 'direct' ? [] : mentionedIds(body, members.filter(x => x.id !== me.id)) });
+          const mentions = kind === 'direct' ? [] : mentionedIds(body, members.filter(x => x.id !== me.id));
+          try { await e2ee.sendText(chat.id, body, { cid: d.cid, replyTo: reply, mentions }); }
+          catch (e) {
+            // This phone is not in the chat yet (a new phone, a reinstall): the message waits with a clock and goes by itself
+            // once a device already in the chat adds this one (encQueue.ts), instead of coming back with an error.
+            if (!JOINING.has((e as { code?: string })?.code ?? '')) throw e;
+            queueEncrypted({ cid: d.cid, circle: chat.id, body, replyTo: reply, mentions });
+            encDraft.current = null;
+            setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+            return;
+          }
           encDraft.current = null;
         }
       } else if (wasEditing) await api(`/messages/${wasEditing.id}`, { method: 'PATCH', body: { body } });
@@ -742,7 +762,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={toggleChosen}
                         onOpenPhoto={a => setViewing(photos.findIndex(x => x.att.id === a.id))} onOpenVideo={setPlaying} onChanged={() => { void reload(); }} circleId={chat.id}
                         onMention={openMentioned}
-                        onRetry={x => { if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
+                        onRetry={x => { if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid && enc) retryWaiting(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
                         upload={m.cid === 'uploading' ? uploading ?? undefined : queuedState(m.cid)}
                         onOpenArchive={kind === 'circle' ? () => setTab('archive') : undefined}
                       />

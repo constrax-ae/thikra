@@ -84,9 +84,10 @@ export function Devices({ onBack }: { onBack: () => void }) {
 
   const others = (devices ?? []).filter(d => !d.mine);
   const myId = devices?.find(d => d.mine)?.deviceId ?? 0;
-  const needsMe = (d: DeviceInfo) => !d.mine && !d.approved && d.deviceId > myId;   // only a device made after this one waits for this one's yes
+  // Devices join by themselves now (as WhatsApp), so nothing waits for a yes here: no "approve" line or button.
+  const needsMe = (_d: DeviceInfo) => false;
   // An OLDER device of mine is not waiting for this one, but chats started here leave it out until approved here too.
-  const olderUnapproved = (d: DeviceInfo) => !d.mine && !d.approved && d.deviceId < myId;
+  const olderUnapproved = (_d: DeviceInfo) => false;
 
   const header = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + 4, paddingHorizontal: space.sm, minHeight: 56 + inset.top, backgroundColor: p.fill }}>
