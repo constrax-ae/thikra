@@ -27,7 +27,11 @@ export default function TabsLayout() {
   if (Platform.OS === 'ios') {
     return (
       <NativeTabs tintColor={p.ink} iconColor={{ default: p.muted, selected: p.ink }} badgeBackgroundColor={p.brand}
-        labelStyle={{ default: { color: p.muted }, selected: { color: p.ink } }} minimizeBehavior="never">
+        labelStyle={{ default: { color: p.muted }, selected: { color: p.ink } }} minimizeBehavior="never"
+        // Before iOS 26 the bar goes clear whenever it thinks the page is scrolled to its end, and it cannot see the
+        // app's lists, so it stayed clear and rows showed through the icons (iOS 16). WhatsApp's bar there is frosted
+        // glass with a hairline on top; iOS 26 draws its own glass and ignores all three.
+        disableTransparentOnScrollEdge blurEffect="systemChromeMaterial" shadowColor={p.line}>
         <NativeTabs.Trigger name="index">
           <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left.and.bubble.right', selected: 'bubble.left.and.bubble.right.fill' }} />
           <NativeTabs.Trigger.Label>{wide(t.tabChats)}</NativeTabs.Trigger.Label>
