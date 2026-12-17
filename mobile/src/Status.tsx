@@ -356,6 +356,11 @@ async function pickMedia(from: 'camera' | 'library'): Promise<Media | null> {
 
 const savedAudience = (): Audience => { try { const v = Storage.getItemSync(AUD_KEY); return v === 'family' || v === 'friends' ? v : 'all'; } catch { return 'all'; } };
 
+/** The chat list's camera, then "My status" (as in WhatsApp): the photo or video goes on to the status caption screen. */
+export function StatusFromCamera({ media, onClose, onPosted }: { media: Media; onClose: () => void; onPosted: () => void }) {
+  return <Composer start={{ kind: 'media', media }} onClose={onClose} onPosted={() => { onPosted(); toast(t.stPosted); }} />;
+}
+
 /** Words on a colour, or a photo / video with a caption; then who sees it, and send. */
 function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { kind: 'media'; media: Media }; onClose: () => void; onPosted: () => void }) {
   const p = usePalette();

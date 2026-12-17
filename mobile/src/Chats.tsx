@@ -26,6 +26,7 @@ import { isRtl, iso, locale, ltr, t, cardWord } from './i18n';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
 import { hasCamera, usePick, type Picked } from './Attach';
+import { StatusFromCamera } from './Status';
 import { prefetchChat } from './ChatScreen';
 import { rememberChat, savedChats } from './chatCache';
 import { TAB_SPACE } from './Tabs';
@@ -470,6 +471,9 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           )}
         </>
       )}
+  const [toStatus, setToStatus] = useState<Picked | null>(null);
+  // Chosen in the Send to sheet; the status screen opens once that sheet has left (iOS shows one screen at a time).
+  const statusNext = useRef<Picked | null>(null);
     </Sheet>
   );
   const [shot, setShot] = useState<Picked[] | null>(null);
@@ -686,7 +690,21 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       <ListsSheet open={listsOpen} lists={lists} chats={all} onClose={() => setListsOpen(false)}
         onChange={next => { setLists(next); if (listId !== null && !next.some(l => l.id === listId)) setListId(null); }} />
       {/* After the camera: which chat it goes to. The chat then opens on its usual send screen, caption and all. */}
-      <Sheet open={!!shot} onClose={() => setShot(null)} title={t.sendToTitle}>
+          {/* WhatsApp lists My status first: one photo or video becomes a status, on the status caption screen. */}
+          {shot?.length === 1 && !shot[0].isFile && (
+            <Pressable onPress={() => { statusNext.current = shot[0]; setShot(null); }} accessibilityRole="button" accessibilityLabel={t.stMine}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 58, paddingHorizontal: space.xs, backgroundColor: pressed ? p.pressed : undefined, borderRadius: radius.md })}>
+              <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="status" size={22} color={p.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Txt numberOfLines={1} style={{ fontSize: 16.5 }}>{t.stMine}</Txt>
+                <Txt numberOfLines={1} color="muted" style={{ fontSize: 13.5 }}>{t.stLasts}</Txt>
+              </View>
+            </Pressable>
+          )}
+      <Sheet open={!!shot} onClose={() => setShot(null)} title={t.sendToTitle}
+        onClosed={() => { if (statusNext.current) { setToStatus(statusNext.current); statusNext.current = null; } }}>
         <ScrollView style={{ maxHeight: 460 }} keyboardShouldPersistTaps="handled">
           {all.map(c => (
             <Pressable key={c.id} onPress={() => { const items = shot ?? []; setShot(null); setTimeout(() => openChatWith(c, items), 300); }} accessibilityRole="button" accessibilityLabel={c.name}
@@ -696,6 +714,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
               {!!c.encrypted && <Icon name="lock" size={14} color={p.muted} label={t.e2ee.private} />}
             </Pressable>
           ))}
+      {toStatus && <StatusFromCamera media={{ uri: toStatus.uri, type: toStatus.type, name: toStatus.name, isVideo: toStatus.isVideo, w: toStatus.w, h: toStatus.h }}
+        onClose={() => setToStatus(null)} onPosted={() => setToStatus(null)} />}
         </ScrollView>
       </Sheet>
       <RequestsSheet open={asking} onClose={() => setAsking(false)} requests={requests} onOpen={onOpen} />
