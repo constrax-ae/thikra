@@ -20,7 +20,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE-WITH-YOUR-PUBLIC-SERVER"
+        "EXPO_PUBLIC_API_URL": "https://tamtim.com"
       }
     },
     "production": {

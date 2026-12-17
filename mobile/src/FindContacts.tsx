@@ -127,16 +127,29 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
       <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: Platform.OS === 'ios' ? 0 : inset.top, paddingBottom: Math.max(inset.bottom, space.lg) }}>
 
           <>
-            {/* The sheet's bar: the title in the middle, Done in the corner. */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
-              <View style={{ flex: 1 }} />
-              <Text accessibilityRole="header" numberOfLines={1} style={{ ...font.bold, fontSize: 17, color: p.ink }}>{t.findCt.title}</Text>
-              <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                <Pressable onPress={closeFound} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
-                  <Text style={{ ...font.bold, fontSize: 17, color: p.green }}>{t.findCt.done}</Text>
+            {Platform.OS === 'android' ? (
+              // WhatsApp for Android: a full page with a back arrow and the title (and how many) in its top bar.
+              <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.xs, gap: space.xs }}>
+                <Pressable onPress={closeFound} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={4}
+                  style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <Icon name="arrow-back" size={23} color={p.ink} />
                 </Pressable>
+                <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, ...font.medium, fontSize: 20, color: p.ink }}>{t.findCt.title}</Text>
               </View>
-            </View>
+            ) : (
+              <>
+              {/* The sheet's bar: the title in the middle, Done in the corner. */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
+                <View style={{ flex: 1 }} />
+                <Text accessibilityRole="header" numberOfLines={1} style={{ ...font.bold, fontSize: 17, color: p.ink }}>{t.findCt.title}</Text>
+                <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                  <Pressable onPress={closeFound} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+                    <Text style={{ ...font.bold, fontSize: 17, color: p.green }}>{t.findCt.done}</Text>
+                  </Pressable>
+                </View>
+              </View>
+              </>
+            )}
             {/* As WhatsApp's contacts sheet: the search first, then one action row, then the people. */}
             <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
               <Field icon="search" value={q} onChange={setQ} placeholder={t.contacts.searchPh} clearable onCard />

@@ -26,8 +26,10 @@ import { isRtl, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
-import { Avatar, Chip, Muted, Sheet, Txt } from './ui';
-import { NATIVE_DRIVER, font, space, usePalette } from './theme';
+import { Avatar, Chip, DropMenu, Muted, Sheet, Txt } from './ui';
+import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
+
+const droid = Platform.OS === 'android';
 import { TAB_SPACE } from './Tabs';
 
 export type Audience = 'family' | 'friends' | 'all';
@@ -110,6 +112,7 @@ export function Updates() {
   const [adding, setAdding] = useState(false);
   const [compose, setCompose] = useState<null | { kind: 'text' } | { kind: 'media'; media: Media }>(null);
   const [watching, setWatching] = useState<null | { people: StatusPerson[]; at: number; mine?: boolean }>(null);
+  const [menu, setMenu] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -125,6 +128,7 @@ export function Updates() {
   const shown = useMemo(() => (feed?.feed ?? []).filter(x => filter === 'all' || (filter === 'family' ? x.family : x.friend)), [feed, filter]);
   const recent = shown.filter(x => x.unseen > 0);
   const viewed = shown.filter(x => x.unseen === 0);
+  const everyone = [...recent, ...viewed];   // Android's row of cards: new ones first
   const mine = feed?.mine ?? [];
 
   const after = useRef<null | (() => void)>(null);
@@ -152,56 +156,102 @@ export function Updates() {
 
   return (
     <View style={{ flex: 1, backgroundColor: p.paper }}>
-      <ScrollView contentContainerStyle={{ paddingTop: inset.top + space.sm, paddingBottom: TAB_SPACE + space.xl }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg }}>
-          <Txt weight="heavy" accessibilityRole="header" style={{ flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{t.tabUpdates}</Txt>
-          <RoundBtn icon="camera" label={t.stCamera} onPress={() => { void pick(hasCamera() ? 'camera' : 'library'); }} />
-          <RoundBtn icon="pen" label={t.stText} onPress={() => setCompose({ kind: 'text' })} brand />
-        </View>
-
-        <Txt weight="bold" style={{ fontSize: 21, paddingHorizontal: space.lg, marginTop: space.md, marginBottom: space.xs }}>{t.stTitle}</Txt>
-        {/* My status: the ring when I have some (opens them), the green + to add one. */}
-        <Pressable onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} accessibilityRole="button" accessibilityLabel={t.stMine}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 7, paddingHorizontal: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
-          <View>
-            {meAsPerson
-              ? <StatusRing size={52} seen={mine.map(() => true)}><Avatar name={me?.name ?? ''} size={52} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} /></StatusRing>
-              : <View style={{ padding: 6 }}><Avatar name={me?.name ?? ''} size={52} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} /></View>}
-            <Pressable onPress={() => setAdding(true)} accessibilityRole="button" accessibilityLabel={t.stAddHint} hitSlop={6}
-              style={{ position: 'absolute', right: 2, bottom: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: p.brand, borderWidth: 2.5, borderColor: p.paper, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="plus" size={13} color={p.onBrand} strokeWidth={3} />
+      {droid ? (
+        // WhatsApp for Android: a plain top bar, "Status" with the statuses as a row of tall cards (mine first), and two
+        // round buttons in the corner: a small pencil for words above the green camera.
+        <>
+          <View style={{ paddingTop: inset.top, paddingStart: space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 52 + inset.top }}>
+            <Txt weight="medium" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{t.tabUpdates}</Txt>
+            <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={6}
+              style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+              <Icon name="more-v" size={23} color={p.ink} />
             </Pressable>
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Txt weight="medium" style={{ fontSize: 17 }}>{t.stMine}</Txt>
-            <Muted numberOfLines={1} style={{ fontSize: 14 }}>{mine.length ? ago(mine[mine.length - 1].createdAt) : t.stAddHint}</Muted>
+          <ScrollView contentContainerStyle={{ paddingBottom: 150 }}>
+            <Txt weight="bold" style={{ fontSize: 19, paddingHorizontal: space.lg, marginTop: space.xs }}>{t.stTitle}</Txt>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
+              {(['all', 'family', 'friends'] as Filter[]).map(f => (
+                <Chip key={f} label={f === 'all' ? t.filterAll : f === 'family' ? t.stFamily : t.stFriends} on={filter === f} onPress={() => setFilter(f)} />
+              ))}
+            </ScrollView>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
+              <StatusCard me item={mine[mine.length - 1]} name={meAsPerson ? t.stMine : t.stAddStatus} user={me ? { id: me.id, name: me.name, avatarAt: me.avatar_at ?? null } : null}
+                seen onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} onAdd={() => setAdding(true)} />
+              {everyone.map((x, i) => (
+                <StatusCard key={x.user.id} item={x.items.find(it => !it.viewed) ?? x.items[x.items.length - 1]} name={x.user.name} user={x.user} seen={x.unseen === 0}
+                  onPress={() => setWatching({ people: everyone, at: i })} />
+              ))}
+            </ScrollView>
+            {feed === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />
+              : shown.length === 0 && <Muted style={{ fontSize: 15, lineHeight: 21, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.stNoneBody}</Muted>}
+          </ScrollView>
+          <View pointerEvents="box-none" style={{ position: 'absolute', end: space.lg, bottom: space.lg, alignItems: 'center', gap: space.md }}>
+            <Pressable onPress={() => setCompose({ kind: 'text' })} accessibilityRole="button" accessibilityLabel={t.stText}
+              style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: p.card, opacity: pressed ? 0.85 : 1 }, elevation(p, 2)]}>
+              <Icon name="pen" size={20} color={p.ink} />
+            </Pressable>
+            <Pressable onPress={() => { void pick(hasCamera() ? 'camera' : 'library'); }} onLongPress={() => { void pick('library'); }} accessibilityRole="button" accessibilityLabel={t.stCamera}
+              style={({ pressed }) => [{ width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 }, elevation(p, 2)]}>
+              <Icon name="camera" size={25} color={p.onBrand} />
+            </Pressable>
           </View>
-        </Pressable>
-
-        {/* Whose statuses to show: everyone, family or friends. */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
-          {(['all', 'family', 'friends'] as Filter[]).map(f => (
-            <Chip key={f} label={f === 'all' ? t.filterAll : f === 'family' ? t.stFamily : t.stFriends} on={filter === f} onPress={() => setFilter(f)} />
-          ))}
-        </ScrollView>
-
-        {feed === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} /> : shown.length === 0 ? (
-          <View style={{ alignItems: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingTop: space.xl }}>
-            <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm }}>
-              <Icon name="status" size={40} color={p.onSoft} />
+          <DropMenu open={menu} onClose={() => setMenu(false)} items={[
+            { label: t.stPhoto, onPress: () => { setMenu(false); void pick('library'); } },
+            { label: t.settingsTab, onPress: () => { setMenu(false); router.push('/you'); } },
+          ]} />
+        </>
+      ) : (
+      <ScrollView contentContainerStyle={{ paddingTop: inset.top + space.sm, paddingBottom: TAB_SPACE + space.xl }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg }}>
+            <Txt weight="heavy" accessibilityRole="header" style={{ flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{t.tabUpdates}</Txt>
+            <RoundBtn icon="camera" label={t.stCamera} onPress={() => { void pick(hasCamera() ? 'camera' : 'library'); }} />
+            <RoundBtn icon="pen" label={t.stText} onPress={() => setCompose({ kind: 'text' })} brand />
+          </View>
+  
+          <Txt weight="bold" style={{ fontSize: 21, paddingHorizontal: space.lg, marginTop: space.md, marginBottom: space.xs }}>{t.stTitle}</Txt>
+          {/* My status: the ring when I have some (opens them), the green + to add one. */}
+          <Pressable onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} accessibilityRole="button" accessibilityLabel={t.stMine}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 7, paddingHorizontal: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+            <View>
+              {meAsPerson
+                ? <StatusRing size={52} seen={mine.map(() => true)}><Avatar name={me?.name ?? ''} size={52} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} /></StatusRing>
+                : <View style={{ padding: 6 }}><Avatar name={me?.name ?? ''} size={52} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} /></View>}
+              <Pressable onPress={() => setAdding(true)} accessibilityRole="button" accessibilityLabel={t.stAddHint} hitSlop={6}
+                style={{ position: 'absolute', right: 2, bottom: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: p.brand, borderWidth: 2.5, borderColor: p.paper, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="plus" size={13} color={p.onBrand} strokeWidth={3} />
+              </Pressable>
             </View>
-            <Txt weight="bold" style={{ fontSize: 19, textAlign: 'center' }}>{t.stNoneTitle}</Txt>
-            <Muted style={{ textAlign: 'center', fontSize: 15, lineHeight: 21 }}>{t.stNoneBody}</Muted>
-          </View>
-        ) : (
-          <>
-            {recent.length > 0 && <Muted style={{ fontSize: 14, paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: 2, ...font.medium }}>{t.stRecent}</Muted>}
-            {recent.map((x, i) => row(x, i, recent))}
-            {viewed.length > 0 && <Muted style={{ fontSize: 14, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: 2, ...font.medium }}>{t.stViewed}</Muted>}
-            {viewed.map((x, i) => row(x, i, viewed))}
-          </>
-        )}
-      </ScrollView>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Txt weight="medium" style={{ fontSize: 17 }}>{t.stMine}</Txt>
+              <Muted numberOfLines={1} style={{ fontSize: 14 }}>{mine.length ? ago(mine[mine.length - 1].createdAt) : t.stAddHint}</Muted>
+            </View>
+          </Pressable>
+  
+          {/* Whose statuses to show: everyone, family or friends. */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
+            {(['all', 'family', 'friends'] as Filter[]).map(f => (
+              <Chip key={f} label={f === 'all' ? t.filterAll : f === 'family' ? t.stFamily : t.stFriends} on={filter === f} onPress={() => setFilter(f)} />
+            ))}
+          </ScrollView>
+  
+          {feed === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} /> : shown.length === 0 ? (
+            <View style={{ alignItems: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingTop: space.xl }}>
+              <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm }}>
+                <Icon name="status" size={40} color={p.onSoft} />
+              </View>
+              <Txt weight="bold" style={{ fontSize: 19, textAlign: 'center' }}>{t.stNoneTitle}</Txt>
+              <Muted style={{ textAlign: 'center', fontSize: 15, lineHeight: 21 }}>{t.stNoneBody}</Muted>
+            </View>
+          ) : (
+            <>
+              {recent.length > 0 && <Muted style={{ fontSize: 14, paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: 2, ...font.medium }}>{t.stRecent}</Muted>}
+              {recent.map((x, i) => row(x, i, recent))}
+              {viewed.length > 0 && <Muted style={{ fontSize: 14, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: 2, ...font.medium }}>{t.stViewed}</Muted>}
+              {viewed.map((x, i) => row(x, i, viewed))}
+            </>
+          )}
+        </ScrollView>
+      )}
 
       {/* Add a status: camera, the library, or words. */}
       {/* What was chosen runs once the menu has fully left the screen: iOS will not show the photo picker (or the
@@ -223,6 +273,52 @@ export function Updates() {
       {watching && <Viewer people={watching.people} start={watching.at} mine={!!watching.mine} meId={me?.id}
         onClose={() => { setWatching(null); void load(); }} onChanged={() => { void load(); }} />}
     </View>
+  );
+}
+
+/**
+ * One status as WhatsApp for Android shows it in the Updates row: a tall rounded card with the status itself as its
+ * picture (the photo, or the colour with its words), the person's picture in a ring at the top and their name at the
+ * foot. Mine comes first: "Add status" with a green + until I have one.
+ */
+function StatusCard({ item, name, user, seen, me, onPress, onAdd }: { item?: StatusItem; name: string; user: { id: number; name: string; avatarAt: string | null } | null;
+  seen: boolean; me?: boolean; onPress: () => void; onAdd?: () => void }) {
+  const p = usePalette();
+  const headers = sessionHeaders() ?? {};
+  const W = 96, H = 160;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={item ? `${name}, ${ago(item.createdAt)}` : name}
+      style={({ pressed }) => ({ width: W, height: H, borderRadius: 14, overflow: 'hidden', backgroundColor: item ? '#000' : p.fill, opacity: pressed ? 0.85 : 1 })}>
+      {item?.kind === 'image' && <Image source={{ uri: `${API_URL}/api/status/${item.id}/media`, headers }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
+      {item?.kind === 'text' && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', padding: 8 }]}>
+          <Text numberOfLines={5} style={{ color: '#fff', fontSize: 12, lineHeight: 15, textAlign: 'center', ...font.bold }}>{item.body}</Text>
+        </View>
+      )}
+      {item?.kind === 'video' && <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Icon name="play" size={26} color="#ffffffcc" /></View>}
+      {/* Their picture, ringed: green while there is something new, grey once seen. */}
+      <View style={{ position: 'absolute', top: 8, start: 8 }}>
+        {item ? (
+          <View style={{ padding: 2, borderRadius: 22, borderWidth: 2.5, borderColor: seen ? '#ffffffb3' : p.brand }}>
+            <Avatar name={user?.name ?? name} size={32} photo={user ? avatarSource(user.id, user.avatarAt) : undefined} />
+          </View>
+        ) : (
+          <View>
+            <Avatar name={user?.name ?? name} size={40} photo={user ? avatarSource(user.id, user.avatarAt) : undefined} />
+          </View>
+        )}
+        {me && (
+          <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={t.stAddHint} hitSlop={8}
+            style={{ position: 'absolute', end: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, backgroundColor: p.brand, borderWidth: 2, borderColor: item ? '#000' : p.fill, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="plus" size={12} color={p.onBrand} strokeWidth={3} />
+          </Pressable>
+        )}
+      </View>
+      {/* The name on a dark band so it reads on any picture. */}
+      <View style={{ position: 'absolute', start: 0, end: 0, bottom: 0, paddingHorizontal: 8, paddingTop: 14, paddingBottom: 8, backgroundColor: item ? '#00000059' : 'transparent' }}>
+        <Text numberOfLines={2} style={{ color: item ? '#fff' : p.ink, fontSize: 13, lineHeight: 16, ...font.medium }}>{name}</Text>
+      </View>
+    </Pressable>
   );
 }
 

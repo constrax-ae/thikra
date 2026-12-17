@@ -838,7 +838,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                   </Pressable>
                 )}
                 <View style={s.pill}>
-                  {!ios && <IconButton name="smile" label={t.stickersAndGifs} size={44} onPress={openStickers} />}
+                  {/* While the emoji panel is open the button shows the keyboard, and brings it back (WhatsApp for Android). */}
+                  {!ios && <IconButton name={sharing ? 'keyboard' : 'smile'} label={sharing ? t.keyboardWord : t.stickersAndGifs} size={44} onPress={openStickers} />}
                   <TextInput ref={composer} style={[s.input, { fontSize: Math.round((ios ? 17 : 16) * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed}
                     placeholder={ios ? '' : t.write} accessibilityLabel={t.write} placeholderTextColor={p.muted} selectionColor={p.brand} multiline maxLength={4000} onFocus={() => { setAttachOpen(false); setSharing(false); }}
                     selection={place} onSelectionChange={e => { setCaret(e.nativeEvent.selection.end); if (place) setPlace(undefined); }} />
