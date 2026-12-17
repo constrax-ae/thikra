@@ -150,23 +150,27 @@ function KnownRow({ person, second, right, onPress }: { person: { id: number; na
 /** The invite lists show everyone: drawn a batch at a time as the list is scrolled, so a big address book opens at once. */
 export const INVITE_STEP = 150;
 
+/**
+ * As WhatsApp: Invite opens a text to this person with the invitation already written. A phone that cannot send
+ * texts (no SIM, an iPad, the simulator) offers the share menu instead.
+ */
+export async function inviteByText(e164: string, text: string) {
+  const digits = e164.replace(/[^\d+]/g, '');
+  // The system's message composer over the app (as WhatsApp), when this build has it and the phone can text.
+  if (requireOptionalNativeModule('ExpoSMS')) {
+    try {
+      const SMS = await import('expo-sms');
+      if (await SMS.isAvailableAsync()) { await SMS.sendSMSAsync([digits], text); return; }
+    } catch { /* fall back below */ }
+  }
+  const sms = `sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`;
+  try { await Linking.openURL(sms); return; } catch { /* no way to text from here: the share menu */ }
+  await Share.share({ message: text }).catch(() => {});
+}
+
 export function InviteRow({ person, text }: { person: Unknown; text: string }) {
   const p = usePalette();
-  const digits = person.e164.replace(/[^\d+]/g, '');
-  // As WhatsApp: Invite opens a text to this person with the invitation already written. A phone that cannot send
-  // texts (no SIM, an iPad, the simulator) offers the share menu instead.
-  const invite = async () => {
-    // The system's message composer over the app (as WhatsApp), when this build has it and the phone can text.
-    if (requireOptionalNativeModule('ExpoSMS')) {
-      try {
-        const SMS = await import('expo-sms');
-        if (await SMS.isAvailableAsync()) { await SMS.sendSMSAsync([digits], text); return; }
-      } catch { /* fall back below */ }
-    }
-    const sms = `sms:${digits}${Platform.OS === 'ios' ? '&' : '?'}body=${encodeURIComponent(text)}`;
-    try { await Linking.openURL(sms); return; } catch { /* no way to text from here: the share menu */ }
-    await Share.share({ message: text }).catch(() => {});
-  };
+  const invite = () => inviteByText(person.e164, text);
   return (
     <Pressable onPress={() => { void invite(); }} accessibilityRole="button" accessibilityLabel={`${t.contacts.invite} ${person.name}`}
       style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg }, pressed && { backgroundColor: p.pressed }]}>
@@ -284,9 +288,11 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     // book; or their id, which the server accepts only for someone you share a group with.
     try { await go(x.chatId ?? (await openDirect(x.e164 ? { phone: x.e164 } : { userId: x.id })).id); } catch (e) { fail(e); } finally { setBusy(false); }
   }
+  // A typed number with no account: offered an invitation by text, as WhatsApp does.
+  const [notHere, setNotHere] = useState<string | null>(null);
   async function submit(what: 'number' | 'join', value: string) {
     if (!value.trim() || busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setNotHere(null);
     try {
       // A number typed without "+" or "00" is read in this phone's country, as at sign-in (#19).
       const r = what === 'number' ? await openDirect({ phone: withCountry(value.trim()) }) : await api<{ id: number }>('/circles/join', { body: { code: value.trim() } });
@@ -295,6 +301,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
       await go(r.id);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : '';
+      if (code === 'user_not_found' && what === 'number') setNotHere(withCountry(value.trim()));
       const words = code === 'user_not_found' ? `${t.errUserNotFound}. ${t.notRegisteredHint}` : code === 'invalid_invite' ? t.errInvalidInvite : code === 'offline' ? t.offline : t.failed;
       if (view === 'list') toast(words); else setError(words);
     } finally { setBusy(false); }
@@ -452,11 +459,12 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
 
       {(view === 'number' || view === 'join') && (
         <View style={{ padding: space.lg, gap: space.lg }}>
-          <Field value={field} onChange={v => { setField(v); setError(''); }} autoFocus invalid={!!error} maxLength={60} returnKeyType="done" onSubmitEditing={() => { void submit(view, field); }}
+          <Field value={field} onChange={v => { setField(v); setError(''); setNotHere(null); }} autoFocus invalid={!!error} maxLength={60} returnKeyType="done" onSubmitEditing={() => { void submit(view, field); }}
             placeholder={view === 'number' ? `${flagEmoji(deviceCountry())} +${callingCode(deviceCountry())} …` : t.inviteCode} keyboardType={view === 'number' ? 'phone-pad' : 'default'} autoCapitalize="none" />
           {view === 'number' && <Muted>{t.phoneCountryHint.replace('{code}', `+${callingCode(deviceCountry())}`)}</Muted>}
           {view === 'join' && <Muted>{t.joinExplain}</Muted>}
           {!!error && <Txt size="small" color="danger" accessibilityRole="alert">{error}</Txt>}
+          {view === 'number' && !!notHere && <Button label={t.firstInvite} icon="send" kind="ghost" onPress={() => { void inviteByText(notHere, t.contacts.inviteText.replace('{link}', API_URL)); }} style={pill} />}
           <Button label={view === 'number' ? t.startChat : t.join} onPress={() => { void submit(view, field); }} busy={busy} disabled={!field.trim()} style={pill} />
         </View>
       )}
