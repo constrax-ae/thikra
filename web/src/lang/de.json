@@ -1523,5 +1523,17 @@
 "findCt.none": "Es wurden keine Nummern ausgewählt.",
 "findCt.more": "Weitere auswählen",
 "findCt.done": "Fertig",
-"sys.encrypted": "Nachrichten in diesem Chat sind jetzt Ende-zu-Ende-verschlüsselt. Frühere Nachrichten bleiben, wie sie waren."
+"sys.encrypted": "Nachrichten in diesem Chat sind jetzt Ende-zu-Ende-verschlüsselt. Frühere Nachrichten bleiben, wie sie waren.",
+"lb.title": "Tamtim in diesem Browser verwenden",
+"lb.s1": "Öffne Tamtim auf deinem Telefon",
+"lb.s2": "Tippe auf Einstellungen und dann auf Verknüpfte Geräte",
+"lb.s3": "Tippe auf Gerät verknüpfen",
+"lb.s4": "Richte dein Telefon auf diesen Bildschirm, um den Code zu scannen",
+"lb.done": "Verknüpft. Deine Chats sind unterwegs.",
+"lb.reload": "Klicken, um einen neuen Code anzuzeigen",
+"lb.later": "Später",
+"lb.orCode": "oder gib diesen Code auf deinem Telefon ein",
+"sendCurrentLocation": "Aktuellen Standort senden",
+"nearbyPlaces": "Orte in der Nähe",
+"noNearbyPlaces": "Keine bekannten Orte in der Nähe."
 }

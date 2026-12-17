@@ -1523,5 +1523,17 @@
 "findCt.none": "Er zijn geen nummers gekozen.",
 "findCt.more": "Meer kiezen",
 "findCt.done": "Klaar",
-"sys.encrypted": "Berichten in deze chat zijn nu end-to-end versleuteld. Eerdere berichten blijven zoals ze waren."
+"sys.encrypted": "Berichten in deze chat zijn nu end-to-end versleuteld. Eerdere berichten blijven zoals ze waren.",
+"lb.title": "Tamtim gebruiken in deze browser",
+"lb.s1": "Open Tamtim op je telefoon",
+"lb.s2": "Tik op Instellingen en dan op Gekoppelde apparaten",
+"lb.s3": "Tik op Apparaat koppelen",
+"lb.s4": "Richt je telefoon op dit scherm om de code te scannen",
+"lb.done": "Gekoppeld. Je chats komen eraan.",
+"lb.reload": "Klik om een nieuwe code te tonen",
+"lb.later": "Later",
+"lb.orCode": "of typ deze code op je telefoon",
+"sendCurrentLocation": "Je huidige locatie sturen",
+"nearbyPlaces": "Plaatsen in de buurt",
+"noNearbyPlaces": "Geen bekende plaatsen in de buurt."
 }

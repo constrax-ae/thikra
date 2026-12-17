@@ -1523,5 +1523,17 @@
 "findCt.none": "Nenhum número escolhido.",
 "findCt.more": "Escolher mais",
 "findCt.done": "Concluído",
-"sys.encrypted": "As mensagens desta conversa agora são encriptadas ponto a ponto. As mensagens anteriores ficam como estavam."
+"sys.encrypted": "As mensagens desta conversa agora são encriptadas ponto a ponto. As mensagens anteriores ficam como estavam.",
+"lb.title": "Usar o Tamtim neste navegador",
+"lb.s1": "Abra o Tamtim no seu telefone",
+"lb.s2": "Toque em Configurações e depois em Dispositivos conectados",
+"lb.s3": "Toque em Conectar um dispositivo",
+"lb.s4": "Aponte o telefone para esta tela para ler o código",
+"lb.done": "Conectado. Suas conversas estão a caminho.",
+"lb.reload": "Clique para mostrar um novo código",
+"lb.later": "Mais tarde",
+"lb.orCode": "ou digite este código no seu telefone",
+"sendCurrentLocation": "Enviar sua localização atual",
+"nearbyPlaces": "Lugares próximos",
+"noNearbyPlaces": "Nenhum lugar conhecido por perto."
 }

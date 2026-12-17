@@ -1523,5 +1523,17 @@
 "findCt.none": "Nessun numero scelto.",
 "findCt.more": "Scegline altri",
 "findCt.done": "Fatto",
-"sys.encrypted": "I messaggi di questa chat ora sono crittografati end-to-end. I messaggi precedenti restano come erano."
+"sys.encrypted": "I messaggi di questa chat ora sono crittografati end-to-end. I messaggi precedenti restano come erano.",
+"lb.title": "Usa Tamtim su questo browser",
+"lb.s1": "Apri Tamtim sul telefono",
+"lb.s2": "Tocca Impostazioni, poi Dispositivi collegati",
+"lb.s3": "Tocca Collega un dispositivo",
+"lb.s4": "Punta il telefono verso questo schermo per scansionare il codice",
+"lb.done": "Collegato. Le tue chat stanno arrivando.",
+"lb.reload": "Fai clic per mostrare un nuovo codice",
+"lb.later": "Più tardi",
+"lb.orCode": "oppure digita questo codice sul telefono",
+"sendCurrentLocation": "Invia la tua posizione attuale",
+"nearbyPlaces": "Luoghi vicini",
+"noNearbyPlaces": "Nessun luogo noto nelle vicinanze."
 }

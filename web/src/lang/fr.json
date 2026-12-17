@@ -1523,5 +1523,17 @@
 "findCt.none": "Aucun numéro choisi.",
 "findCt.more": "En choisir d’autres",
 "findCt.done": "Terminé",
-"sys.encrypted": "Les messages de cette discussion sont désormais chiffrés de bout en bout. Les messages précédents restent tels quels."
+"sys.encrypted": "Les messages de cette discussion sont désormais chiffrés de bout en bout. Les messages précédents restent tels quels.",
+"lb.title": "Utiliser Tamtim sur ce navigateur",
+"lb.s1": "Ouvrez Tamtim sur votre téléphone",
+"lb.s2": "Touchez Réglages, puis Appareils connectés",
+"lb.s3": "Touchez Connecter un appareil",
+"lb.s4": "Dirigez votre téléphone vers cet écran pour scanner le code",
+"lb.done": "Connecté. Vos discussions arrivent.",
+"lb.reload": "Cliquez pour afficher un nouveau code",
+"lb.later": "Plus tard",
+"lb.orCode": "ou saisissez ce code sur votre téléphone",
+"sendCurrentLocation": "Envoyer votre position actuelle",
+"nearbyPlaces": "Lieux à proximité",
+"noNearbyPlaces": "Aucun lieu connu à proximité."
 }

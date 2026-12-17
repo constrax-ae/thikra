@@ -1523,5 +1523,17 @@
 "findCt.none": "Walang napiling numero.",
 "findCt.more": "Pumili pa",
 "findCt.done": "Tapos",
-"sys.encrypted": "Naka-end-to-end encrypt na ngayon ang mga mensahe sa chat na ito. Mananatili ang mga naunang mensahe gaya ng dati."
+"sys.encrypted": "Naka-end-to-end encrypt na ngayon ang mga mensahe sa chat na ito. Mananatili ang mga naunang mensahe gaya ng dati.",
+"lb.title": "Gamitin ang Tamtim sa browser na ito",
+"lb.s1": "Buksan ang Tamtim sa iyong telepono",
+"lb.s2": "I-tap ang Settings, pagkatapos ay Linked devices",
+"lb.s3": "I-tap ang Link a device",
+"lb.s4": "Itutok ang iyong telepono sa screen na ito para i-scan ang code",
+"lb.done": "Naka-link na. Darating na ang iyong mga chat.",
+"lb.reload": "I-click para magpakita ng bagong code",
+"lb.later": "Mamaya",
+"lb.orCode": "o i-type ang code na ito sa iyong telepono",
+"sendCurrentLocation": "Ipadala ang kasalukuyan mong lokasyon",
+"nearbyPlaces": "Mga lugar sa malapit",
+"noNearbyPlaces": "Walang kilalang lugar sa malapit."
 }

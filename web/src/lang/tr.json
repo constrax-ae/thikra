@@ -1523,5 +1523,17 @@
 "findCt.none": "Hiç numara seçilmedi.",
 "findCt.more": "Daha fazla seç",
 "findCt.done": "Bitti",
-"sys.encrypted": "Bu sohbetteki mesajlar artık uçtan uca şifreli. Önceki mesajlar olduğu gibi kalır."
+"sys.encrypted": "Bu sohbetteki mesajlar artık uçtan uca şifreli. Önceki mesajlar olduğu gibi kalır.",
+"lb.title": "Tamtim'i bu tarayıcıda kullanın",
+"lb.s1": "Telefonunuzda Tamtim'i açın",
+"lb.s2": "Ayarlar'a, ardından Bağlı cihazlar'a dokunun",
+"lb.s3": "Cihaz bağla'ya dokunun",
+"lb.s4": "Kodu taramak için telefonunuzu bu ekrana tutun",
+"lb.done": "Bağlandı. Sohbetleriniz geliyor.",
+"lb.reload": "Yeni kod göstermek için tıklayın",
+"lb.later": "Sonra",
+"lb.orCode": "veya bu kodu telefonunuza yazın",
+"sendCurrentLocation": "Mevcut konumunuzu gönderin",
+"nearbyPlaces": "Yakındaki yerler",
+"noNearbyPlaces": "Yakında bilinen bir yer yok."
 }

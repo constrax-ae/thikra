@@ -1523,5 +1523,17 @@
 "findCt.none": "No se eligió ningún número.",
 "findCt.more": "Elegir más",
 "findCt.done": "Listo",
-"sys.encrypted": "Los mensajes de este chat ahora están cifrados de extremo a extremo. Los mensajes anteriores siguen como estaban."
+"sys.encrypted": "Los mensajes de este chat ahora están cifrados de extremo a extremo. Los mensajes anteriores siguen como estaban.",
+"lb.title": "Usar Tamtim en este navegador",
+"lb.s1": "Abre Tamtim en tu teléfono",
+"lb.s2": "Toca Ajustes y luego Dispositivos vinculados",
+"lb.s3": "Toca Vincular un dispositivo",
+"lb.s4": "Apunta tu teléfono a esta pantalla para escanear el código",
+"lb.done": "Vinculado. Tus chats están en camino.",
+"lb.reload": "Haz clic para mostrar un código nuevo",
+"lb.later": "Más tarde",
+"lb.orCode": "o escribe este código en tu teléfono",
+"sendCurrentLocation": "Enviar tu ubicación actual",
+"nearbyPlaces": "Lugares cercanos",
+"noNearbyPlaces": "No hay lugares conocidos cerca."
 }

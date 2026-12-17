@@ -1523,5 +1523,17 @@
 "findCt.none": "没有选择号码。",
 "findCt.more": "再选一些",
 "findCt.done": "完成",
-"sys.encrypted": "此聊天中的消息现已端到端加密。之前的消息保持不变。"
+"sys.encrypted": "此聊天中的消息现已端到端加密。之前的消息保持不变。",
+"lb.title": "在此浏览器上使用 Tamtim",
+"lb.s1": "在手机上打开 Tamtim",
+"lb.s2": "点按“设置”，然后点按“已关联设备”",
+"lb.s3": "点按“关联设备”",
+"lb.s4": "将手机对准此屏幕扫描代码",
+"lb.done": "已关联。你的聊天正在同步。",
+"lb.reload": "点击显示新的代码",
+"lb.later": "稍后",
+"lb.orCode": "或在手机上输入此代码",
+"sendCurrentLocation": "发送你的当前位置",
+"nearbyPlaces": "附近地点",
+"noNearbyPlaces": "附近没有已知地点。"
 }

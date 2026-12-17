@@ -1523,5 +1523,17 @@
 "findCt.none": "Nie wybrano żadnego numeru.",
 "findCt.more": "Wybierz więcej",
 "findCt.done": "Gotowe",
-"sys.encrypted": "Wiadomości w tym czacie są teraz szyfrowane end-to-end. Wcześniejsze wiadomości pozostają bez zmian."
+"sys.encrypted": "Wiadomości w tym czacie są teraz szyfrowane end-to-end. Wcześniejsze wiadomości pozostają bez zmian.",
+"lb.title": "Używaj Tamtim w tej przeglądarce",
+"lb.s1": "Otwórz Tamtim na telefonie",
+"lb.s2": "Stuknij Ustawienia, a potem Połączone urządzenia",
+"lb.s3": "Stuknij Połącz urządzenie",
+"lb.s4": "Skieruj telefon na ten ekran, aby zeskanować kod",
+"lb.done": "Połączono. Twoje czaty są w drodze.",
+"lb.reload": "Kliknij, aby pokazać nowy kod",
+"lb.later": "Później",
+"lb.orCode": "lub wpisz ten kod na telefonie",
+"sendCurrentLocation": "Wyślij swoją bieżącą lokalizację",
+"nearbyPlaces": "Miejsca w pobliżu",
+"noNearbyPlaces": "Brak znanych miejsc w pobliżu."
 }

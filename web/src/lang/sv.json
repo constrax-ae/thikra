@@ -1523,5 +1523,17 @@
 "findCt.none": "Inga nummer valdes.",
 "findCt.more": "Välj fler",
 "findCt.done": "Klar",
-"sys.encrypted": "Meddelanden i den här chatten är nu end-to-end-krypterade. Tidigare meddelanden är kvar som de var."
+"sys.encrypted": "Meddelanden i den här chatten är nu end-to-end-krypterade. Tidigare meddelanden är kvar som de var.",
+"lb.title": "Använd Tamtim i den här webbläsaren",
+"lb.s1": "Öppna Tamtim på din telefon",
+"lb.s2": "Tryck på Inställningar och sedan Länkade enheter",
+"lb.s3": "Tryck på Länka en enhet",
+"lb.s4": "Rikta telefonen mot den här skärmen för att skanna koden",
+"lb.done": "Länkad. Dina chattar är på väg.",
+"lb.reload": "Klicka för att visa en ny kod",
+"lb.later": "Senare",
+"lb.orCode": "eller skriv den här koden på telefonen",
+"sendCurrentLocation": "Skicka din nuvarande plats",
+"nearbyPlaces": "Platser i närheten",
+"noNearbyPlaces": "Inga kända platser i närheten."
 }
