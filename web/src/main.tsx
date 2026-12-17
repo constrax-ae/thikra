@@ -22,7 +22,7 @@ import { Notices } from './Notices';
 import { CallProvider } from './CallUi';
 import { Icon, Wordmark, type IconName } from './icons';
 import { ReminderAlarm } from './RemindersUi';
-import { FindContacts, findContactsAsked } from './FindContacts';
+import { FindContacts } from './FindContacts';
 import { resumeShares, stopWatching } from './livelocation';
 // After an update, a browser that still holds the OLD app asks for a screen file the server no longer has ("Failed to fetch dynamically
 // imported module") and would show a blank page. Reload once to pick up the new app; the flag stops a loop if the file is really missing.
@@ -145,14 +145,9 @@ function App() {
   useEffect(() => { if (myId) rebindPush(); }, [myId]);
   // A live location left running before the page was refreshed carries on (until its own end time) rather than silently freezing.
   useEffect(() => { if (myId) resumeShares(); }, [myId]);
-  // The first time someone opens Tamtim on this browser, it asks to find their family among their contacts, as every
-  // messenger does on first open (once: "Not now" is an answer). A moment after the chat list is up, not over the sign-in.
+  // A browser cannot read the address book, so it does not open "Find your family" by itself (WhatsApp Web asks nothing
+  // either): on the web that sheet only offered an invite link, over every first visit. The phone app asks, where it can help.
   const [findOpen, setFindOpen] = useState(false);
-  useEffect(() => {
-    if (!myId || findContactsAsked(myId)) return;
-    const timer = setTimeout(() => setFindOpen(true), 1200);
-    return () => clearTimeout(timer);
-  }, [myId]);
 
   if (me === undefined) return null;
   if (me === null) return <Suspense fallback={null}><Login onDone={loadMe} /></Suspense>;
