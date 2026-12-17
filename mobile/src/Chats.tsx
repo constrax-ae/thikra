@@ -74,6 +74,7 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, on
   const strong = unread && !c.muted;
   // My own last message says how far it got instead of saying "You:"; in a group, someone else's says whose it is.
   const mineLast = c.lastKind && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
+  const iconKind = !!kind && !!KIND_ICON[kind];
   const row = (
     <Pressable onPress={() => onOpen(c)} onLongPress={() => onMenu(c)} delayLongPress={320}
       accessibilityRole="button" accessibilityLabel={c.name} accessibilityHint={unread ? `${c.unread}` : undefined}
@@ -106,9 +107,10 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, on
             ) : (
               <>
                 {mineLast ? <View style={{ paddingTop: 2 }}><Icon name={c.lastTick === 'read' || c.lastTick === 'delivered' ? 'check-double' : 'check'} size={17} color={c.lastTick === 'read' ? p.read : p.muted} label={t.tick[c.lastTick ?? 'sent']} /></View>
-                  : c.kind !== 'direct' && !!who && <Txt numberOfLines={1} style={{ maxWidth: '45%', fontSize: 15, lineHeight: 20, color: p.muted }}>{who}:</Txt>}
-                {kind && KIND_ICON[kind] && <View style={{ paddingTop: 2 }}><Icon name={KIND_ICON[kind]} size={16} color={p.muted} /></View>}
-                <Txt numberOfLines={ios ? 2 : 1} style={{ flex: 1, fontSize: 15, lineHeight: 20, color: p.muted }}>{body}</Txt>
+                  : c.kind !== 'direct' && !!who && iconKind && <Txt numberOfLines={1} style={{ maxWidth: '45%', fontSize: 15, lineHeight: 20, color: p.muted }}>{who}:</Txt>}
+                {iconKind && <View style={{ paddingTop: 2 }}><Icon name={KIND_ICON[kind!]} size={16} color={p.muted} /></View>}
+                {/* In a group, whose message it is runs on in the same text, so a second line starts under the name (WhatsApp). */}
+                <Txt numberOfLines={ios ? 2 : 1} style={{ flex: 1, fontSize: 15, lineHeight: 20, color: p.muted }}>{!mineLast && c.kind !== 'direct' && !!who && !iconKind ? `${who}: ` : ''}{body}</Txt>
               </>
             )}
           </View>
