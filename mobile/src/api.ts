@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { API_URL } from './config';
+import { named, namedDetail } from './contactNames';
 
 const KEY = 'thekra.session';
 let cookie: string | null = null;
@@ -52,6 +53,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     throw new ApiError('unauthorized', 401);
   }
   if (!res.ok) throw new ApiError(json.error ?? 'generic', res.status, json);
+  // The chat list: a one-to-one chat goes by the name saved in this phone's contacts (contactNames.ts), as in WhatsApp.
+  if (path === '/circles' && Array.isArray(json)) return json.map(named) as T;
+  if (/^\/circles\/\d+$/.test(path) && json && typeof json === 'object' && 'members' in json) return namedDetail(json) as T;
   return json as T;
 }
 

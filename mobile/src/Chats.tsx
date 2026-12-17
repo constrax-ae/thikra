@@ -27,6 +27,7 @@ import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
 import { hasCamera, usePick, type Picked } from './Attach';
 import { StatusFromCamera } from './Status';
+import { refreshBook } from './contactNames';
 import { prefetchChat } from './ChatScreen';
 import { rememberChat, savedChats } from './chatCache';
 import { TAB_SPACE } from './Tabs';
@@ -290,7 +291,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const seen = useRef(false);
   useFocusEffect(useCallback(() => {
     const go = () => { void load(); loadLists().then(setLists).catch(() => { /* lists are a convenience: the chat list works without them */ }); };
-    if (!seen.current) { seen.current = true; go(); return; }
+    if (!seen.current) { seen.current = true; go(); void refreshBook().then(changed => { if (changed) void load(); }); return; }
     const tm = setTimeout(go, 450);
     return () => clearTimeout(tm);
   }, [load]));

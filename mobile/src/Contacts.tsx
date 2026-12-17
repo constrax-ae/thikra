@@ -25,6 +25,7 @@ import { iso, isRtl, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { preparePhoto } from './media';
 import { openChat } from './nav';
+import { rememberBook, rememberTyped } from './contactNames';
 import { Avatar, Button, Field, Group, Muted, PageBar, Row, Sheet, SheetRow, Txt } from './ui';
 import { cardEdge, font, space, usePalette } from './theme';
 
@@ -55,6 +56,7 @@ function useContacts(active: boolean) {
     try {
       const book = await readDeviceContacts();
       const found = await findOnTamtim(book);
+      rememberBook(found.here);
       setHere(found.here); setAway(found.away);
       setPhase('ready');
     } catch (e) { fail(e); setPhase('failed'); }
@@ -288,6 +290,8 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     try {
       // A number typed without "+" or "00" is read in this phone's country, as at sign-in (#19).
       const r = what === 'number' ? await openDirect({ phone: withCountry(value.trim()) }) : await api<{ id: number }>('/circles/join', { body: { code: value.trim() } });
+      // Started by typing a number: the chat goes by that number until it is saved in the contacts (WhatsApp).
+      if (what === 'number') { const e164 = withCountry(value.trim()); if (e164.startsWith('+')) rememberTyped(r.id, e164); }
       await go(r.id);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : '';

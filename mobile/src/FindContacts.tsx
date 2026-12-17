@@ -25,6 +25,7 @@ import { enablePush } from './push';
 import { Avatar, Field, Muted, Txt } from './ui';
 import { Icon } from './icons';
 import { cardEdge, font, space, usePalette } from './theme';
+import { rememberBook } from './contactNames';
 
 const contactsKey = (userId: number) => `findContacts.${userId}`;
 const notifyKey = (userId: number) => `firstRun.notify.${userId}`;
@@ -72,6 +73,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
     const part = (await contactsAccess()) === 'limited';
     setLimited(part);
     const r = await findOnTamtim(await readDeviceContacts()).catch(() => null);
+    if (r) rememberBook(r.here);
     if (!r || (r.here.length === 0 && !part)) return false;   // nobody here yet: nothing worth a page
     setHere(r.here); setAway(r.away);
     return true;
@@ -91,6 +93,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
     await addMoreContacts();
     setLimited((await contactsAccess()) === 'limited');
     const r = await findOnTamtim(await readDeviceContacts()).catch(() => null);
+    if (r) rememberBook(r.here);
     if (r) { setHere(r.here); setAway(r.away); }
     setFound(true);
   }
