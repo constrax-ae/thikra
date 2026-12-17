@@ -370,7 +370,9 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
                       <Muted numberOfLines={1} style={{ fontSize: 13.5 }}>{active ? t.memAgentOnShort : t.memoryAgentOff}</Muted>
                     </View>
                     {admin && (busy === c.id ? <ActivityIndicator color={p.green} /> : (
-                      <Switch value={active} onValueChange={v => { void toggle(c, v); }} accessibilityLabel={`${t.agentMode}, ${c.name}`}
+                      // Centred on its own, as the Settings switches are: iOS 26's wider, flatter switch otherwise sat at the top of the
+                      // row and ran into the right edge.
+                      <Switch value={active} onValueChange={v => { void toggle(c, v); }} accessibilityLabel={`${t.agentMode}, ${c.name}`} style={{ alignSelf: 'center' }}
                         trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} />
                     ))}
                   </View>
