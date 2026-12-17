@@ -123,7 +123,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const shownAway = away.filter(x => hit(x.name, x.raw));
   const inviteText = t.contacts.inviteText.replace('{link}', API_URL);
   return (
-    <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={closeFound} statusBarTranslucent>
+    <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={closeFound} statusBarTranslucent navigationBarTranslucent>
       <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: Platform.OS === 'ios' ? 0 : inset.top, paddingBottom: Math.max(inset.bottom, space.lg) }}>
 
           <>

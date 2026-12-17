@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import Svg, { Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -30,6 +30,7 @@ import { Avatar, Chip, DropMenu, Muted, Sheet, Txt } from './ui';
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
+const BottomBar = droid ? KeyboardStickyView : View;
 import { TAB_SPACE } from './Tabs';
 
 export type Audience = 'family' | 'friends' | 'all';
@@ -160,7 +161,7 @@ export function Updates() {
         // WhatsApp for Android: a plain top bar, "Status" with the statuses as a row of tall cards (mine first), and two
         // round buttons in the corner: a small pencil for words above the green camera.
         <>
-          <View style={{ paddingTop: inset.top, paddingStart: space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 52 + inset.top }}>
+          <View style={{ paddingTop: inset.top + space.sm, paddingStart: space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 52 + inset.top + space.sm }}>
             <Txt weight="medium" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{t.tabUpdates}</Txt>
             <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={6}
               style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
@@ -402,7 +403,7 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const size = text.length < 40 ? 34 : text.length < 120 ? 27 : 21;
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (choosing ? setChoosing(false) : onClose())} statusBarTranslucent navigationBarTranslucent>
       {/* White clock and battery over the photo or the colour. */}
       <StatusBar style="light" />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
@@ -601,7 +602,9 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   if (!person || !item) return null;
   const headers = sessionHeaders() ?? {};
   return (
-    <Modal visible animationType="fade" presentationStyle="overFullScreen" transparent onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible animationType="fade" presentationStyle="overFullScreen" transparent statusBarTranslucent navigationBarTranslucent
+      // Android's back: the "Viewed by" panel or the delete question goes first, then the viewer.
+      onRequestClose={() => { if (viewers) { setViewers(null); hold(false); } else if (asking && !deleting) { setAsking(false); hold(false); } else onClose(); }}>
       <StatusBar style="light" />
       <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: '#000', transform: [{ translateY: drop }] }}>
         {/* What the status is. */}
@@ -670,7 +673,10 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         )}
 
         {/* A photo's caption; on my own, who saw it. */}
-        <View style={{ position: 'absolute', left: 0, right: 0, bottom: kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom - 10, space.md), paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
+        {/* On Android the bar rides on the keyboard through the keyboard library (which also handles this pop-up screen's
+            own window), so it is never lifted twice when the system also resizes the screen; the iPhone places it by the
+            keyboard's height. */}
+        <BottomBar style={{ position: 'absolute', left: 0, right: 0, bottom: droid ? 0 : kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom - 10, space.md), paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
@@ -697,7 +703,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
               <Text style={{ ...font.bold, fontSize: 15, color: '#fff' }}>{item.views ?? 0}</Text>
             </Pressable>
           )}
-        </View>
+        </BottomBar>
       </Animated.View>
 
       {asking && (
