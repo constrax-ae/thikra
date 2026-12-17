@@ -39,6 +39,7 @@ import { privacyAudiences } from './0037_privacy_audiences.ts';
 import { status } from './0038_status.ts';
 import { statusLikes } from './0039_status_likes.ts';
 import { statusReplyCards } from './0040_status_reply_cards.ts';
+import { directRequestsThrough } from './0041_direct_requests_through.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -87,6 +88,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 38, name: 'status', up: status },
   { version: 39, name: 'status_likes', up: statusLikes },
   { version: 40, name: 'status_reply_cards', up: statusReplyCards },
+  { version: 41, name: 'direct_requests_through', up: directRequestsThrough },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

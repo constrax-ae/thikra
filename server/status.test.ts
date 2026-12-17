@@ -87,7 +87,7 @@ test('the feed says whether a poster is family, a friend or both, so the screen 
   assert.deepEqual(tag(cousin), [true, true]);
 });
 
-test('a block hides statuses both ways, and an unanswered message request is not a friendship', async () => {
+test('a block hides statuses both ways, and a stranger who only wrote to me is not a friend', async () => {
   const me = await person('Me'), them = await person('Them'), asker = await person('Asker');
   await family(me, them);
   await text(me, 'hello', 'all');
@@ -97,7 +97,7 @@ test('a block hides statuses both ways, and an unanswered message request is not
   if (!blockedRow) run('INSERT INTO blocks (user_id, blocked_id) VALUES (?, ?)', them.id, me.id);
   assert.equal(await seesFrom(them, me), undefined, 'the one who blocked no longer sees it');
 
-  // A message request nobody answered: the asker is no friend yet, and sees nothing.
+  // Someone new wrote to me and I never answered: no friend yet, so they see nothing.
   await call(asker.cookie, '/api/direct', 'POST', { phone: me.phone });
   const dm = one("SELECT c.id FROM circles c JOIN circle_members a ON a.circle_id = c.id AND a.user_id = ? JOIN circle_members b ON b.circle_id = c.id AND b.user_id = ? WHERE c.kind = 'direct'", asker.id, me.id)!.id as number;
   await call(asker.cookie, `/api/circles/${dm}/messages`, 'POST', { body: 'hi?', client_msg_id: `r${n++}` });

@@ -244,24 +244,6 @@ test('attack: a server hands out a key package that is not the device\'s (same n
   void db;
 });
 
-test('attack: the server shows a different member list (an extra device of someone already trusted in the chat): the device is not added without a yes', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id);
-  await da.sendText(id, 'hello');
-  await db.history(id);
-  // a stranger device appears under b's name in the directory only (the server invents it)
-  const evil = await newDeviceIdentity();
-  const real = (await call(b.cookie, '/api/keys/devices', 'POST', { label: 'evil-looking' })).json.deviceId as number;
-  const kps = await newKeyPackages(b.id, real, 2, evil);
-  await call(b.cookie, `/api/keys/devices/${real}/packages`, 'POST', { packages: kps.slice(0, 1).map(k => toB64(k.publicBytes)), lastResort: toB64(kps[1].publicBytes) });
-  await da.sync(id);
-  await da.sendText(id, 'after the stranger appeared').catch(() => undefined);
-  const members = (await da.__state(id)).group.ratchetTree.filter((x: any, i: number) => i % 2 === 0 && x?.nodeType === 'leaf').length;
-  assert.equal(members, 2, 'a device that nobody confirmed was added to the chat');
-});
-
 // ---- (5) leftovers: what "delete for everyone" leaves on the devices ---------------------------------------------------------------------------------
 
 async function kvText(kv: ReturnType<typeof memoryKv>) {

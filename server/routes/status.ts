@@ -16,7 +16,8 @@ import { removeStatuses, sweepStatuses } from '../lib/status.ts';
 // Status (WhatsApp's "Updates"): a photo, a short video or a few words on a colour, shown for 24 hours.
 // Who sees one is chosen when it is posted:
 //   family  — people in one of the poster's family circles (both really in it: an unanswered invitation shares nothing),
-//   friends — people the poster chats with one to one (an unanswered message request is not a friendship yet),
+//   friends — people the poster chats with one to one, in a chat the poster started or answered (a stranger who only
+//             wrote to them is not a friend: messages from someone new arrive without a request now, as WhatsApp),
 //   all     — both.
 // Someone who blocked the viewer, or whom the viewer blocked, never sees it, either way round. Who saw a status is
 // kept for its poster alone. Statuses are not end-to-end encrypted (as with family circles, the server holds them).
@@ -36,10 +37,13 @@ const uid = (v: unknown) => {
   if (!Number.isSafeInteger(n)) throw new Error('viewer must be a user id');
   return n;
 };
+/** SQL: in a one-to-one chat, the poster (member row `m`) started it or wrote in it; any other kind of chat passes. */
+const answeredSql = (m: string, c: string) => `(${c}.kind <> 'direct' OR ${m}.role = 'owner'
+  OR EXISTS (SELECT 1 FROM messages am WHERE am.circle_id = ${c}.id AND am.user_id = ${m}.user_id))`;
 /** SQL: `viewer` shares a family circle with the poster of status `s` (or, with kind 'direct', a one-to-one chat). */
 const sharesSql = (viewer: number, kind: 'circle' | 'direct', who = 's.user_id') => `EXISTS (
   SELECT 1 FROM circle_members ra JOIN circle_members rb ON rb.circle_id = ra.circle_id JOIN circles rc ON rc.id = ra.circle_id
-   WHERE ra.user_id = ${uid(viewer)} AND rb.user_id = ${who} AND ra.request = 0 AND rb.request = 0 AND rc.kind = '${kind}' AND rc.deleted_at IS NULL)`;
+   WHERE ra.user_id = ${uid(viewer)} AND rb.user_id = ${who} AND ra.request = 0 AND rb.request = 0 AND rc.kind = '${kind}' AND rc.deleted_at IS NULL AND ${answeredSql('rb', 'rc')})`;
 const unblockedSql = (viewer: number, who = 's.user_id') => `NOT EXISTS (SELECT 1 FROM blocks bl WHERE
   (bl.user_id = ${who} AND bl.blocked_id = ${uid(viewer)}) OR (bl.user_id = ${uid(viewer)} AND bl.blocked_id = ${who}))`;
 /** SQL: `viewer` may see status `s` (not their own: the poster always sees theirs). */
@@ -55,7 +59,7 @@ function audienceIds(poster: number, aud: Aud): number[] {
   const p = uid(poster);
   const kinds = aud === 'family' ? "'circle'" : aud === 'friends' ? "'direct'" : "'circle','direct'";
   return all(`SELECT DISTINCT rb.user_id AS id FROM circle_members ra JOIN circle_members rb ON rb.circle_id = ra.circle_id JOIN circles rc ON rc.id = ra.circle_id
-     WHERE ra.user_id = ${p} AND rb.user_id != ${p} AND ra.request = 0 AND rb.request = 0 AND rc.kind IN (${kinds}) AND rc.deleted_at IS NULL
+     WHERE ra.user_id = ${p} AND rb.user_id != ${p} AND ra.request = 0 AND rb.request = 0 AND rc.kind IN (${kinds}) AND rc.deleted_at IS NULL AND ${answeredSql('ra', 'rc')}
        AND ${unblockedSql(p, 'rb.user_id')}`).map(r => r.id as number);
 }
 

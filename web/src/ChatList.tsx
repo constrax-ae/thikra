@@ -6,7 +6,8 @@ import { withCountry } from './country';
 import { memberCount } from './plural';
 import { Dialog } from './Dialog';
 import { live } from './live';
-import { ChatListSkeleton, ErrorState } from './States';
+import { ErrorState } from './States';
+import { warmChat } from './chatCache';
 import { Icon, type IconName } from './icons';
 import { typingLabel, useTyping } from './typing';
 import { Avatar, PersonAvatar } from './Groups';
@@ -50,11 +51,24 @@ const RANGES: Array<[Exclude<Range, ''>, (t: { facet: { today: string; week: str
   ['today', t => t.facet.today], ['week', t => t.facet.week], ['month', t => t.facet.month], ['custom', t => t.facet.custom],
 ];
 
+const LIST_KEY = 'tamtim.chatlist';
+/** The chat list kept from last time (names, times, previews of readable chats: an encrypted chat's words are never in it). */
+function savedList(): CircleSummary[] | null {
+  try { const v = JSON.parse(localStorage.getItem(LIST_KEY) ?? 'null'); return Array.isArray(v?.rows) ? v.rows : null; } catch { return null; }
+}
+function savedOwner(): number | null { try { return JSON.parse(localStorage.getItem(LIST_KEY) ?? 'null')?.user ?? null; } catch { return null; } }
+function saveList(rows: CircleSummary[], user: number | null) { try { if (user !== null) localStorage.setItem(LIST_KEY, JSON.stringify({ user, rows: rows.filter(c => !c.locked) })); /* a locked chat is never written down */ } catch { /* full or private: the list just loads */ } }
+/** Signing out forgets it. */
+export function forgetSavedList() { try { localStorage.removeItem(LIST_KEY); } catch { /* nothing kept */ } }
+
 export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: number) => void; activeId?: number; onCount?: (n: number) => void;
   /** In the desktop layout the list is a pane of its own: it carries its header and scrolls inside itself. */
   docked?: boolean }) {
   const { t, lang } = useI18n();
-  const [list, setList] = useState<CircleSummary[] | null>(null);
+  // The list as it was last time, kept on this device, so it is on screen the moment the page opens (as WhatsApp), then brought up to date.
+  const [list, setList] = useState<CircleSummary[] | null>(savedList);
+  const firstRows = useRef<Set<number> | null>(null);   // the rows on screen at the start do not slide in; only a chat that arrives later does
+  if (list && !firstRows.current) firstRows.current = new Set(list.map(c => c.id));
   const [filter, setFilter] = useState<Filter>('all');
   // A list is a filter the person made themselves; it narrows whatever filter is chosen above it.
   const [lists, setLists] = useState<ChatListRow[]>([]);
@@ -108,14 +122,27 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   const { on: e2on, e2ee } = useE2ee();
   const [devicePreview, setDevicePreview] = useState<Record<number, { text: string; kind: string; userId: number | null }>>({});
   const me_id = useRef<number | null>(null);
-  useEffect(() => { api<{ id: number }>('/me').then(m => { me_id.current = m.id; }).catch(() => {}); }, []);
+  useEffect(() => { api<{ id: number }>('/me').then(m => {
+    me_id.current = m.id;
+    if (savedOwner() !== null && savedOwner() !== m.id) { forgetSavedList(); setList(null); }   // kept for somebody else on this browser: never shown
+  }).catch(() => {}); }, []);
   const typersOf = useTyping(0);   // "typing…" / "recording audio…" in place of the last message while it lasts
 
   // A failed load used to be swallowed, which looked exactly like "you have no chats".
   // The flag is cleared on the next success, so a blip during the 8s refresh never
   // replaces a list that is already on screen.
   const [loadFailed, setLoadFailed] = useState(false);
-  const load = useCallback(() => api<CircleSummary[]>('/circles').then(l => { setList(l); setLoadFailed(false); onCount?.(l.length); }).catch(() => setLoadFailed(true)), [onCount]);
+  const load = useCallback(() => api<CircleSummary[]>('/circles').then(l => { setList(l); setLoadFailed(false); onCount?.(l.length); saveList(l, me_id.current); }).catch(() => setLoadFailed(true)), [onCount]);
+  // The chats near the top are fetched before they are opened, so a tap shows the chat at once instead of a loading screen.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (!list || warmed.current) return;
+    warmed.current = true;
+    const top = list.filter(c => !c.locked).slice(0, 8);
+    let i = 0;
+    const next = () => { const c = top[i++]; if (c) void warmChat(c.id, !!c.encrypted).finally(next); };
+    next(); next();   // two at a time: the list itself stays quick
+  }, [list]);
   useEffect(() => {
     load();
     const timer = setInterval(load, 8000); // the badges and previews stay fresh while the list is on screen
@@ -244,6 +271,8 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
         </>
       );
     }
+    // A one-to-one chat with nothing in it yet says nothing, as WhatsApp: '2 members' only puzzled people. Groups keep their count.
+    if (!c.lastKind && c.kind === 'direct') return null;
     if (!c.lastKind) return <>{c.members === 1 ? t.oneMember : memberCount(c.members, lang, t.members)}</>;
     const word = KIND_WORD(c.lastKind);
     const body = c.lastKind === 'deleted' ? word : (c.lastText.startsWith('sys:') ? systemText(c.lastText, t) : plainText(c.lastText)) || word;
@@ -329,11 +358,12 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
     return (
       // animate-slide-up plays only when the <li> mounts, so a chat arriving animates in
       // while the 8s refresh, which reuses the same keys, leaves settled rows alone.
-      <li key={c.id} className="group/row relative animate-slide-up" style={{ animationDelay: `${Math.min(i, 8) * 35}ms` }}>
+      <li key={c.id} className={`group/row relative ${firstRows.current?.has(c.id) ? '' : 'animate-slide-up'}`}>
         <button
           data-selected={active || undefined} aria-current={active ? 'true' : undefined}
           className={`row-interactive w-full min-w-0 text-start flex items-center relative ${docked ? 'wa-row' : 'px-3 py-3 rounded-2xl gap-3.5'}`}
           onClick={() => onOpen(c.id)}
+          onPointerEnter={() => { if (!c.locked) void warmChat(c.id, !!c.encrypted); }}
           onContextMenu={e => { e.preventDefault(); setMenu({ c, x: e.clientX, y: e.clientY }); }}
           onTouchStart={e => { const t0 = e.touches[0]; pressTimer.current = setTimeout(() => setMenu({ c, x: t0.clientX, y: t0.clientY }), 500); }}
           onTouchEnd={() => clearTimeout(pressTimer.current)} onTouchMove={() => clearTimeout(pressTimer.current)}>
@@ -614,7 +644,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
       </>}
       {error && !sheet && <p role="alert" className="text-body text-danger">{error}</p>}
 
-      {list === null ? <div className={docked ? 'flex-1 min-h-0 overflow-y-auto' : ''}>{loadFailed ? <ErrorState onRetry={load} /> : <ChatListSkeleton />}</div> : (
+      {list === null ? <div className={docked ? 'flex-1 min-h-0 overflow-y-auto' : ''}>{loadFailed ? <ErrorState onRetry={load} /> : null}</div> : (
         <div className={docked ? 'flex-1 min-h-0 overflow-y-auto pb-2 space-y-4' : 'space-y-5'}>
           {query.trim().length >= 2 && (
             <div className="space-y-1.5">

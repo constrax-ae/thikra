@@ -148,13 +148,11 @@ test('the badge counts everything unread, and only what the chat list counts', a
   assert.equal(unreadTotal(b.id), 1);
 });
 
-test('an unanswered message request never shows on the app icon', async () => {
+test('a message from someone new counts on the app icon at once, as WhatsApp', async () => {
   const a = await person('ناصر'), stranger = await person('غريب');
   const chat = (await call(stranger.cookie, '/api/direct', 'POST', { phone: a.phone })).json.id as number;
   await send(stranger, chat, 'hello?');
-  assert.equal(unreadTotal(a.id), 0, 'a stranger cannot put a number on your icon');
-  await call(a.cookie, `/api/requests/${chat}/accept`, 'POST', {});
-  assert.equal(unreadTotal(a.id), 1, 'accepting is what makes it count');
+  assert.equal(unreadTotal(a.id), 1, 'it arrived like any message');
 });
 
 test('the badge goes to phones only: a browser still gets exactly what its service worker reads', async () => {

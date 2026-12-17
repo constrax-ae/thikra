@@ -81,9 +81,9 @@ test('a lookup accepts the local spelling of a number and answers in it', async 
 
 test('a lookup never confirms the number of someone who blocked me, and leaves my own out', async () => {
   const me = await person('عمر'), hostile = await person('سعيد');
-  // They have to share something before either can block the other, so: a message request, refused with a block.
-  const chat = (await call(me.cookie, '/api/direct', 'POST', { phone: hostile.phone })).json.id as number;
-  await call(hostile.cookie, `/api/requests/${chat}/decline`, 'POST', { block: true });
+  // They have to share something before either can block the other, so: a chat, then a block.
+  await call(me.cookie, '/api/direct', 'POST', { phone: hostile.phone });
+  await call(hostile.cookie, `/api/users/${me.id}/block`, 'POST', {});
   const { json } = await call(me.cookie, '/api/contacts/lookup', 'POST', { phones: [hostile.phone, me.phone] });
   assert.equal(json.contacts.length, 1, 'my own number is not one of my contacts');
   assert.equal(json.contacts[0].onTamtim, false, 'a block does not become a way of confirming a number');
@@ -159,8 +159,8 @@ test('an invitation refused leaves the group altogether, and the link still work
 test('blocking the inviter stops the invitations', async () => {
   const { owner, id } = await group();
   const stranger = await person('خالد');
-  const chat = (await call(owner.cookie, '/api/direct', 'POST', { phone: stranger.phone })).json.id as number;
-  await call(stranger.cookie, `/api/requests/${chat}/decline`, 'POST', { block: true });
+  await call(owner.cookie, '/api/direct', 'POST', { phone: stranger.phone });
+  await call(stranger.cookie, `/api/users/${owner.id}/block`, 'POST', {});
   const { json } = await call(owner.cookie, `/api/circles/${id}/members`, 'POST', { phones: [stranger.phone] });
   // Indistinguishable from a number with no account: a block tells the blocked person nothing.
   assert.deepEqual([json.invited, json.added, json.notOnTamtim], [[], [], [stranger.phone]]);
@@ -230,9 +230,6 @@ test('an invitation nobody has answered is not a shared chat, so it buys no seco
   // Nor does a waiting invitation put either of them in the other's list of people to message,
   assert.equal((await call(owner.cookie, '/api/people')).json.some((x: any) => x.id === stranger.id), false);
   assert.equal((await call(stranger.cookie, '/api/people')).json.some((x: any) => x.id === owner.id), false);
-  // nor does it make a one-to-one chat from them an ordinary chat rather than a message request.
-  const direct = (await call(stranger.cookie, '/api/direct', 'POST', { phone: owner.phone })).json.id as number;
-  assert.equal((await call(owner.cookie, `/api/circles/${direct}`)).json.request, true);
   // Once they accept, they are in and known: the next group takes them straight away.
   await call(stranger.cookie, `/api/requests/${id}/accept`, 'POST', {});
   const third = (await call(owner.cookie, '/api/circles', 'POST', { name: 'الرحلة', kind: 'group' })).json.id as number;
@@ -258,11 +255,10 @@ test('an encrypted group hands out no keys to an invitation nobody has answered'
   assert.deepEqual(await whose(), [owner.id, stranger.id].sort(), 'accepting puts them in, so a member\'s device can add them');
 });
 
-test('a one-to-one message request is still encrypted to the person it is for', async () => {
+test('a first message from someone new is encrypted to the person it is for', async () => {
   const a = await person('عمر'), b = await person('عائشة');
   fakeDevice(a); fakeDevice(b);
   const chat = (await call(a.cookie, '/api/direct', 'POST', { phone: b.phone, encrypted: true })).json.id as number;
-  assert.equal((await call(b.cookie, `/api/circles/${chat}`)).json.request, true);
   const devices = ((await call(a.cookie, `/api/circles/${chat}/e2ee`)).json.devices as any[]).map(d => d.userId).sort();
   assert.deepEqual(devices, [a.id, b.id].sort(), 'they can read it and then decide: that is what a message request is');
 });
@@ -295,20 +291,8 @@ test('someone you only have a private chat with is in your contact list, with th
   const mine = (await call(me.cookie, '/api/people')).json as any[];
   assert.deepEqual(mine.map(x => [x.id, x.name, x.via, x.chatId]), [[friend.id, 'عائشة', '', chat]],
     'they are in the list, with no shared group to name and with the chat we have');
-  // The other side does not get me in their contact list for writing to them: an unanswered message request
-  // leaves a stranger out of it, and accepting is what puts them in.
-  assert.deepEqual((await call(friend.cookie, '/api/people')).json, [], 'a request nobody answered adds nobody');
-  await call(friend.cookie, `/api/requests/${chat}/accept`, 'POST', {});
+  // The other side has the chat too (messages arrive without a request, as WhatsApp), so I am in their list.
   assert.deepEqual(((await call(friend.cookie, '/api/people')).json as any[]).map(x => [x.name, x.chatId]), [['عمر', chat]]);
-});
-
-test('a private chat that was refused leaves the contact list on both sides', async () => {
-  const me = await person('عمر'), friend = await person('عائشة');
-  const chat = (await call(me.cookie, '/api/direct', 'POST', { phone: friend.phone })).json.id as number;
-  assert.equal(((await call(me.cookie, '/api/people')).json as any[]).length, 1);
-  await call(friend.cookie, `/api/requests/${chat}/decline`, 'POST', {});
-  assert.deepEqual((await call(me.cookie, '/api/people')).json, [], 'someone who said no is not a contact');
-  assert.deepEqual((await call(friend.cookie, '/api/people')).json, []);
 });
 
 test('a locked private chat keeps its person out of the contact list too', async () => {
@@ -341,4 +325,16 @@ test('a group says who removed whom and who left, naming them by id; an invitati
   assert.equal((await call(owner.cookie, `/api/circles/${id}/members/${c.id}`, 'DELETE')).status, 200);   // c never accepted
   const said = (await notices(owner.cookie, id)).filter(x => /"k":"(removed|left)"/.test(x)).map(x => JSON.parse(x.slice(4)));
   assert.deepEqual(said, [{ k: 'removed', a: { name: 'ناصر', who: 'هالة', uid: a.id } }, { k: 'left', a: { name: 'مازن', uid: b.id } }]);
+});
+
+test('a stranger who only wrote to me cannot pull me into a group; once I reply, I know them', async () => {
+  const { owner, id } = await group();
+  const me = await person('خالد');
+  const chat = (await call(owner.cookie, '/api/direct', 'POST', { phone: me.phone })).json.id as number;
+  await call(owner.cookie, `/api/circles/${chat}/messages`, 'POST', { body: 'hello' });
+  const first = await call(owner.cookie, `/api/circles/${id}/members`, 'POST', { phones: [me.phone] });
+  assert.deepEqual([first.json.added, first.json.invited.length], [[], 1], 'being written to is not knowing them: they have to ask');
+  await call(me.cookie, `/api/circles/${chat}/messages`, 'POST', { body: 'hi' });
+  const second = (await call(owner.cookie, '/api/circles', 'POST', { name: 'الرحلة', kind: 'group' })).json.id as number;
+  assert.deepEqual((await call(owner.cookie, `/api/circles/${second}/members`, 'POST', { phones: [me.phone] })).json.added, [{ id: me.id, name: 'خالد' }], 'after my reply they may add me');
 });

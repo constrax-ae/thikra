@@ -36,6 +36,7 @@ import { unreadMark } from './unread.ts';
 import { MAX_TEXT, plainText, toggleMark, type Style } from '../../core/format';
 import type { UploadFile } from './uploads';
 import { useE2ee, openDirect, onChatChange, E2eeError, NetError } from './e2ee';
+import { circleCache, pageCache, firstPage, prefetchMessages, PAGE } from './chatCache';
 import { isKnownEncrypted } from './e2ee/known';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
 import { ChatOptions, type ChatOptionsPart, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
@@ -109,18 +110,7 @@ function TypingDots() {
   );
 }
 
-// Opening a chat used to be two requests in a row (the chat, then its messages) with a blank
-// screen and then a false "no messages yet" in between. Now the messages are asked for at the
-// same moment as the chat, and the last page seen of each chat is kept for this session, so
-// reopening a chat paints at once and is then brought up to date.
-const circleCache = new Map<number, CircleDetail>();
-const pageCache = new Map<number, Message[]>();
-const firstPage = new Map<number, { at: number; page: Promise<Message[]> }>();
-function prefetchMessages(id: number) {
-  const held = firstPage.get(id);
-  if (!held || Date.now() - held.at > 10_000) firstPage.set(id, { at: Date.now(), page: api<Message[]>(`/circles/${id}/messages?after=0&limit=${PAGE}`) });
-  return firstPage.get(id)!.page;
-}
+// The chat and its last page are kept for this tab (chatCache.ts), and warmed from the chat list before the chat is opened.
 
 /** The agent stores its verdict as `agent:<code>:<score>:<threshold>` so each reader sees it
  *  in their own language. Anything else is older Arabic prose, shown unchanged. */
@@ -478,7 +468,6 @@ async function thumbUrl(b: Blob | null): Promise<string | undefined> {
 }
 
 /** How many messages a chat loads at a time (the same number the server pages by). */
-const PAGE = 50;
 const HUNT_PAGES = 8;   // how many older pages a jump may pull in before it gives up (see the jump effect)
 const MANY_TIMES = 5;    // hops after which a forward is a chain message (the server uses the same number)
 const CHAIN_CHARS = 280; // how much of a chain message is shown before "show the whole message"
@@ -534,16 +523,15 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   }, [enc, e2ee, circle.id]);
   const notices = useNotices(circle.id, enc);
   const [safety, setSafety] = useState(false);
-  // The last page seen of a readable chat is kept for this session so reopening it paints at once.
-  // An encrypted chat keeps nothing outside its own engine: its messages are never cached here.
-  const [msgs, setMsgs] = useState<Message[]>(() => (enc ? [] : pageCache.get(circle.id) ?? []));
+  // The last page seen of a chat is kept for this tab (in memory, never in storage) so opening it paints at once, as WhatsApp.
+  const [msgs, setMsgs] = useState<Message[]>(() => pageCache.get(circle.id) ?? []);
   // False until the first page has arrived: an empty list before that means "loading",
   // not "this chat has no messages", and must not say so.
-  const [loaded, setLoaded] = useState(() => !enc && pageCache.has(circle.id));
+  const [loaded, setLoaded] = useState(() => pageCache.has(circle.id));
   // A chat whose messages could not be fetched is not an empty chat: saying "write the first one" there invites
   // someone to write into what looks like a blank history (T43 on the phones).
   const [loadFailed, setLoadFailed] = useState(false);
-  useEffect(() => { if (!enc) pageCache.set(circle.id, msgs.filter(m => !m.pending)); }, [enc, circle.id, msgs]);
+  useEffect(() => { if (!enc || loaded) pageCache.set(circle.id, msgs.filter(m => !m.pending)); }, [enc, loaded, circle.id, msgs]);
   // Drafts (M-13): what you were typing survives leaving the chat and closing the app. Per circle, on this device.
   const draftKey = `thikra_draft_${circle.id}`;
   const [text, setText] = useState(() => { try { return localStorage.getItem(draftKey) ?? ''; } catch { return ''; } });
@@ -717,7 +705,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const refresh = useCallback(async (full = false) => {
     if (full || lastRev.current === 0) {
       // The first page was already asked for alongside the chat itself (prefetchMessages): use that answer once, if it is fresh.
-      const held = full && !enc ? firstPage.get(circle.id) : undefined;
+      const held = full ? firstPage.get(circle.id) : undefined;
       if (held) firstPage.delete(circle.id);
       const rows = held && Date.now() - held.at < 10_000
         ? await held.page.catch(() => api<Message[]>(`/circles/${circle.id}/messages?after=0&limit=${PAGE}`))
@@ -1037,6 +1025,18 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   // Photos, videos and files: chosen, shown in the sheet (caption, quality, remove), then handed to the media outbox, which uploads
   // them in pieces with progress and makes the message only when everything has arrived.
   function pick(files: FileList | File[] | null) {
+    const list = files ? [...files] : [];
+    if (fileInput.current) fileInput.current.value = '';
+    if (list.length) { setError(''); setAttachMenu(false); setPicked(list); }
+  }
+  async function sendFilesEncrypted(files: UploadFile[], caption: string, viewOnce: boolean, quote: Message | null) {
+    setEncBusy(true);
+    try {
+      const plain = await Promise.all(files.map(async f => ({ bytes: new Uint8Array(await f.blob.arrayBuffer()), name: f.name, mime: f.type || 'application/octet-stream', w: f.w, h: f.h, thumb: await thumbUrl(f.thumb) })));
+      await e2ee!.sendMedia(circle.id, plain, viewOnce ? '' : caption, { replyTo: quote?.id ?? null, viewOnce });
+      follow(); await refresh();
+    } catch (err) { setError(encFail(err)); } finally { setEncBusy(false); }
+  }
   // A GIF in an encrypted chat goes as an encrypted picture (WhatsApp too): the server fetches it, this browser encrypts it.
   async function sendGifEncrypted(id: string) {
     const quote = replyTo;
@@ -1050,18 +1050,6 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       await e2ee!.sendMedia(circle.id, [{ bytes: new Uint8Array(await blob.arrayBuffer()), name: 'gif.gif', mime: blob.type || 'image/gif', w, h }], '', { replyTo: quote?.id ?? null });
       follow(); await refresh();
     } catch (err) { setReplyTo(quote); setError(encFail(err)); } finally { setEncBusy(false); }
-  }
-    const list = files ? [...files] : [];
-    if (fileInput.current) fileInput.current.value = '';
-    if (list.length) { setError(''); setAttachMenu(false); setPicked(list); }
-  }
-  async function sendFilesEncrypted(files: UploadFile[], caption: string, viewOnce: boolean, quote: Message | null) {
-    setEncBusy(true);
-    try {
-      const plain = await Promise.all(files.map(async f => ({ bytes: new Uint8Array(await f.blob.arrayBuffer()), name: f.name, mime: f.type || 'application/octet-stream', w: f.w, h: f.h, thumb: await thumbUrl(f.thumb) })));
-      await e2ee!.sendMedia(circle.id, plain, viewOnce ? '' : caption, { replyTo: quote?.id ?? null, viewOnce });
-      follow(); await refresh();
-    } catch (err) { setError(encFail(err)); } finally { setEncBusy(false); }
   }
   function sendFiles(files: UploadFile[], caption: string, viewOnce = false) {
     const quote = replyTo;
@@ -1385,7 +1373,6 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           <p role="status" className="text-center text-preview text-muted py-2 flex items-center justify-center gap-2"><Spinner className="w-3.5 h-3.5" />{t.loadingOlder}</p>
         )}
         {/* An empty conversation was a large patterned void. Say what the space is for. */}
-        {!loaded && thread.length === 0 && <MessagesSkeleton />}
         {loaded && thread.length === 0 && uploads.length === 0 && (
           <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 px-6 animate-fade-in">
             <span className={`w-14 h-14 rounded-full flex items-center justify-center ${loadFailed ? 'bg-line text-muted' : 'bg-green-soft text-green'}`}>
@@ -2173,22 +2160,6 @@ function sharpSrc(x: { id: number; kind: string; thumb: number | null }, sizes: 
   return { src: `/api/media/${x.thumb ?? x.id}` };
 }
 
-/** Message bubbles while the first page loads: alternating sides and widths, so the
- *  screen already has the shape of a conversation instead of a false empty state. */
-function MessagesSkeleton() {
-  const { t } = useI18n();
-  const rows: Array<[boolean, string, string]> = [[false, 'w-48', 'h-10'], [true, 'w-40', 'h-10'], [false, 'w-64', 'h-16'], [true, 'w-56', 'h-24'], [false, 'w-36', 'h-10'], [true, 'w-44', 'h-10']];
-  return (
-    <div role="status" aria-busy="true" className="flex flex-col gap-3 py-4">
-      <span className="sr-only">{t.loading}</span>
-      {rows.map(([mine, w, h], i) => (
-        <div key={i} aria-hidden className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-          <Skeleton className={`${w} ${h} max-w-[75%] !rounded-2xl ${mine ? '!rounded-br-md' : '!rounded-bl-md'}`} />
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** The whole chat screen before the chat itself has loaded: header, tabs, bubbles, composer. */
 /**
@@ -2254,19 +2225,11 @@ function RequestBar({ circle, me, lastText, onAccepted, onGone }: { circle: Circ
 }
 
 function ChatSkeleton({ docked }: { docked?: boolean }) {
+  // The moment before a chat that was not warmed yet arrives: its plain wall, as WhatsApp. No grey bars.
   return (
-    <div className={docked ? 'chat-docked flex flex-col h-full' : 'chat-phone flex flex-col h-[100dvh] py-2'}>
-      <div className="chat-head flex items-center gap-3 mb-3" aria-hidden>
-        <Skeleton className="w-10 h-10 !rounded-xl" />
-        <Skeleton className="w-10 h-10 !rounded-xl" />
-        <span className="flex-1 space-y-1.5"><Skeleton className="h-4 w-40" /><Skeleton className="h-3 w-24" /></span>
-      </div>
-      <div className="flex-1 min-h-0 flex flex-col">
-        <div className="chat-root flex flex-col h-full">
-          <div className="chat-wall flex-1 overflow-hidden"><MessagesSkeleton /></div>
-          <div className="pt-2" aria-hidden><Skeleton className="h-12 !rounded-full" /></div>
-        </div>
-      </div>
+    <div className={docked ? 'chat-docked flex flex-col h-full' : 'chat-phone flex flex-col h-[100dvh] py-2'} aria-busy="true">
+      <div className="chat-head flex items-center gap-3 mb-3 min-h-[3.25rem]" aria-hidden />
+      <div className="flex-1 min-h-0 flex flex-col"><div className="chat-root flex flex-col h-full"><div className="chat-wall flex-1 overflow-hidden" /></div></div>
     </div>
   );
 }

@@ -11,19 +11,21 @@ export const MAX_PINNED = 3;
 /** The one-to-one chat of two people (one per pair AND per kind: a readable one and an encrypted one are different chats, never converted into each other), created if it does not exist yet. */
 /**
  * Whether `userId` already knows `otherId` here: they are both really in a circle or a group, or `userId` started or
- * accepted a one-to-one chat with them. A row that is still an unanswered invitation (request = 1) or a refusal
+ * answered a one-to-one chat with them (started it, or wrote in it: only being written to by a stranger is not
+ * enough, now that those messages arrive without a request). A row that is still an unanswered invitation (request = 1) or a refusal
  * (request = 2) does not count — otherwise inviting someone into one group would be enough to make them "known"
  * and so let the inviter put them straight into the next one.
  */
 export function knownTo(userId: number, otherId: number): boolean {
   return !!one(`SELECT 1 FROM circle_members a JOIN circle_members o ON o.circle_id = a.circle_id JOIN circles ci ON ci.id = a.circle_id
                  WHERE a.user_id = ? AND o.user_id = ? AND ci.deleted_at IS NULL AND a.request = 0
-                   AND (ci.kind = 'direct' OR o.request = 0) LIMIT 1`, userId, otherId);
+                   AND (ci.kind <> 'direct' AND o.request = 0
+                        OR ci.kind = 'direct' AND (a.role = 'owner' OR EXISTS (SELECT 1 FROM messages m WHERE m.circle_id = ci.id AND m.user_id = a.user_id))) LIMIT 1`, userId, otherId);
 }
 /**
- * The one-to-one chat of two people, created if there is none. When the one being written to does not know the
- * writer (no shared circle or group, no chat they ever accepted), it arrives as a message request: it waits outside
- * their chat list, wakes no phone, and sends no read receipt, until they accept it.
+ * The one-to-one chat of two people, created if there is none. As in WhatsApp, a message from someone new arrives
+ * at once: in the chat list, with a notification, on the web and on the phone. (It used to wait as a "message
+ * request" until accepted; 0041 let the ones still waiting through.) Blocking and reporting stay in the chat menu.
  */
 export function directChat(userId: number, otherId: number, encrypted = false): { id: number; created: boolean } {
   const existing = one(
@@ -35,7 +37,7 @@ export function directChat(userId: number, otherId: number, encrypted = false): 
   const r = run("INSERT INTO circles (name, owner_id, invite_code, invite_enabled, kind, region, encrypted) VALUES ('', ?, ?, 0, 'direct', ?, ?)", userId, randomBytes(5).toString('hex'), REGION, encrypted ? 1 : 0);
   const id = Number(r.lastInsertRowid);
   run("INSERT INTO circle_members (circle_id, user_id, role) VALUES (?, ?, 'owner')", id, userId);
-  run("INSERT INTO circle_members (circle_id, user_id, role, request) VALUES (?, ?, 'member', ?)", id, otherId, knownTo(otherId, userId) ? 0 : 1);
+  run("INSERT INTO circle_members (circle_id, user_id, role, request) VALUES (?, ?, 'member', 0)", id, otherId);
   memberJoined(id, [userId, otherId]);
   return { id, created: true };
 }

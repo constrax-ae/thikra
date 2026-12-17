@@ -6,7 +6,8 @@ import './theme';
 import { api, type Me } from './api';
 import { I18nProvider, useI18n } from './i18n';
 import { EmptyState, Spinner } from './States';
-import { ChatList, ChatWelcome } from './ChatList';
+import { ChatList, ChatWelcome, forgetSavedList } from './ChatList';
+import { clearChatCache } from './chatCache';
 import { NavRail } from './NavRail';
 import { StarredPane } from './Starred';
 import { BroadcastLists } from './Broadcast';
@@ -157,7 +158,7 @@ function App() {
   if (me === null) return <Suspense fallback={null}><Login onDone={loadMe} /></Suspense>;
   if (route.name === 'join') return <JoinByLink code={route.code} onDone={id => go(id ? `/circle/${id}` : '/')} />;
 
-  async function logout() { stopE2ee(); endSending(); stopWatching(); deviceLock.clear(); await dropPush(); await api('/auth/logout', { method: 'POST', body: {} }); setMe(null); go('/'); }
+  async function logout() { forgetSavedList(); clearChatCache(); stopE2ee(); endSending(); stopWatching(); deviceLock.clear(); await dropPush(); await api('/auth/logout', { method: 'POST', body: {} }); setMe(null); go('/'); }
   async function deleteAccount() {
     if (!(await askConfirm(t.confirmDelete, { danger: true }))) return;
     try { await api('/me', { method: 'DELETE' }); await dropPush(); endSending(); stopE2ee(); await forgetDevice(me!.id).catch(() => {}); deviceLock.clear(); setMe(null); } catch (e: any) { tellUser(t.errors[e.code] ?? t.errors.generic); }

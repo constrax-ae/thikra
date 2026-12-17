@@ -246,7 +246,6 @@ export function EncryptionPanel({ me, page }: { me: Me; /** On its own settings 
   const [left, setLeft] = useState(0);
   const [typed, setTyped] = useState('');                // the code typed on an older device
   const [found, setFound] = useState<DeviceInfo | null>(null);
-  const [policy, setPolicy] = useState<'ask' | 'auto'>('ask');
   const reload = () => { if (!e2ee) return; e2ee.devices().then(setDevices).catch(() => {}); e2ee.myCode().then(setMine).catch(() => {}); e2ee.backup.enabled().then(setBk).catch(() => {}); };
   useEffect(reload, [e2ee]);   // eslint-disable-line react-hooks/exhaustive-deps
   // A pairing left open: the old device may already have confirmed and sent the history while this page was closed or the countdown
@@ -260,7 +259,6 @@ export function EncryptionPanel({ me, page }: { me: Me; /** On its own settings 
       if (c.expiresAt <= Date.now() / 1000) { await e2ee.linkForget(); return; }   // ran out long ago: do not start a new one unasked
       e2ee.linkRequest().then(setMineLink).catch(() => {});
     }).catch(() => {});
-    e2ee.newDevicePolicy().then(setPolicy).catch(() => {});
   }, [e2ee]);
   // The new device waits for the older one to confirm and hand the history over.
   useEffect(() => {
@@ -373,11 +371,6 @@ export function EncryptionPanel({ me, page }: { me: Me; /** On its own settings 
           </div>
         )}
       </div>
-      <div className="mt-3 text-body"><span className="block mb-1 font-bold">{t.e2ee.policyTitle}</span>
-        <Picker label={t.e2ee.policyTitle} value={policy} onChange={async v => { setPolicy(v); await e2ee.setNewDevicePolicy(v); }}
-          options={[{ value: 'ask' as const, label: t.e2ee.policyAsk }, { value: 'auto' as const, label: t.e2ee.policyAuto }]} />
-      </div>
-      <p className="text-preview text-muted mt-1">{t.e2ee.policyHelp}</p>
 
       <h3 className="text-title font-medium text-ink mt-6">{t.e2ee.recoveryTitle}</h3>
       <p className="mt-2 flex items-start gap-2 rounded-xl bg-gold/15 text-ink text-preview px-3 py-2"><Icon name="alert" className="w-4 h-4 shrink-0 text-gold-dark" /><span>{t.e2ee.lostWarn}</span></p>

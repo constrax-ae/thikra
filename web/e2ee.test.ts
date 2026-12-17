@@ -287,27 +287,6 @@ test('the safety number is the same on both sides, and changes (with a notice in
   assert.equal(await da.isVerified(b.id), false, 'a verified person whose keys changed is not verified any more');
 });
 
-test('a second device: it is not added until the person approves it; after that it reads new messages (and not older ones)', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id);
-  await da.sendText(id, 'قبل الربط');
-  await db.history(id);
-  const db2 = await device(b, 'laptop');
-  assert.equal((await db.devices()).find(x => x.deviceId === db2.deviceId)!.approved, false);
-  await db.sendText(id, 'ما زال غير مربوط');                 // a person's own device does not add an unapproved device of theirs
-  assert.equal(one('SELECT COUNT(*) n FROM e2ee_welcomes WHERE to_device_id = ?', db2.deviceId)!.n, 0);
-  await db.approveDevice(db2.deviceId);
-  await db.sync(id);
-  await da.sendText(id, 'بعد الربط');
-  assert.deepEqual(texts(await db2.history(id)), ['[x]', '[x]', 'بعد الربط']);
-  assert.deepEqual(texts(await db.history(id)), ['قبل الربط', 'ما زال غير مربوط', 'بعد الربط']);
-  // the second device can write too
-  await db2.sendText(id, 'من الحاسوب');
-  assert.equal(texts(await da.history(id)).at(-1), 'من الحاسوب');
-});
-
 test('a revoked device cannot read what is sent after', async () => {
   const a = await person('ناصر'), b = await person('سارة');
   const [da, db] = [await device(a), await device(b)];
@@ -607,19 +586,6 @@ test('a payload with a hostile or malformed card, vote or reaction is refused wh
   assert.equal(decodePayload(encodePayload({ v: 1, from: 'u1.d1', t: 'vote', target: 1, options: [-1] } as any)), null);
 });
 
-test('starting a chat does not add my own device that I have not approved', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const da = await device(a);
-  const rogue = await device(a, 'unapproved');
-  const db = await device(b);
-  const id = await direct(a, b);
-  await da.startChat(id);
-  await da.sendText(id, 'سر');
-  const w = (await call(a.cookie, `/api/circles/${id}/e2ee/welcomes?device=${rogue.deviceId}`)).json;
-  assert.deepEqual(w, [], 'no welcome was made for the unapproved device');
-  assert.deepEqual(texts(await db.history(id)), ['سر']);
-});
-
 // ---- hardening ---------------------------------------------------------------------------------------------------------------------------------
 
 test('linking a second device, WhatsApp style: the new device shows a code, the old one finds it, the person CONFIRMS, then every chat and the whole history (media too) move', async () => {
@@ -759,52 +725,6 @@ test('comparing the safety number with a picture: both sides show the same pictu
   assert.equal(await da.checkSafetyQr(id, b.id, 'junk'), false);
   assert.equal(await da.checkSafetyQr(id, b.id, qb), true);
   assert.equal(await da.isVerified(b.id, id), true);
-});
-
-test('a later new device of a person I already talk to is NOT added by me until I accept it; the first device of a person is', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id);                                              // the first device of sara: added at once (trust on first use)
-  await db.history(id);
-  assert.equal(one('SELECT COUNT(*) n FROM e2ee_welcomes WHERE to_device_id = ?', db.deviceId)!.n >= 0, true);
-  const injected = await device(b, 'a device nobody approved');        // what a hostile server could add to sara's list
-  await da.sendText(id, 'قبل القبول');
-  assert.equal(one('SELECT COUNT(*) n FROM e2ee_welcomes WHERE to_device_id = ?', injected.deviceId)!.n, 0, 'no welcome: the device was not added');
-  const waiting = await da.waitingDevices();
-  assert.equal(waiting.length, 1);
-  assert.deepEqual([waiting[0].circle, waiting[0].userId, waiting[0].deviceId], [id, b.id, injected.deviceId]);
-  assert.match(waiting[0].code, /^\d{4} \d{4} \d{4}$/);
-  assert.equal((await da.notices(id)).at(-1)!.kind, 'new_device_waiting');
-  await da.sendText(id, 'ما زال بدون قبول');
-  assert.equal((await da.waitingDevices()).length, 1);
-  assert.equal((await da.notices(id)).filter(n => n.kind === 'new_device_waiting').length, 1, 'one notice, not one per message');
-  assert.equal(await da.deviceState(id, b.id, injected.deviceId), 'waiting');
-  await da.acceptDevice(id, b.id, injected.deviceId);
-  assert.equal((await da.waitingDevices()).length, 0);
-  assert.equal(await da.deviceState(id, b.id, injected.deviceId), 'added');
-  assert.equal(await da.deviceState(id, b.id, 99999), 'gone');
-  await da.sendText(id, 'بعد القبول');
-  assert.equal(texts(await injected.history(id)).at(-1), 'بعد القبول');
-});
-
-test('the setting: "add automatically" adds a later new device at once, but a person I verified is never added without my yes', async () => {
-  const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
-  const [da, db, dc] = [await device(a), await device(b), await device(c)];
-  assert.equal(await da.newDevicePolicy(), 'ask', 'the safe choice is the default');
-  await da.setNewDevicePolicy('auto');
-  const id = await direct(a, b), id2 = await direct(a, c);
-  await da.startChat(id); await da.startChat(id2); await db.history(id); await dc.history(id2);
-  await da.verify(c.id, id2);
-  const b2 = await device(b, 'new'), c2 = await device(c, 'new');
-  await da.sendText(id, 'x'); await da.sendText(id2, 'y');
-  assert.equal(texts(await b2.history(id)).at(-1), 'x', 'auto: added before the message was sent');
-  assert.equal(texts(await c2.history(id2)).at(-1), '[x]', 'verified: not added');
-  assert.equal((await da.waitingDevices()).length, 1);
-  assert.equal(await da.isVerified(c.id, id2), true, 'waiting does not break the verification; accepting does');
-  await da.acceptDevice(id2, c.id, c2.deviceId);
-  assert.equal(await da.isVerified(c.id, id2), false);
-  void db; void dc;
 });
 
 test('an own device is approved by its KEY, not its number: a swapped key is not approved', async () => {
@@ -961,19 +881,6 @@ test('review: a handed-over ledger cannot poison objects (a "__proto__" key is i
   await assert.rejects(async () => openTransfer(await sealTransfer(big, k), linkKey(b.priv, a.pub, b.pub, 5)), /too_large/);
 });
 
-test('review: a person I verified is asked about in EVERY chat: an unknown extra device of theirs in a new group waits for a yes', async () => {
-  const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
-  const [da, db, dc] = [await device(a), await device(b), await device(c)];
-  const id = await direct(a, b);
-  await da.startChat(id); await db.history(id);
-  await da.verify(b.id, id);
-  const db2 = await device(b, 'laptop');                                    // a second device of sara, before the new group exists
-  const g = await group(a, [b, c]);
-  await da.startChat(g); await db.history(g); await dc.history(g);
-  const w = (await da.waitingDevices()).filter(x => x.circle === g);
-  assert.deepEqual(w.map(x => x.deviceId), [db2.deviceId], 'the unknown device waits; the verified one was added');
-});
-
 test('review: messages from the middle of a long run of key changes are read too (one commit at a time, reading each epoch before the next)', async () => {
   const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
   const [da, db, dc] = [await device(a), await device(b), await device(c)];
@@ -992,37 +899,6 @@ test('review: messages from the middle of a long run of key changes are read too
 
 const countWelcomes = (deviceId: number) => one('SELECT COUNT(*) n FROM e2ee_welcomes WHERE to_device_id = ?', deviceId)!.n as number;
 const noticeKinds = async (d: E2ee, circle: number) => (await d.notices(circle)).map(x => x.kind);
-
-test('gap 1: in a group, one member on "add automatically" cannot bring a new device of another person in for everyone; the others are told and cannot send until they decide', async () => {
-  const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
-  const [da, db, dc] = [await device(a), await device(b), await device(c)];
-  const g = await group(a, [b, c]);
-  await da.startChat(g); await db.sync(g); await dc.sync(g);
-  await da.sendText(g, 'مرحبا');
-  await da.setNewDevicePolicy('auto');
-  const b2 = await device(b, 'a device nobody vouched for');
-  await da.sendText(g, 'بعد الجهاز');
-  assert.equal(countWelcomes(b2.deviceId), 0, 'in a group "automatic" does not apply: one member cannot decide for everyone');
-  assert.equal((await da.waitingDevices()).length, 1);
-  // a member who says yes by hand brings it in; the others did not say yes
-  await da.acceptDevice(g, b.id, b2.deviceId);
-  assert.equal(countWelcomes(b2.deviceId) >= 1, true);
-  await dc.sync(g);
-  const un = await dc.unconfirmedDevices();
-  assert.deepEqual(un.map(x => [x.circle, x.userId, x.deviceId]), [[g, b.id, b2.deviceId]]);
-  assert.match(un[0].code, /^\d{4} \d{4} \d{4}$/);
-  assert.equal((await noticeKinds(dc, g)).includes('new_device_unconfirmed'), true, 'a visible notice in the chat');
-  await assert.rejects(() => dc.sendText(g, 'لا يجب أن يصل لجهاز غير مؤكد'), /device_unconfirmed/);
-  assert.equal(texts(await b2.history(g)).includes('لا يجب أن يصل لجهاز غير مؤكد'), false);
-  // khalid chooses: remove it. Nothing he sends reaches it, and the member who accepted it does not put it back by itself
-  await dc.removeDevice(g, b.id, b2.deviceId);
-  await dc.sendText(g, 'بعد الإزالة');
-  await da.sync(g);
-  await da.sendText(g, 'من ناصر بعد الإزالة');
-  assert.deepEqual(texts(await b2.history(g)).slice(-2), ['[x]', '[x]'], 'it reads neither message sent after it was removed');
-  assert.equal((await dc.unconfirmedDevices()).length, 0);
-  assert.equal(texts(await db.history(g)).includes('بعد الإزالة'), true, 'sara\'s own device reads on');
-});
 
 test('gap 1: when the person\'s own device vouched for the new one, nobody has to decide: the others add and apply it with one calm notice', async () => {
   const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
@@ -1060,21 +936,6 @@ test('gap 1: a vouched device is added by any member, even when the person\'s ow
   assert.equal(texts(await b2.history(id)).at(-1), 'ناصر يضيفه');
 });
 
-test('gap 1: a signature that does not fit (another signer) is no vouching: the device waits like any new one', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id); await db.sync(id);
-  const b2 = await device(b, 'forged');
-  const stranger = await newDeviceIdentity();
-  const pk = (await db.devices()).find(d => d.deviceId === b2.deviceId)!.identityKey!;
-  const sig = toB64(await endorseDevice(stranger.signKey, b.id, b2.deviceId, fromB64(pk)));
-  run('UPDATE e2ee_devices SET endorsement = ?, endorsed_by = ? WHERE id = ?', sig, db.deviceId, b2.deviceId);   // what a hostile server could store
-  await da.sendText(id, 'x');
-  assert.equal(countWelcomes(b2.deviceId), 0);
-  assert.equal((await da.waitingDevices()).length, 1);
-});
-
 test('gap 2: the safety number is made from the keys of the devices that really are in the chat, not from the server\'s list', async () => {
   const a = await person('ناصر'), b = await person('سارة');
   const [da, db] = [await device(a), await device(b)];
@@ -1091,25 +952,6 @@ test('gap 2: the safety number is made from the keys of the devices that really 
   // the server stops listing sara\'s laptop (a hostile or mistaken directory); it is still a member of the group, so it still counts until a commit removes it
   run("UPDATE e2ee_devices SET revoked_at = datetime('now') WHERE id = ?", b2.deviceId);
   assert.equal(await da.safetyNumber(id, b.id), withTwo, 'the number follows the group, not the list');
-});
-
-test('gap 3: "not now" is final for that device: no second notice and no banner, and a later yes still works', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id); await db.sync(id);
-  const b2 = await device(b, 'maybe');
-  await da.sendText(id, 'x');
-  assert.equal((await da.waitingDevices()).length, 1);
-  await da.dismissWaiting(id, b2.deviceId);
-  assert.equal((await da.waitingDevices()).length, 0);
-  assert.equal(await da.deviceState(id, b.id, b2.deviceId), 'dismissed');
-  await da.sendText(id, 'y'); await da.sync(id); await da.sendText(id, 'z');
-  assert.equal((await da.notices(id)).filter(n => n.kind === 'new_device_waiting').length, 1, 'no second notice');
-  assert.equal((await da.waitingDevices()).length, 0);
-  assert.equal(countWelcomes(b2.deviceId), 0);
-  await da.acceptDevice(id, b.id, b2.deviceId);
-  assert.equal(countWelcomes(b2.deviceId) >= 1, true);
 });
 
 test('gap 3: "start fresh" that cannot retire the old device on the server changes nothing on this device', async () => {
@@ -1185,22 +1027,6 @@ async function groupWithUnconfirmed() {
   return { a, b, c, da, db, dc, g, b2 };
 }
 
-test('review 1: a signer the server names is not a root of trust: a fake endorsement of my own device does not confirm other devices "of mine"', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const [da, db] = [await device(a), await device(b)];
-  const id = await direct(a, b);
-  await da.startChat(id); await db.sync(id);
-  const evil = await newDeviceIdentity();
-  const signerRow = Number(run('INSERT INTO e2ee_devices (user_id, label, identity_key) VALUES (?, ?, ?)', a.id, 'server made', Buffer.from(evil.publicKey)).lastInsertRowid);
-  const d2 = await device(a, 'injected');
-  const key = (id: number) => new Uint8Array(one('SELECT identity_key k FROM e2ee_devices WHERE id = ?', id)!.k as Uint8Array);
-  for (const target of [da.deviceId, d2.deviceId]) run('UPDATE e2ee_devices SET endorsement = ?, endorsed_by = ? WHERE id = ?', toB64(await endorseDevice(evil.signKey, a.id, target, key(target))), signerRow, target);
-  await db.sync(id);
-  await db.acceptDevice(id, a.id, d2.deviceId);   // bob says yes by hand
-  await db.sync(id); await da.sync(id);
-  await assert.rejects(() => da.sendText(id, 'لا'), /device_unconfirmed/);
-});
-
 test('review 2: a hand-over the server made (without the pairing secret) opens nothing and brings no trust records', async () => {
   const a = await person('ناصر');
   const da = await device(a);
@@ -1216,62 +1042,6 @@ test('review 2: a hand-over the server made (without the pairing secret) opens n
   await assert.rejects(() => da2.receiveHistory(), /bad_transfer/);
   assert.equal(await kv2.get('tk:5'), undefined);
   void link; void da;
-});
-
-test('review 3: the pause is decided on the group after this device\'s own commits: a device the server stopped listing is removed, then sending works', async () => {
-  const { c, dc, g, b2 } = await groupWithUnconfirmed();
-  assert.equal((await dc.unconfirmedDevices()).length, 1);
-  run("UPDATE e2ee_devices SET revoked_at = datetime('now') WHERE id = ?", b2.deviceId);
-  await dc.sendText(g, 'بعد إزالة الخادم');
-  assert.equal((await dc.unconfirmedDevices()).length, 0);
-  void c;
-});
-
-test('review 4: a revoked device\'s signature no longer vouches for a new device', async () => {
-  const a = await person('ناصر'), b = await person('سارة');
-  const offline = { on: false };
-  const real = netFor(b.cookie);
-  const net: Net = { ...real, json: (m, p, body) => (offline.on && m === 'POST' && /\/e2ee\/commits$/.test(p) ? Promise.reject(new NetError(0, 'network')) : real.json(m, p, body)) };
-  const db = createE2ee(b.id, { net, kv: memoryKv(), label: 'phone' }); await db.ready();
-  const da = await device(a);
-  const id = await direct(a, b);
-  await da.startChat(id); await db.sync(id);
-  const b2 = await device(b, 'laptop');
-  offline.on = true; await db.approveDevice(b2.deviceId); offline.on = false;   // signed by sara's phone, not added yet
-  await call(b.cookie, `/api/keys/devices/${db.deviceId}`, 'DELETE');          // the phone is lost and revoked
-  await da.sendText(id, 'x');
-  assert.equal(countWelcomes(b2.deviceId), 0, 'a retired device\'s signature does not count');
-  assert.equal((await da.waitingDevices()).length, 1);
-});
-
-test('review 5: a device somebody removed stays out when other trust changes happen later', async () => {
-  const { b, da, db, dc, g, b2 } = await groupWithUnconfirmed();
-  await dc.removeDevice(g, b.id, b2.deviceId);
-  await da.sync(g);
-  const b3 = await device(b, 'another');
-  await db.approveDevice(b3.deviceId);                 // a vouched device: trust changes on naser\'s device
-  await da.sync(g); await da.sendText(g, 'بعد');
-  const ids = async () => (await da.__state(g)).group;
-  const { members } = await import('../core/e2ee.ts');
-  assert.equal(members(await ids()).some(m => m.identity === `u${b.id}.d${b2.deviceId}`), false);
-});
-
-test('review 6: nobody can verify a person while a device of theirs in the chat is unconfirmed', async () => {
-  const { b, dc, g } = await groupWithUnconfirmed();
-  await assert.rejects(() => dc.verify(b.id, g), /device_unconfirmed/);
-  assert.equal(await dc.isVerified(b.id, g), false);
-});
-
-test('review 7: the size of a chat for "add automatically" counts the people in the group, not only what the server lists', async () => {
-  const a = await person('ناصر'), b = await person('سارة'), c = await person('خالد');
-  const [da, db, dc] = [await device(a), await device(b), await device(c)];
-  const g = await group(a, [b, c]);
-  await da.startChat(g); await db.sync(g); await dc.sync(g);
-  await da.setNewDevicePolicy('auto');
-  run("UPDATE e2ee_devices SET revoked_at = datetime('now') WHERE id = ?", dc.deviceId);   // the server stops listing khalid: it looks like a chat of two
-  const b2 = await device(b, 'new');
-  await da.sendText(g, 'x');
-  assert.equal(countWelcomes(b2.deviceId), 0, 'still a group: "automatic" does not apply');
 });
 
 test('media upload: progress climbs to 1, and a stop before the end posts nothing', async () => {
@@ -1291,4 +1061,40 @@ test('media upload: progress climbs to 1, and a stop before the end posts nothin
   await assert.rejects(() => da.sendMedia(id, [{ bytes: big, name: 'big.jpg', mime: 'image/jpeg', w: 1, h: 1 }], 'half', { signal: half.signal, progress: f => { if (f > 0) half.abort(); } }), (e: any) => e.code === 'cancelled');
   const got = (await db.history(id)).filter(m => m.kind !== 'system').map(m => m.body);
   assert.deepEqual(got, ['two'], 'only the finished send arrived');
+});
+
+test('as WhatsApp: a new device of someone I talk to joins by itself, and the chat says "security code changed" once', async () => {
+  const a = await person('ناصر'), b = await person('سارة');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await da.sendText(id, 'قبل'); await db.history(id); await da.sync(id);   // the chat as it was: Sara with one device
+  const b2 = await device(b, 'laptop');                 // Sara signs in on a laptop: nobody approves anything
+  await da.sendText(id, 'بعد الجهاز الجديد');
+  await b2.sync(id);
+  assert.equal(texts(await b2.history(id)).at(-1), 'بعد الجهاز الجديد', 'the new device reads new messages at once');
+  assert.equal((await da.waitingDevices()).length, 0, 'nothing waits for a yes');
+  assert.equal((await da.unconfirmedDevices()).length, 0);
+  const notes = await da.notices(id);
+  assert.equal(notes.filter(n => n.kind === 'new_device_waiting' || n.kind === 'new_device_unconfirmed').length, 0, 'no approval cards');
+  assert.equal(notes.filter(n => n.kind === 'keys_changed' && n.userId === b.id).length, 1, 'one line: your security code with Sara changed');
+  await b2.sendText(id, 'من الحاسوب');
+  assert.equal(texts(await da.history(id)).at(-1), 'من الحاسوب', 'and it can write');
+});
+
+test('as WhatsApp: my own new device joins my chats by itself, my first device goes on sending, and a device signed out leaves the chat', async () => {
+  const a = await person('ناصر'), b = await person('سارة');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await db.history(id);
+  const da2 = await device(a, 'laptop');
+  await db.sendText(id, 'للجهازين');
+  await da2.sync(id);
+  assert.equal(texts(await da2.history(id)).at(-1), 'للجهازين');
+  await da.sendText(id, 'من الهاتف');
+  assert.equal(texts(await db.history(id)).at(-1), 'من الهاتف', 'my other device is no "unconfirmed" stranger to my first one');
+  await call(a.cookie, `/api/keys/devices/${da2.deviceId}`, 'DELETE');   // signed out of the laptop
+  await db.sendText(id, 'بعد الخروج');
+  assert.equal(texts(await da.history(id)).at(-1), 'بعد الخروج');
+  const b3 = await device(b, 'tablet'); await da.sendText(id, 'z'); await b3.sync(id);
+  assert.equal(texts(await b3.history(id)).at(-1), 'z');
 });

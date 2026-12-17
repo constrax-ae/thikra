@@ -34,32 +34,26 @@ async function person(name: string) {
 const listOf = async (p: { cookie: string }) => (await call(p.cookie, '/api/circles')).json as any[];
 const say = (p: { cookie: string }, chat: number, body: string) => call(p.cookie, `/api/circles/${chat}/messages`, 'POST', { body, client_msg_id: crypto.randomUUID() });
 
-test('a stranger\'s first message arrives as a request; the sender sees an ordinary chat', async () => {
+test('a stranger\'s first message arrives straight in the chat list, as WhatsApp, with no request', async () => {
   const aisha = await person('Aisha'), omar = await person('Omar');
   const { json: { id } } = await call(aisha.cookie, '/api/direct', 'POST', { phone: omar.phone });
   assert.equal((await say(aisha, id, 'Hello Omar')).status, 201);
   const forOmar = (await listOf(omar)).find(c => c.id === id);
-  assert.equal(forOmar.request, true, 'Omar sees it as a request');
-  assert.equal((await listOf(aisha)).find(c => c.id === id).request, false, 'Aisha (who started it) does not');
-  assert.equal((await call(omar.cookie, `/api/circles/${id}`)).json.request, true);
+  assert.ok(forOmar, 'Omar has the chat in his list');
+  assert.equal(forOmar.request, false, 'and it is an ordinary chat, not a request');
+  assert.equal((await listOf(aisha)).find(c => c.id === id).request, false);
+  assert.equal((await call(omar.cookie, `/api/circles/${id}`)).json.request, false);
+  assert.equal((await call(omar.cookie, `/api/requests/${id}/accept`, 'POST')).status, 404, 'nothing to accept');
   // Asking again for the same chat gives the same chat: one per pair.
   assert.equal((await call(aisha.cookie, '/api/direct', 'POST', { phone: omar.phone })).json.id, id);
 });
 
-test('a waiting request sends no read receipt and reveals no presence; accepting it turns both on', async () => {
+test('reading a stranger\'s message counts at once, as any chat', async () => {
   const aisha = await person('Aisha'), omar = await person('Omar');
   const { json: { id } } = await call(aisha.cookie, '/api/direct', 'POST', { phone: omar.phone });
   const sent = await say(aisha, id, 'Are you there?');
   await call(omar.cookie, `/api/circles/${id}/read`, 'POST', { seq: sent.json.seq });
-  assert.equal(one('SELECT read_seq FROM circle_members WHERE circle_id = ? AND user_id = ?', id, omar.id)!.read_seq, 0, 'opening a request is not reading it');
-  assert.equal(canSeePresence(aisha.id, omar.id), false, 'the stranger cannot see Omar online');
-  assert.equal(canSeePresence(omar.id, aisha.id), false);
-  assert.equal((await call(omar.cookie, `/api/requests/${id}/accept`, 'POST')).status, 200);
-  assert.equal((await listOf(omar)).find(c => c.id === id).request, false);
-  await call(omar.cookie, `/api/circles/${id}/read`, 'POST', { seq: sent.json.seq });
-  assert.equal(one('SELECT read_seq FROM circle_members WHERE circle_id = ? AND user_id = ?', id, omar.id)!.read_seq, sent.json.seq, 'after accepting, reading counts');
-  assert.equal(canSeePresence(aisha.id, omar.id), true);
-  assert.equal((await call(omar.cookie, `/api/requests/${id}/accept`, 'POST')).status, 404, 'nothing left to accept');
+  assert.equal(one('SELECT read_seq FROM circle_members WHERE circle_id = ? AND user_id = ?', id, omar.id)!.read_seq, sent.json.seq);
 });
 
 test('people who share a circle or group never get a request, nor does someone you already accepted', async () => {
@@ -87,29 +81,21 @@ test('only the person asked can answer, and only their own request', async () =>
   assert.equal((await call(omar.cookie, `/api/requests/abc/accept`, 'POST')).status, 404);
 });
 
-test('declining hides the chat without telling the sender; declining with block stops their messages', async () => {
+test('blocking a stranger who wrote stops their messages', async () => {
   const aisha = await person('Aisha'), omar = await person('Omar');
   const { json: { id } } = await call(aisha.cookie, '/api/direct', 'POST', { phone: omar.phone });
   await say(aisha, id, 'Buy now!');
-  assert.equal((await call(omar.cookie, `/api/requests/${id}/decline`, 'POST', { block: true })).status, 200);
-  assert.equal((await listOf(omar)).find(c => c.id === id), undefined, 'gone from Omar\'s list');
-  assert.ok((await listOf(aisha)).find(c => c.id === id), 'Aisha still has her chat');
+  assert.equal((await call(omar.cookie, `/api/users/${aisha.id}/block`, 'POST', {})).status, 200);
   assert.equal((await say(aisha, id, 'Hello?')).status, 403, 'blocked: she cannot send any more');
   assert.ok(one('SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?', omar.id, aisha.id));
 });
 
-test('reporting a request files a report with the sender, then declines and blocks', async () => {
+test('a stranger\'s chat can be reported from the chat itself', async () => {
   const aisha = await person('Spammer'), omar = await person('Omar');
   const { json: { id } } = await call(aisha.cookie, '/api/direct', 'POST', { phone: omar.phone });
   await say(aisha, id, 'Win a prize at bad.example');
-  assert.equal((await call(omar.cookie, `/api/requests/${id}/report`, 'POST', { reason: 'nonsense' })).status, 400);
-  assert.equal((await call(omar.cookie, `/api/requests/${id}/report`, 'POST', { reason: 'spam' })).status, 200);
-  const r = one('SELECT reported_user_id, reason, snapshot FROM reports WHERE reporter_id = ? AND circle_id = ?', omar.id, id)!;
-  assert.equal(r.reported_user_id, aisha.id);
-  assert.equal(r.reason, 'spam');
-  assert.equal(r.snapshot, 'Win a prize at bad.example');
-  assert.equal((await listOf(omar)).find(c => c.id === id), undefined);
-  assert.equal((await say(aisha, id, 'again')).status, 403);
+  assert.equal((await call(omar.cookie, `/api/circles/${id}/report`, 'POST', { reason: 'spam' })).status, 200);
+  assert.ok(one('SELECT 1 FROM reports WHERE reporter_id = ? AND circle_id = ?', omar.id, id));
 });
 
 test('a text longer than 10,000 characters is refused, never cut short', async () => {

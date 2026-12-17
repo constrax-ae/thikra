@@ -441,7 +441,7 @@ export class E2ee {
     const wanted = this.wantedDevices(dir);
     wanted.delete(this.identity);
     const who: Array<{ userId: number; deviceId: number }> = [];
-    for (const id of wanted.keys()) { const p = core.parseIdentity(id)!; if (p.userId === this.userId && !(await this.approved(p.deviceId, dir))) continue; if (p.userId !== this.userId && await this.mustWaitFor(circle, dir, p)) continue; who.push(p); }   // my own other device: only after I approved it
+    for (const id of wanted.keys()) who.push(core.parseIdentity(id)!);   // every device the person has, mine included, as WhatsApp (each change is one line in the chat)
     const claimed = await this.claim(dir, who);
     const h = claimed.length ? await core.addDevices(g, claimed.map(c => c.pkg)) : await core.rotateKeys(g);
     await this.keepPending(circle, h.group);
@@ -459,7 +459,7 @@ export class E2ee {
     await this.spend(own);
     return g;
   }
-  /** The devices that should be in the chat, as identity -> key. Another person's listed devices all count; my OWN other devices count only once I approved them. */
+  /** The devices that should be in the chat, as identity -> key: every device the server lists. */
   private wantedDevices(dir: Dir): Map<string, Uint8Array> {
     const out = new Map<string, Uint8Array>();
     for (const d of dir.devices) out.set(core.identityOf(d.userId, d.deviceId), fromB64(d.identityKey));
@@ -505,9 +505,7 @@ export class E2ee {
       const missing: Array<{ userId: number; deviceId: number }> = [];
       for (const id of missingIds) {
         const p = core.parseIdentity(id)!;
-        if (p.userId === this.userId && !(await this.approved(p.deviceId, dir))) continue;   // my own other device: only after I approved it
-        if (p.userId !== this.userId && await this.mustWaitFor(circle, dir, p)) continue;     // a later new device of someone I know: only after I say yes, or when their own device vouched for it
-        if (p.userId === this.userId) await this.ensureEndorsed(p.deviceId, dir);              // so that the others can add it without asking
+        if (p.userId === this.userId && await this.approved(p.deviceId, dir)) await this.ensureEndorsed(p.deviceId, dir);   // a device I linked carries my signature
         missing.push(p);
       }
       if (!extra.length && !missing.length && dir.minEpoch <= core.epochOf(g)) return g;
@@ -599,7 +597,10 @@ export class E2ee {
     if (dir.devices.some(d => d.userId !== this.userId)) return false;
     return ((await getJson<number[]>(this.kv, `peers:${circle}`)) ?? []).length > 0;
   }
-  async notices(circle: number): Promise<Notice[]> { return (await getJson<Notice[]>(this.kv, PREFIX.notice + circle)) ?? []; }
+  /** The chat's notices. Cards asking to approve a device (from before devices joined by themselves) are left out. */
+  async notices(circle: number): Promise<Notice[]> {
+    return ((await getJson<Notice[]>(this.kv, PREFIX.notice + circle)) ?? []).filter(n => n.kind !== 'new_device_waiting' && n.kind !== 'new_device_unconfirmed');
+  }
 
   /** The keys of one person's devices that are really members of the chat's group on this device. */
   private memberKeys(g: Group, uid: number): string[] { return core.members(g).filter(m => core.parseIdentity(m.identity)?.userId === uid).map(m => hex(m.signaturePublicKey)); }
@@ -664,11 +665,12 @@ export class E2ee {
     if (deviceId !== this.deviceId) await this.syncAll().catch(() => undefined);
   }
 
-  // ---- a later new device of someone I know: it waits for my yes -------------------------------------------------------------------------------
-  // The server decides which devices a person has, and a hostile server could list one that is not theirs. So: the FIRST device(s) of a person in a chat are trusted on first
-  // sight (nothing to compare with; the safety number is how you check), but a device that shows up LATER for someone I already talk to is not added by me until I accept it
-  // ("ask", the default; "auto" adds it and leaves a notice). A person I VERIFIED is always asked, whatever the setting. A device the person's own approved device adds is
-  // theirs to add: I apply that commit and a notice follows.
+  // ---- a later new device of someone I know: it joins by itself, as on WhatsApp -------------------------------------------------------------
+  // The server decides which devices a person has. As WhatsApp, a new device of another person is added without asking, and the chat shows
+  // "Your security code with X changed"; comparing the safety number is how a careful person checks. (It used to wait for a yes, a card per
+  // device: nobody understood the cards.) My own other devices join the same way, with "A device was added to your account"; linking by QR
+  // code is still how a new device gets the OLD history.
+  // The old "ask / add automatically" setting is kept readable for older screens but no longer changes anything.
 
   async newDevicePolicy(): Promise<'ask' | 'auto'> { return (await getJson<string>(this.kv, 'policy')) === 'auto' ? 'auto' : 'ask'; }
   async setNewDevicePolicy(p: 'ask' | 'auto'): Promise<void> { await setJson(this.kv, 'policy', p === 'auto' ? 'auto' : 'ask'); this.changed(null); }
@@ -678,26 +680,12 @@ export class E2ee {
    * person's own trusted device vouched for it (a signature anyone can check), when it is the person's first device in this chat, or, in a chat of exactly two people, when the
    * setting says "add automatically". In a group the setting does NOT apply: one member's choice would bring a device in for everyone, so it asks.
    */
-  private async mustWaitFor(circle: number, dir: Dir, p: { userId: number; deviceId: number }): Promise<boolean> {
-    const d = dir.devices.find(x => x.userId === p.userId && x.deviceId === p.deviceId);
-    if (!d) return false;
-    const key = hex(fromB64(d.identityKey)), tk = await this.trusted(circle);
-    const list = await this.waitList(circle);
-    if (list.some(w => w.deviceId === p.deviceId && w.key === key)) return true;   // waiting, "not now", or removed by somebody: only a yes brings it in
-    if ((tk[p.userId] ?? []).includes(key)) return false;
-    if (await this.vouched(dir, p, tk)) return false;
-    const known = (tk[p.userId]?.length ?? 0) > 0;
-    const verified = !!(await this.kv.get(`ver:${p.userId}`));
-    const vk = (await getJson<string[]>(this.kv, `verkeys:${p.userId}`)) ?? [];
-    if (!known && (!verified || !vk.length || vk.includes(key))) return false;   // first sight is fine, unless this person was verified in another chat
-    const grp = await this.load(circle, null);
-    const people = new Set([...dir.devices.map(x => x.userId), ...(grp ? core.members(grp).map(m => core.parseIdentity(m.identity)?.userId ?? 0) : [])]).size;   // the server's list AND the group: hiding someone from the list does not make a group a pair
-    if (!verified && people <= 2 && (await this.newDevicePolicy()) === 'auto') return false;
-    list.push({ userId: p.userId, deviceId: p.deviceId, key });
-    await setJson(this.kv, PREFIX.wait + circle, list);
-    await this.pushNotice(circle, { userId: p.userId, kind: 'new_device_waiting', detail: { deviceId: p.deviceId, code: await E2ee.shortCode(fromB64(d.identityKey)) } }, false);
-    return true;
+  private async mustWaitFor(_circle: number, _dir: Dir, _p: { userId: number; deviceId: number }): Promise<boolean> {
+    // As WhatsApp: another person's new phone or computer joins the chat by itself, and the chat shows one line, "Your security code with
+    // X changed" (the keys_changed notice). Nobody is asked to approve it. The safety number is how to check, as on WhatsApp.
+    return false;
   }
+
   private waitList = async (circle: number) => (await getJson<WaitEntry[]>(this.kv, PREFIX.wait + circle)) ?? [];
   /** Keep a device out of this chat until a yes, without a banner or a notice (somebody removed it, or "not now"). */
   private async holdBack(circle: number, p: { userId: number; deviceId: number }, key: string) {
@@ -752,6 +740,8 @@ export class E2ee {
       for (const m of list) if (m.p.userId === this.userId) add(this.userId, m.key);
       await this.kv.del(`fs:${circle}`);
     }
+    // The devices the server lists for a person are theirs (WhatsApp's model), mine included: confirmed, and the key-change line says so.
+    for (const m of list) if (dir.devices.some(d => d.userId === m.p.userId && d.deviceId === m.p.deviceId && hex(fromB64(d.identityKey)) === m.key)) add(m.p.userId, m.key);
     const held = await this.waitList(circle);
     for (let pass = 0; pass < 4; pass++) {
       let more = false;
@@ -777,6 +767,7 @@ export class E2ee {
       const rest = w.filter(x => x.dismissed || !(cf[x.userId] ?? []).includes(x.key));
       if (rest.length !== w.length) await setJson(this.kv, PREFIX.wait + circle, rest);
     }
+    if (changed) await this.noteKeys(circle, dir);   // a device trusted just now: "your security code with X changed", on every path that gets here
   }
   /** Members of the chat that this device has not confirmed (their devices are in the group, and nothing is sent until the person decides). */
   async unconfirmedDevices(): Promise<WaitingDevice[]> {
@@ -1210,7 +1201,7 @@ export class E2ee {
         if (!g0) throw new E2eeError('not_ready');
         if (await this.peerGone(circle, dir)) throw new E2eeError('peer_gone');
         const g = await this.reconcile(circle, g0, dir);
-        await this.audit(circle, g, await this.directory(circle));   // judged on the group as it is NOW, after this device's own commits and any it applied
+        { const now = await this.directory(circle); await this.audit(circle, g, now); await this.noteKeys(circle, now); }   // judged on the group as it is NOW (after this device's own commits); a device added just now gets its one "security code changed" line
         if (await this.hasUnconfirmed(circle)) throw new E2eeError('device_unconfirmed');   // a device nobody here confirmed is in the chat: nothing is sent to it
         const payload = { v: 1, from: this.identity, ...draft } as Payload;
         const kind = encKindOf(payload);

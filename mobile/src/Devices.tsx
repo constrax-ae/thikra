@@ -1,6 +1,6 @@
 // "Encryption and devices", the phone's counterpart of the web's EncryptionPanel (web/src/E2eeUi.tsx): this person's
 // devices (approve a new one, remove one), linking a new phone or browser by QR code or typed code, the new-device
-// policy, the recovery code, and forgetting this phone. Same engine, same words, same rules as the web.
+// the recovery code, and forgetting this phone. Same engine, same words, same rules as the web.
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { MONO, Text } from './Text';
@@ -12,7 +12,7 @@ import { t, ltr } from './i18n';
 import { Icon } from './icons';
 import { QrImage, QrScanner } from './Qr';
 import { useMe, useSession } from './session';
-import { Button, Card, Field, IconButton, IconTile, ListSkeleton, Muted, Picker, Txt } from './ui';
+import { Button, Card, Field, IconButton, IconTile, ListSkeleton, Muted, Txt } from './ui';
 import { radius, space, usePalette } from './theme';
 
 const mono = { fontFamily: MONO, writingDirection: 'ltr' as const };
@@ -35,8 +35,6 @@ export function Devices({ onBack }: { onBack: () => void }) {
   const [left, setLeft] = useState(0);
   const [typed, setTyped] = useState('');
   const [found, setFound] = useState<DeviceInfo | null>(null);
-  const [policy, setPolicy] = useState<'ask' | 'auto'>('ask');
-  const [policyOpen, setPolicyOpen] = useState(false);
 
   const reload = () => {
     if (!e2ee) return;
@@ -56,7 +54,6 @@ export function Devices({ onBack }: { onBack: () => void }) {
       if (c.expiresAt <= Date.now() / 1000) { await e2ee.linkForget(); return; }   // ran out long ago: do not start a new one unasked
       e2ee.linkRequest().then(setMineLink).catch(() => {});
     }).catch(() => {});
-    e2ee.newDevicePolicy().then(setPolicy).catch(() => {});
   }, [e2ee]);
   // This (new) phone waits for an older device to confirm and hand the history over.
   useEffect(() => {
@@ -209,12 +206,6 @@ export function Devices({ onBack }: { onBack: () => void }) {
           </Card>
         </View>
 
-        {/* Who may add a new device of yours to your chats. */}
-        <Card style={{ gap: space.sm }}>
-          <Txt weight="medium">{t.e2ee.policyTitle}</Txt>
-          <Button label={policy === 'auto' ? t.e2ee.policyAuto : t.e2ee.policyAsk} kind="soft" onPress={() => setPolicyOpen(true)} />
-          <Muted>{t.e2ee.policyHelp}</Muted>
-        </Card>
 
         {/* The recovery code. */}
         <View style={{ gap: space.sm }}>
@@ -256,9 +247,6 @@ export function Devices({ onBack }: { onBack: () => void }) {
           await signedOut();   // the web reloads; the phone starts over at sign-in, with a new device next time
         }} />
       </ScrollView>
-      <Picker open={policyOpen} onClose={() => setPolicyOpen(false)} title={t.e2ee.policyTitle} value={policy}
-        options={[{ value: 'ask', label: t.e2ee.policyAsk }, { value: 'auto', label: t.e2ee.policyAuto }]}
-        onPick={v => { setPolicy(v); void e2ee.setNewDevicePolicy(v); }} />
     </View>
   );
 }
