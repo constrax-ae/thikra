@@ -247,3 +247,18 @@ test('a live location must say how long it runs, and only the three lengths offe
   }
   for (const minutes of [15, 60, 480]) assert.equal((await call(a.cookie, `/api/circles/${id}/cards`, 'POST', { type: 'live', lat: 1, lng: 1, minutes })).status, 201);
 });
+
+// ---- delivered: WhatsApp's second grey tick ----------------------------------------------------------------------
+
+test('a message is delivered once it reaches the other person\'s chat list, before they open the chat; read only when they do', async () => {
+  const { a, b, id } = await group('Receipts');
+  await call(a.cookie, `/api/circles/${id}/messages`, 'POST', { body: 'hello', client_msg_id: `rc${n++}` });
+  const top = one('SELECT MAX(seq) AS s FROM messages WHERE circle_id = ?', id)!.s as number;
+  const mark = () => one('SELECT delivered_seq AS d, read_seq AS r FROM circle_members WHERE circle_id = ? AND user_id = ?', id, b.id)!;
+  run('UPDATE circle_members SET delivered_seq = 0, read_seq = 0 WHERE circle_id = ? AND user_id = ?', id, b.id);   // as if the message had just come
+  await call(b.cookie, '/api/circles');
+  assert.equal(mark().d, top, 'the chat list brought it to their app: two grey ticks');
+  assert.equal(mark().r, 0, 'not read until they open it');
+  const seen = (await call(a.cookie, `/api/circles/${id}`)).json.members.find((m: any) => m.id === b.id);
+  assert.equal(seen.deliveredSeq, top, 'the sender sees it in the members\' marks');
+});

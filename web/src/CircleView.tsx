@@ -794,7 +794,14 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     live.join([circle.id]);   // a chat made or joined after the page loaded is not in the socket's room yet
     let n = 0;
     // Without the live connection nothing announces a new pin, so the poll that fetches messages also checks the pins (every 3rd tick).
-    const timer = setInterval(() => { n++; if (!live.connected || n % 10 === 0) refresh().catch(() => {}); if (!live.connected && n % 3 === 0) loadPins(); }, 3000);
+    // Without the live gateway (tamtim.com's host refuses it) no receipt frame comes, so the members' delivered / read
+    // marks are fetched on the timer too; the ticks stayed grey while the chat was open.
+    const timer = setInterval(() => {
+      n++;
+      if (!live.connected || n % 10 === 0) refresh().catch(() => {});
+      if (!live.connected && n % 3 === 0) loadPins();
+      if (!live.connected && n % 2 === 0) api<CircleDetail>(`/circles/${circle.id}`).then(d => setMarks(d.members)).catch(() => {});
+    }, 3000);
     return () => { off(); clearInterval(timer); };
   }, [refresh, merge, dec, encReady, loadPins, circle.id, me.id, me.read_receipts]);
 

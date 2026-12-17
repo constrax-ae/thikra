@@ -4,7 +4,7 @@ import { alignOwn } from './textDir';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import { ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -310,8 +310,15 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       if (f.t === 'circle' || f.t === 'join_requests') { loadDetail(); return; }
       if (f.t === 'receipt') loadDetail(); else { reload(); void loadPins(); }
     });
-    const id = setInterval(reload, 12000);
-    return () => { off(); clearInterval(id); };
+    // Without the live connection (tamtim.com's host refuses it) no receipt arrives by itself: the members' "delivered /
+    // read up to here" marks are fetched with the messages, or the ticks stayed grey while the chat was open.
+    // The marks are small and checked often; the messages (which an encrypted chat decrypts) a little less.
+    const id = setInterval(() => { if (!live.connected) reload(); }, 8000);
+    const slow = setInterval(() => { if (live.connected) reload(); }, 12000);
+    const marks = setInterval(() => { if (!live.connected) loadDetail(); }, 4000);
+    // Back in front: whatever happened meanwhile, at once.
+    const app = AppState.addEventListener('change', st => { if (st === 'active') { reload(); loadDetail(); } });
+    return () => { off(); clearInterval(id); clearInterval(slow); clearInterval(marks); app.remove(); };
   }, [reload, loadDetail, loadPins, chat.id]);
 
   // Search inside the chat, as the web's search panel does.

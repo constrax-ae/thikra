@@ -147,7 +147,9 @@ export function startServer(port: number, onListening?: (port: number) => void, 
   setTimeout(rollups, 20_000).unref();
   setInterval(rollups, 3600_000).unref();
   startOffsite();   // a copy of the data off this server's disk (only when configured, or on a published deployment)
-  attachGateway(server, {
+  // THIKRA_NO_WS=1 (development): no live gateway, as on tamtim.com's host, which refuses the upgrade; every screen then
+  // runs on its timed checks, the way it does there.
+  if (process.env.THIKRA_NO_WS !== '1') attachGateway(server, {
     // The live gateway obeys the same rules as the HTTP routes: a frozen family and maintenance stop new messages, but a retry of one already stored is still accepted.
     sendText: (circleId, userId, body, cmid, replyTo, mentions, preview) => {
       if (!(cmid && one('SELECT 1 FROM messages WHERE circle_id = ? AND user_id = ? AND client_msg_id = ?', circleId, userId, cmid))) {

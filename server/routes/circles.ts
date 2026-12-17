@@ -1,7 +1,7 @@
 import { MAX_PINNED, RESTORE_DAYS, directChat } from '../lib/circles.ts';
 import { REGION, app } from '../app.ts';
 import { all, one, run, type Row } from '../db.ts';
-import { circleAccess, circleChanged, ensurePerson, isFrozen, isManager, limited, membership, normPhone, systemMessage, tx } from '../lib/helpers.ts';
+import { circleAccess, circleChanged, ensurePerson, isFrozen, isManager, limited, markDelivered, membership, normPhone, systemMessage, tx } from '../lib/helpers.ts';
 import { addMember, chatIsFull, tellManagers } from '../lib/groups.ts';
 import { randomBytes } from 'node:crypto';
 import { toMs } from '../lib/deletes.ts';
@@ -16,6 +16,11 @@ export { WALLPAPERS };
 /** The chat list: one row per conversation with what the list needs to draw it (preview, time, unread, your own pin/mute/…). */
 app.get('/api/circles', c => {
   const u = c.get('user');
+  // WhatsApp's second grey tick: a message is delivered once it reaches the person's app, and the chat list carries the
+  // newest message of every chat. Counting only the opening of that chat left the sender on one tick while the other
+  // person had the message in front of them on their list.
+  for (const r of all(`SELECT cm.circle_id AS cid, cm.delivered_seq AS had, (SELECT MAX(seq) FROM messages m WHERE m.circle_id = cm.circle_id) AS top
+      FROM circle_members cm WHERE cm.user_id = ?`, u.id)) if (r.top != null && (r.top as number) > (r.had as number)) markDelivered(r.cid as number, u.id, r.top as number);
   const rows = all(
     `SELECT c.id, c.kind, CASE WHEN c.kind = 'direct' THEN (SELECT u.name FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) ELSE c.name END AS name,
        c.encrypted, c.sensitivity, c.agent_active AS agentActive, cm.role, c.created_at AS createdAt, c.photo_media_id AS photo,
