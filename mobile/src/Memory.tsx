@@ -143,6 +143,14 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
             onPress={() => onOpenCircle?.({ ...c, openArchive: true })} last />
         </View>
       ))}
+      {/* Another family's invite code: here with the families, not in the chat list's menus (WhatsApp has none there). */}
+      {families && circles.length > 0 && (
+        <Pressable onPress={() => openNewChat('join')} accessibilityRole="button" hitSlop={6}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 44, opacity: pressed ? 0.6 : 1 })}>
+          <Icon name="link" size={17} color={p.green} />
+          <Txt weight="medium" color="green" style={{ fontSize: 16 }}>{t.joinWithInvite}</Txt>
+        </Pressable>
+      )}
 
       {memory && (families ? (
         <View style={{ gap: 2 }}>

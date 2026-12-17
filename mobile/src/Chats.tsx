@@ -673,7 +673,6 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         { label: t.newGroup, onPress: () => openNewChat('group') },
         { label: t.newFamilyCircle, onPress: () => openNewChat('circle') },
         { label: t.priv.broadcast, onPress: () => openNewChat('broadcast') },
-        { label: t.joinWithInvite, onPress: () => openNewChat('join') },
         { label: t.settingsTab, onPress: openSettings },
       ]} />}
       <Sheet open={more && ios} onClose={() => setMore(false)}>
@@ -681,7 +680,6 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           <MenuItem icon="group" label={t.newGroup} onPress={() => leave('group')} />
           <MenuItem icon="home" label={t.newFamilyCircle} onPress={() => leave('circle')} />
           <MenuItem icon="megaphone" label={t.priv.broadcast} onPress={() => leave('broadcast')} />
-          <MenuItem icon="link" label={t.joinWithInvite} onPress={() => leave('join')} />
         </MenuGroup>
       </Sheet>
       <DateTimeSheet open={picking !== null} title={picking ? t.facet[picking] : ''} min={new Date(2015, 0, 1)}

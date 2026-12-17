@@ -326,7 +326,6 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     ['group', t.newGroup, () => { setKind('group'); step('people'); }],
     ['home', t.newFamilyCircle, () => { setKind('circle'); step('people'); }],
     ['phone', t.contactPhone, () => step('number')],
-    ['link', t.joinWithInvite, () => step('join')],
     ['megaphone', t.priv.broadcast, () => setBroadcast(true)],
   ];
   const letters = useMemo(() => {
@@ -452,6 +451,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
           <Field value={field} onChange={v => { setField(v); setError(''); }} autoFocus invalid={!!error} maxLength={60} returnKeyType="done" onSubmitEditing={() => { void submit(view, field); }}
             placeholder={view === 'number' ? `${flagEmoji(deviceCountry())} +${callingCode(deviceCountry())} …` : t.inviteCode} keyboardType={view === 'number' ? 'phone-pad' : 'default'} autoCapitalize="none" />
           {view === 'number' && <Muted>{t.phoneCountryHint.replace('{code}', `+${callingCode(deviceCountry())}`)}</Muted>}
+          {view === 'join' && <Muted>{t.joinExplain}</Muted>}
           {!!error && <Txt size="small" color="danger" accessibilityRole="alert">{error}</Txt>}
           <Button label={view === 'number' ? t.startChat : t.join} onPress={() => { void submit(view, field); }} busy={busy} disabled={!field.trim()} style={pill} />
         </View>
