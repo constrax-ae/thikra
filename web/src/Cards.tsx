@@ -63,11 +63,12 @@ export function StickerView({ pack, id, small }: { pack: string; id: string; sma
   if (pack === 'tamtim' && hasArt(s.id)) return <StickerArt id={s.id} className={small ? 'w-[4.5rem] h-[4.5rem]' : 'w-40 h-40'} />;
   if (!s.text) return <span role="img" aria-label={s.id} className={small ? 'text-[1.7rem] leading-none' : 'text-7xl leading-none block py-1'}>{s.emoji}</span>;
   return (
+    // As in WhatsApp: a cut-out on the chat's own background, no card behind it; the words carry a white edge.
     <span role="img" aria-label={s.text} dir="rtl" data-sticker={`${pack}/${id}`}
-      className={`inline-flex flex-col items-center justify-center text-center font-bold border-[var(--color-gold)] bg-[#fff8e6] text-[#1f4d3f] ${small ? 'w-[4.5rem] h-[4.5rem] rounded-2xl border text-caption gap-0.5 p-1' : 'w-36 h-36 rounded-[1.4rem] border-2 text-title gap-1 p-2'}`}
->
-      <span aria-hidden className={small ? 'text-[1.6rem] leading-none' : 'text-5xl leading-none'}>{s.emoji}</span>
-      <span className="leading-tight">{s.text}</span>
+      className={`inline-flex flex-col items-center justify-center text-center font-extrabold text-[#1f4d3f] ${small ? 'w-[4.5rem] h-[4.5rem] text-caption gap-0.5' : 'w-36 h-36 text-title gap-1'}`}
+    >
+      <span aria-hidden className={small ? 'text-[2rem] leading-none' : 'text-7xl leading-none'}>{s.emoji}</span>
+      <span className="leading-tight" style={{ paintOrder: 'stroke fill', WebkitTextStroke: small ? '3px #fff' : '5px #fff' }}>{s.text}</span>
     </span>
   );
 }

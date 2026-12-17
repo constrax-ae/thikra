@@ -20,13 +20,28 @@ export function StickerView({ pack, id, small }: { pack: string; id: string; sma
   const s = findSticker(pack, id);
   if (!s) return <Icon name="sticker" size={24} color={p.muted} />;
   if (!s.text) return <Text accessibilityRole="image" accessibilityLabel={s.id} style={{ fontSize: small ? 30 : 76, lineHeight: small ? 36 : 90 }}>{s.emoji}</Text>;
-  const size = small ? 76 : 148;
+  // As in WhatsApp: a cut-out on the chat's own background, no card behind it. The words carry a white edge (the die-cut
+  // sticker look), so they read on the light and the dark wallpaper alike.
+  const size = small ? 76 : 150;
   return (
     <View accessibilityRole="image" accessibilityLabel={s.text}
-      style={{ width: size, height: size, borderRadius: small ? 18 : 26, borderWidth: small ? 1 : 2, borderColor: '#c79a3b', backgroundColor: '#fff8e6',
-        alignItems: 'center', justifyContent: 'center', gap: small ? 2 : 6, padding: small ? 4 : 10 }}>
-      <Text style={{ fontSize: small ? 26 : 50, lineHeight: small ? 32 : 60 }}>{s.emoji}</Text>
-      <Text numberOfLines={2} style={{ alignSelf: 'stretch', ...font.heavy, fontSize: small ? 11 : 18, lineHeight: small ? 14 : 24, color: '#1f4d3f', textAlign: 'center', writingDirection: 'rtl' }}>{s.text}</Text>
+      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', gap: small ? 0 : 2 }}>
+      <Text style={{ fontSize: small ? 34 : 72, lineHeight: small ? 40 : 84 }}>{s.emoji}</Text>
+      <Outlined text={s.text} size={small ? 12 : 21} line={small ? 15 : 27} edge={small ? 1.2 : 2.2} />
+    </View>
+  );
+}
+
+/** Green words with a white edge: the same words drawn in white a little off to every side, then the green on top. */
+function Outlined({ text, size, line, edge }: { text: string; size: number; line: number; edge: number }) {
+  const base = { ...font.heavy, fontSize: size, lineHeight: line, textAlign: 'center' as const, writingDirection: 'rtl' as const };
+  const ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+  return (
+    <View style={{ alignSelf: 'stretch' }}>
+      {ring.map(([x, y], i) => (
+        <Text key={i} aria-hidden numberOfLines={2} style={[base, { position: 'absolute', left: 0, right: 0, color: '#ffffff', transform: [{ translateX: x * edge }, { translateY: y * edge }] }]}>{text}</Text>
+      ))}
+      <Text numberOfLines={2} style={[base, { color: '#1f4d3f' }]}>{text}</Text>
     </View>
   );
 }
