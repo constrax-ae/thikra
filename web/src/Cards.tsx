@@ -233,11 +233,33 @@ export function ContactSheet({ onClose, onSend }: { onClose: () => void; onSend:
 // ---- location ----------------------------------------------------------------------------------
 
 /** A place in a bubble: a pin, the coordinates, and where to open it. No map picture is fetched from anyone. */
+/**
+ * A map around a point (WhatsApp shows one on every location): OpenStreetMap squares through our own server
+ * (GET /api/map/z/x/y), laid side by side, with the pin in the middle.
+ */
+export function MapPicture({ lat, lng, width, height, zoom = 16 }: { lat: number; lng: number; width: number; height: number; zoom?: number }) {
+  const world = 256 * 2 ** zoom, r = (lat * Math.PI) / 180;
+  const cx = ((lng + 180) / 360) * world, cy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * world;
+  const left = cx - width / 2, top = cy - height / 2, n = 2 ** zoom;
+  const squares: Array<{ x: number; y: number; l: number; t: number }> = [];
+  for (let ty = Math.floor(top / 256); ty <= Math.floor((top + height) / 256); ty++)
+    for (let tx = Math.floor(left / 256); tx <= Math.floor((left + width) / 256); tx++)
+      if (ty >= 0 && ty < n) squares.push({ x: ((tx % n) + n) % n, y: ty, l: tx * 256 - left, t: ty * 256 - top });
+  return (
+    <div className="relative overflow-hidden rounded-xl bg-current/10" style={{ width, height }} aria-hidden>
+      {squares.map(q => <img key={`${q.x}-${q.y}`} src={`/api/map/${zoom}/${q.x}/${q.y}.png`} alt="" loading="lazy" draggable={false} className="absolute max-w-none" style={{ left: q.l, top: q.t, width: 256, height: 256 }} />)}
+      <svg viewBox="0 0 24 24" className="absolute w-9 h-9" style={{ left: width / 2 - 18, top: height / 2 - 34 }} fill="#e5383b" stroke="#fff" strokeWidth="1.2"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" /></svg>
+      <span className="absolute right-1 bottom-0.5 text-[9px] leading-tight px-1 rounded bg-white/70 text-[#333]">© OpenStreetMap</span>
+    </div>
+  );
+}
+
 export function LocationCard({ card, mine }: { card: Extract<Card, { type: 'location' }>; mine: boolean }) {
   const { t } = useI18n();
   const links = mapLinks(card.lat, card.lng);
   return (
     <div className="min-w-[13rem]" data-card="location">
+      <a href={links.google} {...OUT} className="block mb-2" aria-label={card.label || t.locationWord}><MapPicture lat={card.lat} lng={card.lng} width={256} height={140} /></a>
       <div className={`rounded-xl px-3 py-3 flex items-center gap-3 ${mine ? 'bg-current/10' : 'bg-green-soft'}`}>
         <span aria-hidden className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${mine ? 'bg-current/15' : 'bg-card text-green'}`}><Icon name="location" className="w-5 h-5" /></span>
         <span className="min-w-0">
