@@ -667,3 +667,51 @@ test('forward carries a voice note with its length and shape; a view-once photo 
   assert.equal(once.status, 201);
   assert.equal((await call(g.owner.cookie, `/api/messages/${once.json.id}/forward`, 'POST', { circles: [other] })).status, 404, 'a view-once picture cannot be passed on');
 });
+
+test('the map for Send location: tiles and nearby places come through this server, checked, kept and limited', async () => {
+  const g = await group();
+  const { setMapFetcher } = await import('./lib/maps.ts');
+  const asked: string[] = [];
+  const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(40)]);
+  setMapFetcher({
+    get: async url => {
+      asked.push(url);
+      if (url.includes('tile.openstreetmap.org/16/1/2.png')) return { type: 'text/html', body: Buffer.from('<html>') };
+      if (url.includes('tile.openstreetmap.org')) return { type: 'image/png', body: PNG };
+      if (url.includes('photon.komoot.io')) return url.includes('lat=1&') ? null : { type: 'application/json', body: Buffer.from(JSON.stringify({ features: [
+        { geometry: { coordinates: [54.3773, 24.4541] }, properties: { name: 'Corner Café', osm_key: 'amenity', osm_value: 'cafe', street: 'Corniche Road', housenumber: '7', city: 'Abu Dhabi' } },
+        { geometry: { coordinates: [54.3773, 24.4551] }, properties: { name: 'Big Mosque', osm_key: 'amenity', osm_value: 'place_of_worship' } },
+        { geometry: { coordinates: [54.3774, 24.4542] }, properties: { name: 'Corniche Road', osm_key: 'highway', osm_value: 'primary' } },
+        { geometry: { coordinates: [54.3775, 24.4543] }, properties: { name: 'Corner Café', osm_key: 'amenity', osm_value: 'cafe' } },
+      ] })) };
+      return { type: 'application/json', body: Buffer.from(JSON.stringify({ elements: [
+        { type: 'node', lat: 24.4541, lon: 54.3773, tags: { name: 'Corner Café', amenity: 'cafe' } },
+        { type: 'way', center: { lat: 24.4551, lon: 54.3773 }, tags: { name: 'Big Mosque', amenity: 'place_of_worship' } },
+        { type: 'node', lat: 24.4542, lon: 54.3774, tags: { amenity: 'bench' } },
+        { type: 'node', lat: 24.4543, lon: 54.3775, tags: { name: 'Corner Café', amenity: 'cafe' } },
+      ] })) };
+    },
+  });
+  try {
+    const tile = await app.request('/api/map/16/43665/28021.png', { headers: { cookie: g.owner.cookie } });
+    assert.equal(tile.status, 200); assert.equal(tile.headers.get('content-type'), 'image/png');
+    await app.request('/api/map/16/43665/28021.png', { headers: { cookie: g.owner.cookie } });
+    assert.equal(asked.filter(u => u.includes('43665/28021')).length, 1, 'a tile is fetched once and kept');
+    assert.equal((await app.request('/api/map/16/1/2.png', { headers: { cookie: g.owner.cookie } })).status, 404, 'what is not a PNG is not passed on');
+    assert.equal((await app.request('/api/map/16/99999/2.png', { headers: { cookie: g.owner.cookie } })).status, 404, 'a square outside the world');
+    assert.equal((await app.request('/api/map/2/1/1.png', { headers: { cookie: g.owner.cookie } })).status, 404);
+    assert.equal((await app.request('/api/map/16/43665/28021.png')).status, 401);
+
+    const r = await call(g.owner.cookie, '/api/places?lat=24.45412&lng=54.37731');
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.places.map((p: any) => [p.name, p.kind, p.address]), [['Corner Café', 'cafe', '7 Corniche Road, Abu Dhabi'], ['Big Mosque', 'place of worship', '']], 'places only (not roads), once each, nearest first');
+    assert.ok(r.json.places[0].distance < r.json.places[1].distance);
+    assert.ok(asked.some(u => u.includes('photon.komoot.io/reverse?lat=24.454&lon=54.3775')), 'the point asked about is rounded');
+    assert.ok(!asked.some(u => u.includes('overpass')), 'Photon answered, so Overpass was not asked');
+    // Photon silent: Overpass answers instead.
+    const o = await call(g.owner.cookie, '/api/places?lat=1&lng=1');
+    assert.deepEqual(o.json.places.map((p: any) => p.name), ['Corner Café', 'Big Mosque']);
+    assert.ok(asked.some(u => u.includes('overpass-api.de') && decodeURIComponent(u).includes('around:300,1,1')));
+    assert.equal((await call(g.owner.cookie, '/api/places?lat=abc&lng=1')).status, 502);
+  } finally { setMapFetcher(null); }
+});

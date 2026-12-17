@@ -8,6 +8,7 @@ import { bumpRev } from '../lib/polls.ts';
 import { cleanCard, cleanPoint, storeCard, type CardType } from '../lib/cards.ts';
 import { UnsafeLink, cleanLink, previewOf } from '../lib/linkpreview.ts';
 import { gifById, gifKnown, gifProvider, gifThumb, searchGifs } from '../lib/gifs.ts';
+import { mapTile, nearbyPlaces } from '../lib/maps.ts';
 import { purgeLinkPreviews } from '../lib/deletes.ts';
 import { isEncrypted } from '../lib/e2ee.ts';
 
@@ -95,6 +96,23 @@ app.get('/api/gifs/:gid/file', async c => {
   if (!buf || sn?.family !== 'image' || !sn.inline) return c.json({ error: 'gif_unavailable' }, 502);
   return new Response(new Uint8Array(buf), { headers: { 'content-type': sn.mime, 'x-gif-width': String(g.full.w), 'x-gif-height': String(g.full.h),
     'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'private, max-age=86400' } });
+});
+
+// ---- the map for "Send location" (lib/maps.ts) ------------------------------------------------------------------
+// A map square, for the picture behind the pin. A screen of map is a dozen squares; a person gets plenty, a scraper does not.
+app.get('/api/map/:z/:x/:y', async c => {
+  if (await limited(`map-tile:${c.get('user').id}`, 300, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const [z, x, y] = [c.req.param('z'), c.req.param('x'), c.req.param('y').replace(/\.png$/, '')].map(Number);
+  const png = await mapTile(z, x, y);
+  if (!png) return c.json({ error: 'not_found' }, 404);
+  return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=86400' } });
+});
+// The named places around a point, nearest first.
+app.get('/api/places', async c => {
+  if (await limited(`places:${c.get('user').id}`, 20, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const list = await nearbyPlaces(Number(c.req.query('lat')), Number(c.req.query('lng')));
+  if (!list) return c.json({ error: 'places_unavailable' }, 502);
+  return c.json({ places: list });
 });
 
 // ---- cards: contact, location, sticker, GIF ---------------------------------------------------

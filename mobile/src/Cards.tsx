@@ -52,6 +52,39 @@ function Head({ icon, title, lines, p, mine, dot }: { icon: IconName; title: str
   );
 }
 const coords = (lat: number, lng: number) => ltr(`${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+
+/**
+ * A map around a point, drawn from OpenStreetMap squares that come through our own server (GET /api/map/z/x/y), with
+ * the pin in the middle. No map library: the squares are pictures laid side by side, so it works in every build.
+ */
+export function MapPicture({ lat, lng, width, height, zoom = 16, round = radius.md }: { lat: number; lng: number; width: number; height: number; zoom?: number; round?: number }) {
+  const p = usePalette();
+  if (!(width > 0)) return <View style={{ height }} />;
+  const world = 256 * 2 ** zoom;
+  const r = (lat * Math.PI) / 180;
+  const cx = ((lng + 180) / 360) * world, cy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * world;
+  const left = cx - width / 2, top = cy - height / 2;
+  const n = 2 ** zoom, squares: Array<{ x: number; y: number; at: [number, number] }> = [];
+  for (let ty = Math.floor(top / 256); ty <= Math.floor((top + height) / 256); ty++) {
+    for (let tx = Math.floor(left / 256); tx <= Math.floor((left + width) / 256); tx++) {
+      if (ty < 0 || ty >= n) continue;
+      squares.push({ x: ((tx % n) + n) % n, y: ty, at: [tx * 256 - left, ty * 256 - top] });
+    }
+  }
+  return (
+    <View accessibilityRole="image" accessibilityLabel={t.locationWord} style={{ width, height, borderRadius: round, overflow: 'hidden', backgroundColor: p.fill }}>
+      {squares.map(q => (
+        <Image key={`${q.x}-${q.y}`} source={mediaSource(`/api/map/${zoom}/${q.x}/${q.y}.png`)} fadeDuration={0}
+          style={{ position: 'absolute', left: q.at[0], top: q.at[1], width: 256, height: 256 }} />
+      ))}
+      {/* The pin stands on the point: its foot at the centre. */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: width / 2 - 18, top: height / 2 - 34 }}>
+        <Icon name="location" size={36} color="#e5383b" strokeWidth={2.4} />
+      </View>
+      <Text style={{ position: 'absolute', right: 4, bottom: 2, fontSize: 9, ...font.regular, color: '#333', backgroundColor: '#ffffffb0', paddingHorizontal: 3, borderRadius: 3 }}>© OpenStreetMap</Text>
+    </View>
+  );
+}
 const openMap = (url: string) => { Linking.openURL(url).catch(() => toast(t.failed)); };
 
 // Apple Maps exists only on iPhone, so Android gets the one Google Maps button.
@@ -68,6 +101,10 @@ export function LocationCard({ card, mine, p }: { card: Extract<Card, { type: 'l
   const links = mapLinks(card.lat, card.lng);
   return (
     <View style={{ minWidth: 240, gap: space.sm }}>
+      {/* As in WhatsApp: the map first, the place's name under it. A tap on the map opens it in the maps app. */}
+      <Pressable onPress={() => openMap(Platform.OS === 'ios' ? links.apple : links.google)} accessibilityRole="link" accessibilityLabel={card.label || t.locationWord}>
+        <MapPicture lat={card.lat} lng={card.lng} width={240} height={130} />
+      </Pressable>
       <Head icon="location" title={card.label || t.locationWord} p={p} mine={mine}
         lines={[coords(card.lat, card.lng), card.accuracy !== null ? fill(t.locationAccuracy, { m: card.accuracy }) : '']} />
       <MapButtons links={links} p={p} mine={mine} />
@@ -167,14 +204,42 @@ function BigButton({ label, icon, onPress, disabled, ghost }: { label: string; i
 }
 
 type Fix = { lat: number; lng: number; accuracy: number };
+/** A row of the location sheet: a round icon, a name and a line under it (WhatsApp's list). */
+function PlaceRow({ icon, tint, title, line, onPress }: { icon: IconName; tint: string; title: string; line: string; onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.xs, borderRadius: radius.md, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={20} color={tint} /></View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ ...font.medium, fontSize: 16, color: p.ink }}>{title}</Text>
+        {!!line && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 13, color: p.muted }}>{line}</Text>}
+      </View>
+    </Pressable>
+  );
+}
+
 /** Sending where I am now: asks for the best reading and keeps improving it while the sheet is open. */
-export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boolean; onClose: () => void; onSend: (fix: Fix, label: string) => void; onSendLive?: (fix: Fix, minutes: number) => void }) {
+export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boolean; onClose: () => void; onSend: (fix: { lat: number; lng: number; accuracy: number | null }, label: string) => void; onSendLive?: (fix: Fix, minutes: number) => void }) {
   const p = usePalette();
   const [fix, setFix] = useState<Fix | null>(null);
   const [problem, setProblem] = useState<'denied' | 'unavailable' | null>(null);
   const [label, setLabel] = useState('');
   const [round, setRound] = useState(0);
   const best = useRef<Fix | null>(null);
+  const [wide, setWide] = useState(0);
+  // The places around (WhatsApp lists them under the map): asked once the first reading is in, and again only after a move.
+  const [places, setPlaces] = useState<Array<{ name: string; kind: string; address: string; lat: number; lng: number; distance: number }> | null>(null);
+  const askedAt = useRef<Fix | null>(null);
+  useEffect(() => { if (!open) { setPlaces(null); askedAt.current = null; } }, [open]);
+  useEffect(() => {
+    if (!fix) return;
+    const a = askedAt.current;
+    if (a && Math.abs(a.lat - fix.lat) < 0.001 && Math.abs(a.lng - fix.lng) < 0.001) return;
+    askedAt.current = fix;
+    api<{ places: NonNullable<typeof places> }>(`/places?lat=${fix.lat.toFixed(5)}&lng=${fix.lng.toFixed(5)}`)
+      .then(r => setPlaces(r.places)).catch(() => setPlaces(cur => cur ?? []));
+  }, [fix]);
   useEffect(() => {
     if (!open) return;
     let sub: Location.LocationSubscription | null = null, gone = false;
@@ -225,18 +290,12 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
           <Text style={{ ...font.medium, fontSize: 15, color: p.muted }}>{t.locating}</Text>
         </View>
       ) : (
-        <View style={{ gap: space.md, paddingBottom: space.sm }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: p.card, borderWidth: 1, borderColor: p.line }}>
-            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="location" size={22} color={p.green} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ ...font.heavy, fontSize: 16, color: p.ink, fontVariant: ['tabular-nums'] }}>{coords(fix.lat, fix.lng)}</Text>
-              <Text accessibilityLiveRegion="polite" style={{ ...font.regular, fontSize: 13, color: p.muted }}>{fill(t.locationAccuracy, { m: fix.accuracy })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</Text>
-            </View>
-          </View>
-          <TextInput value={label} onChangeText={setLabel} maxLength={100} placeholder={t.locationLabelHint} placeholderTextColor={p.muted} accessibilityLabel={t.locationLabelHint}
-            style={{ minHeight: 50, borderWidth: 1, borderColor: p.line, borderRadius: 25, paddingHorizontal: space.lg, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill }} />
-          <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{t.locationPrivacyNote}</Text>
-          <BigButton label={t.sendLocation} icon="send" onPress={() => onSend(fix, label.trim())} />
+        <View style={{ gap: space.md, paddingBottom: space.sm }} onLayout={e => setWide(e.nativeEvent.layout.width)}>
+          {/* WhatsApp's screen: the map with you on it, then "Send your current location", then the places around. */}
+          <MapPicture lat={fix.lat} lng={fix.lng} width={wide} height={190} round={radius.lg} />
+          <PlaceRow icon="location" tint={p.green} title={t.sendCurrentLocation}
+            line={`${fill(t.locationAccuracy, { m: fix.accuracy })}${fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}`}
+            onPress={() => onSend(fix, label.trim())} />
           {onSendLive && (
             <View style={{ marginTop: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: p.line, gap: space.sm }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -249,6 +308,15 @@ export function LocationSheet({ open, onClose, onSend, onSendLive }: { open: boo
               <Text style={{ ...font.regular, fontSize: 12.5, lineHeight: 18, color: p.muted }}>{t.liveNotePhone}</Text>
             </View>
           )}
+          <Text style={{ ...font.medium, fontSize: 13.5, color: p.muted, marginTop: space.sm }}>{t.nearbyPlaces}</Text>
+          {places === null ? <ActivityIndicator color={p.green} style={{ marginVertical: space.md }} />
+            : places.length === 0 ? <Text style={{ ...font.regular, fontSize: 14, color: p.muted }}>{t.noNearbyPlaces}</Text>
+            : places.map(pl => (
+              <PlaceRow key={`${pl.name}-${pl.lat}`} icon="location" tint={p.muted} title={pl.name}
+                line={[pl.address || pl.kind, ltr(pl.distance < 1000 ? `${pl.distance} m` : `${(pl.distance / 1000).toFixed(1)} km`)].filter(Boolean).join(' · ')}
+                onPress={() => onSend({ lat: pl.lat, lng: pl.lng, accuracy: null }, pl.name)} />
+            ))}
+          <Text style={{ ...font.regular, fontSize: 12, color: p.muted }}>{t.locationPrivacyNote}</Text>
         </View>
       )}
     </Sheet>
