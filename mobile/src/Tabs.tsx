@@ -14,7 +14,7 @@ const ios = Platform.OS !== 'android';
  * icon filled in black; on Android white with a pale green pill, and Settings under the ⋮ of the chat list instead of
  * a tab. Updates and Calls take their places here when they exist (an empty tab is refused by the App Store).
  */
-export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => void; unread?: number }) {
+export function Tabs({ tab, onPick, unread, newStatus }: { tab: Tab; onPick: (t: Tab) => void; unread?: number; /** Someone has a status I have not seen: a green dot on Updates. */ newStatus?: boolean }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const family: [Tab, IconName, IconName, string] = ['family', 'home', 'home-fill', t.tabFamily];
@@ -25,7 +25,7 @@ export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => vo
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: p.paper, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
-      {items.map(([k, icon, filled, label]) => <Item key={k} on={tab === k} icon={tab === k ? filled : icon} label={label} onPress={() => onPick(k)} badge={k === 'chats' ? unread : 0} />)}
+      {items.map(([k, icon, filled, label]) => <Item key={k} on={tab === k} icon={tab === k ? filled : icon} label={label} onPress={() => onPick(k)} badge={k === 'chats' ? unread : 0} dot={k === 'updates' && !!newStatus && tab !== 'updates'} />)}
     </View>
   );
 }
@@ -33,7 +33,7 @@ export function Tabs({ tab, onPick, unread }: { tab: Tab; onPick: (t: Tab) => vo
 /** Room the iPhone's floating system tab bar takes over the bottom of a tab's page, so the last row can scroll clear of it. */
 export const TAB_SPACE = ios ? 96 : 0;
 
-function Item({ on, icon, label, onPress, badge }: { on: boolean; icon: IconName; label: string; onPress: () => void; badge?: number }) {
+function Item({ on, icon, label, onPress, badge, dot }: { on: boolean; icon: IconName; label: string; onPress: () => void; badge?: number; dot?: boolean }) {
   const p = usePalette();
   const v = useRef(new Animated.Value(on ? 1 : 0)).current;
   useEffect(() => { move(v, on ? 1 : 0, { speed: 20, bounciness: 6 }).start(); }, [on, v]);
@@ -46,6 +46,7 @@ function Item({ on, icon, label, onPress, badge }: { on: boolean; icon: IconName
             it: a browser paints positioned layers over plain content (the web build hid the icon). */}
         {!ios && <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 0, borderRadius: 16, backgroundColor: p.greenSoft, opacity: v, transform: [{ scaleX: v.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }]} />}
         <View style={{ position: 'relative', zIndex: 1 }}><Icon name={icon} size={26} color={ink} cut={ios ? p.bar : p.greenSoft} /></View>
+        {dot && !badge && <View accessibilityLabel={t.stRecent} style={{ position: 'absolute', zIndex: 2, top: 1, right: 14, width: 10, height: 10, borderRadius: 5, backgroundColor: p.brand }} />}
         {!!badge && (
           <View style={{ position: 'absolute', zIndex: 2, top: -2, right: 6, minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: 9, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
             <Text style={{ color: p.onBrand, fontSize: 11, ...font.bold }}>{badge > 99 ? '99+' : badge}</Text>

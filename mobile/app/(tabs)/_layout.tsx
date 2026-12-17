@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import { Tabs as TabBar, type Tab } from '../../src/Tabs';
 import { useSession } from '../../src/session';
+import { useNewStatuses } from '../../src/statusDot';
 import { usePalette } from '../../src/theme';
 import { t } from '../../src/i18n';
 
@@ -19,7 +20,8 @@ const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', famil
 /** The three tabs, drawn with the app's own bar, with a quick cross-fade between them. */
 export default function TabsLayout() {
   const p = usePalette();
-  const { unread } = useSession();
+  const { unread, me } = useSession();
+  const newStatus = useNewStatuses(!!me);
   // The iPhone: the system's own tab bar, so it is the iOS 26 Liquid Glass bar WhatsApp has, with its glass lens that
   // slides and bends the light between tabs (a drawn copy never moves like it).
   if (Platform.OS === 'ios') {
@@ -55,7 +57,7 @@ export default function TabsLayout() {
       screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: p.paper } }}
       // On Android, Settings is a page behind the chat list's ⋮ (as in WhatsApp), so it has a back arrow and no bar.
       tabBar={({ state, navigateToTab }) => Platform.OS === 'android' && state.routes[state.index].name === 'you' ? null : (
-        <TabBar tab={tabOf[state.routes[state.index].name] ?? 'chats'} unread={unread}
+        <TabBar tab={tabOf[state.routes[state.index].name] ?? 'chats'} unread={unread} newStatus={newStatus}
           onPick={t => { const r = state.routes.find(x => x.name === routeOf[t]); if (r) navigateToTab(r.key); }} />
       )}>
       <Tabs.Screen name="index" />

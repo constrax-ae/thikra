@@ -19,6 +19,7 @@ import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
 import { getE2ee, openDirect } from './e2ee';
 import { openChat } from './nav';
 import { savedChats } from './chatCache';
+import { noteFeed } from './statusDot';
 import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
@@ -118,7 +119,7 @@ export function Updates() {
   const load = useCallback(async () => {
     try {
       const f = await api<Feed>('/status');
-      setFeed(f);
+      setFeed(f); noteFeed(f);
       if (me?.id) Storage.setItem(KEY, JSON.stringify({ user: me.id, feed: f })).catch(() => {});
     } catch { setFeed(f => f ?? { mine: [], feed: [] }); }
   }, [me?.id]);
