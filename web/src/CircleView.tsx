@@ -1037,6 +1037,20 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   // Photos, videos and files: chosen, shown in the sheet (caption, quality, remove), then handed to the media outbox, which uploads
   // them in pieces with progress and makes the message only when everything has arrived.
   function pick(files: FileList | File[] | null) {
+  // A GIF in an encrypted chat goes as an encrypted picture (WhatsApp too): the server fetches it, this browser encrypts it.
+  async function sendGifEncrypted(id: string) {
+    const quote = replyTo;
+    setReplyTo(null); setSharing(null);
+    setEncBusy(true);
+    try {
+      const res = await fetch(`/api/gifs/${encodeURIComponent(id)}/file`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(`gif_${res.status}`);
+      const blob = await res.blob();
+      const w = Number(res.headers.get('x-gif-width')) || null, h = Number(res.headers.get('x-gif-height')) || null;
+      await e2ee!.sendMedia(circle.id, [{ bytes: new Uint8Array(await blob.arrayBuffer()), name: 'gif.gif', mime: blob.type || 'image/gif', w, h }], '', { replyTo: quote?.id ?? null });
+      follow(); await refresh();
+    } catch (err) { setReplyTo(quote); setError(encFail(err)); } finally { setEncBusy(false); }
+  }
     const list = files ? [...files] : [];
     if (fileInput.current) fileInput.current.value = '';
     if (list.length) { setError(''); setAttachMenu(false); setPicked(list); }
@@ -1842,7 +1856,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               ))}
             </ul>
           )}
-          {sharing === 'panel' && <div className="pointer-events-auto self-start w-[min(30rem,100%)]"><SharePanel emojiOnly={!!editing} onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? setError(t.e2ee.noGif) : sendCard({ type: 'gif', id }))} /></div>}
+          {sharing === 'panel' && <div className="pointer-events-auto self-start w-[min(30rem,100%)]"><SharePanel emojiOnly={!!editing} onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? void sendGifEncrypted(id) : sendCard({ type: 'gif', id }))} /></div>}
           </div>
           {/* WhatsApp Web's message box, measured: one 52px pill (radius 26, padding 5) 12px in from the pane's edges,
               holding 40px round buttons with 24px icons in the text colour: attach and emoji at the start, the text,

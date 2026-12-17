@@ -64,14 +64,14 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
   const [recentStickers] = useState(() => recent<{ pack: string; id: string }>('tamtim_recent_stickers'));
   const recentGifs = recent<GifItem>('tamtim_recent_gifs');
   useEffect(() => {
-    if (tab !== 'gifs' || enc) return;
+    if (tab !== 'gifs') return;
     let gone = false;
     const timer = setTimeout(() => {
       api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(q.trim())}`)
         .then(r => { if (!gone) setGifs(r); }).catch(() => { if (!gone) setGifs({ configured: true, items: [] }); });
     }, q ? 350 : 0);
     return () => { gone = true; clearTimeout(timer); };
-  }, [tab, q, enc]);
+  }, [tab, q]);
 
   const sticker = (pack: string, id: string) => { remember('tamtim_recent_stickers', { pack, id }, (a, b) => a.pack === b.pack && a.id === b.id); onSticker(pack, id); };
   const gif = (g: GifItem) => { remember('tamtim_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id); };
@@ -129,10 +129,10 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
               );
             })}
           </>
-        ) : enc || (gifs && !gifs.configured) ? (
+        ) : gifs && !gifs.configured ? (
           <View accessibilityRole="text" style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl * 2, paddingHorizontal: space.xl }}>
-            <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={enc ? 'lock' : 'image'} size={26} color={p.green} /></View>
-            <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', lineHeight: 22 }}>{enc ? t.noGifEnc : t.gifsNotSetUp}</Text>
+            <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="image" size={26} color={p.green} /></View>
+            <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', lineHeight: 22 }}>{t.gifsNotSetUp}</Text>
           </View>
         ) : (
           <View style={{ paddingTop: space.md }}>

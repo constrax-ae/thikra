@@ -49,6 +49,26 @@ export async function toPlainFile(p: Picked): Promise<PlainFile> {
   return { bytes, name: p.name, mime: p.type || 'application/octet-stream', w: p.w ?? null, h: p.h ?? null, ...(thumb ? { thumb } : {}) };
 }
 
+/**
+ * A GIF for an encrypted chat (WhatsApp sends them there too): the server fetches it from the provider, this phone keeps
+ * it, makes its preview, and the engine encrypts it like a photo.
+ */
+export async function gifFile(id: string): Promise<PlainFile> {
+  const { API_URL } = await import('./config');
+  const { sessionHeaders } = await import('./api');
+  const res = await fetch(`${API_URL}/api/gifs/${encodeURIComponent(id)}/file`, { headers: sessionHeaders() });
+  if (!res.ok) throw new Error(`gif_${res.status}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const mime = res.headers.get('content-type')?.split(';')[0] || 'image/gif';
+  const f = new File(Paths.cache, `gif-${id.replace(/[^a-z0-9]/gi, '')}.${ext(mime)}`);
+  if (f.exists) f.delete();
+  f.create();
+  f.write(bytes);
+  const thumb = await makeThumb(f.uri);
+  const w = Number(res.headers.get('x-gif-width')) || null, h = Number(res.headers.get('x-gif-height')) || null;
+  return { bytes, name: `gif.${ext(mime)}`, mime, w, h, ...(thumb ? { thumb } : {}) };
+}
+
 const ext = (mime = '') => ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'application/pdf': 'pdf', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav' } as Record<string, string>)[mime] ?? 'bin';
 
 const pending = new Map<number, Promise<string>>();
@@ -82,7 +102,8 @@ export function viewUri(att: Attachment): Promise<string> {
     const out = new File(Paths.cache, `enc-${att.id}-view.jpg`);
     if (out.exists && out.size > 0) return out.uri;
     const original = await decryptedUri(att);
-    if ((att.w ?? 0) && (att.w ?? 0) <= 1080) return original;
+    // A GIF stays as it is: made into a JPEG it would stop moving.
+    if (att.mime === 'image/gif' || ((att.w ?? 0) && (att.w ?? 0) <= 1080)) return original;
     const img = await ImageManipulator.manipulate(original).resize({ width: 1080 }).renderAsync();
     const saved = await img.saveAsync({ compress: 0.82, format: SaveFormat.JPEG });
     new File(saved.uri).move(out);

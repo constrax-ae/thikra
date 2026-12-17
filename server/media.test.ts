@@ -402,6 +402,30 @@ test('GIFs: search and thumbnails go through the server; sending stores a copy a
   } finally { setGifProvider(null); }
 });
 
+test('GIFs for an encrypted chat: the whole GIF comes back to the device to encrypt, from the provider and nowhere else', async () => {
+  const g = await group();
+  const downloaded: string[] = [];
+  const gif = (id: string) => ({ id, title: id, preview: { url: `https://media.giphy.com/${id}/small.gif`, w: 100, h: 80 }, full: { url: `https://media.giphy.com/${id}/full.gif`, w: 250, h: 200 } });
+  setGifProvider({
+    search: async () => [gif('ddd')],
+    byId: async id => (id === 'ddd' || id === 'bad' ? gif(id) : null),
+    download: async url => { downloaded.push(url); return url.includes('bad') ? Buffer.from('<html>not a gif</html>') : GIF_BYTES; },
+  });
+  try {
+    const res = await app.request('/api/gifs/ddd/file', { headers: { cookie: g.owner.cookie } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/gif');
+    assert.deepEqual([res.headers.get('x-gif-width'), res.headers.get('x-gif-height')], ['250', '200']);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), GIF_BYTES);
+    assert.deepEqual(downloaded, ['https://media.giphy.com/ddd/full.gif']);
+    assert.equal((await app.request('/api/gifs/zzz/file', { headers: { cookie: g.owner.cookie } })).status, 404);
+    assert.equal((await app.request('/api/gifs/bad/file', { headers: { cookie: g.owner.cookie } })).status, 502, 'what is not a picture is not passed on');
+    assert.equal((await app.request('/api/gifs/ddd/file')).status, 401, 'signed in only');
+    setGifProvider(null);
+    assert.equal((await app.request('/api/gifs/ddd/file', { headers: { cookie: g.owner.cookie } })).status, 503);
+  } finally { setGifProvider(null); }
+});
+
 test('stickers: only a sticker of a built-in pack can be sent', async () => {
   const g = await group();
   const ok = await call(g.owner.cookie, `/api/circles/${g.id}/cards`, 'POST', { type: 'sticker', pack: 'greetings', id: 'sabah' });

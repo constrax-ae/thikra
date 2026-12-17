@@ -18,6 +18,7 @@ import { takeHandoff } from './nav';
 import { discard as discardUpload, retry as retryUpload, useUploads } from './uploads';
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
+import { gifFile } from './media';
 import { ContactSheet, LinkCard, LocationSheet, previewsOn, useLinkPreview } from './Cards';
 import { LockGate, useChatLock, useLockFlow } from './ChatLockUi';
 import { chatLock } from './chatLock';
@@ -421,8 +422,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     setReplyTo(null); setPlacing(false); setCarding(false);
     try {
       if (enc) {
-        if (card.type === 'gif') { toast(t.noGifEnc); return; }
         if (!e2ee) throw new E2eeError('not_ready');
+        // A GIF goes as an encrypted picture: the server never sees who it went to.
+        if (card.type === 'gif') { await e2ee.sendMedia(chat.id, [await gifFile(card.id)], '', { replyTo: quote?.id ?? null }); await reload(); return; }
         await e2ee.sendText(chat.id, '', { replyTo: quote?.id ?? null, card: card as never });
       } else await api(`/circles/${chat.id}/cards`, { body: { ...card, client_msg_id: newCid(), reply_to: quote?.id ?? null } });
       await reload();

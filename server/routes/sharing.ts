@@ -81,6 +81,22 @@ app.get('/api/gifs/:gid/preview', async c => {
   return new Response(new Uint8Array(buf), { headers: { 'content-type': sn.mime, 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'private, max-age=86400' } });
 });
 
+// The whole GIF, for an encrypted chat: the phone or browser encrypts it and sends it as a picture, as WhatsApp does,
+// so the server learns which GIF was chosen (it fetched it) but not who it went to or what was said with it.
+app.get('/api/gifs/:gid/file', async c => {
+  if (!gifProvider()) return c.json({ error: 'gifs_off' }, 503);
+  if (await limited(`gif-file:${c.get('user').id}`, 30, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const gid = c.req.param('gid');
+  if (!gifKnown(gid) && await limited(`gif-lookup:${c.get('user').id}`, 20, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const g = await gifById(gid);
+  if (!g) return c.json({ error: 'not_found' }, 404);
+  const buf = await gifProvider()!.download(g.full.url, GIF_MAX);
+  const sn = buf ? sniff(buf) : null;
+  if (!buf || sn?.family !== 'image' || !sn.inline) return c.json({ error: 'gif_unavailable' }, 502);
+  return new Response(new Uint8Array(buf), { headers: { 'content-type': sn.mime, 'x-gif-width': String(g.full.w), 'x-gif-height': String(g.full.h),
+    'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'private, max-age=86400' } });
+});
+
 // ---- cards: contact, location, sticker, GIF ---------------------------------------------------
 // Each is an ordinary message (empty text) with one card beside it (lib/cards.ts), so it is ordered, synced, replied to and deleted
 // like any other, and "only admins send" applies through the same check.
