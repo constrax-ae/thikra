@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platf
 import { TextInput } from './Text';
 import { Notices } from './Notices';
 import { AboutCard, EmailCard, PushCard, SessionsPanel } from './AccountExtras';
+import { LinkDevice } from './LinkDevice';
 import { StarredAll } from './Starred';
 import { TAB_SPACE } from './Tabs';
 import { StorageByChat } from './Storage';
@@ -162,9 +163,11 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
     starred: [t.rowStarred, () => <StarredAll onOpen={m => router.push({ pathname: '/chat/[id]', params: { id: String(m.circleId), m: String(m.id) } })} />],
     devices: [t.linkedDevices, () => (
       <>
+        {/* As WhatsApp: Link a device first, then the devices; the encryption details stay one row away, at the foot. */}
+        <LinkDevice />
+        <SessionsPanel onSignedOut={onSignedOut} />
         {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
         {devicesRow && <Group><Row icon="key" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} /></Group>}
-        <SessionsPanel onSignedOut={onSignedOut} />
       </>
     )],
     account: [t.rowAccount, () => (

@@ -8,6 +8,7 @@ import { Dialog } from './Dialog';
 import { live } from './live';
 import { ErrorState } from './States';
 import { warmChat } from './chatCache';
+import { LinkBrowser, useNeedsLink } from './LinkBrowser';
 import { Icon, type IconName } from './icons';
 import { typingLabel, useTyping } from './typing';
 import { Avatar, PersonAvatar } from './Groups';
@@ -945,6 +946,14 @@ function Onboarding({ onCreate, onJoin }: { onCreate: () => void; onJoin: () => 
  *  reads as a broken screen. */
 export function ChatWelcome({ empty }: { empty?: boolean } = {}) {
   const { t } = useI18n();
+  // A browser just signed in and not linked yet: WhatsApp Web's QR code first, so the encrypted chats open with their messages.
+  const link = useNeedsLink();
+  const [later, setLater] = useState(false);
+  if (link.needed && !later && !empty) return (
+    <div className="h-full overflow-y-auto bg-paper flex items-center justify-center px-6 py-10">
+      <LinkBrowser onDone={() => { if (link.needed) setLater(true); }} onLinked={link.done} />
+    </div>
+  );
   return (
     <div className="h-full flex flex-col bg-paper">
       <div className="flex-1 overflow-y-auto flex items-center justify-center px-8 py-10">
