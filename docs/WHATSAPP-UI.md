@@ -183,7 +183,7 @@ Android-only changes (behind `Platform.OS === 'android'`; the iPhone is unchange
   location, contact, poll)
 - [x] Photo viewer, emoji panel: seen, fine
 - [x] Emoji button turns into a keyboard icon while the panel is open (17 Dec, code; check on the Oppo)
-- [ ] Emoji panel tabs sit at the bottom on Android
+- [x] Emoji panel tabs sit at the bottom on Android (17 Dec, code; check on the Oppo)
 - [x] 17 Dec, code only (to check on the Oppo): Updates the WhatsApp Android way: plain top bar with ⋮, "Status" with the
   Family / Friends filter, statuses as a row of tall cards (Add status / My status first, the status itself as the
   picture, a ringed picture and the name), a small pencil above the green camera in the corner

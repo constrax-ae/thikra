@@ -4,7 +4,7 @@
 // encrypted message). GIF search goes through our own server; without a provider key it says so; encrypted chats
 // cannot send GIFs (the server would have to fetch them), as on the web.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Text, TextInput } from './Text';
 import { EmojiTab } from './EmojiTab';
 import { Storage } from 'expo-sqlite/kv-store';
@@ -81,18 +81,23 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
     </View>
   );
 
+  // The switch between emoji, GIFs and stickers: on top on the iPhone, along the foot on Android (WhatsApp for Android).
+  const bottomTabs = Platform.OS === 'android';
+  const tabs = (
+        <View accessibilityRole="tablist" style={{ flexDirection: 'row', alignSelf: 'center', padding: 2, marginTop: bottomTabs ? 4 : 2, marginBottom: 4, borderRadius: 10, backgroundColor: p.pressed }}>
+          {(['emoji', 'gifs', 'stickers'] as const).map(k => (
+            <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}
+              style={[{ height: 30, minWidth: 84, paddingHorizontal: space.md, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, tab === k && { backgroundColor: p.composer, ...elevation(p, 1) }]}>
+              {/* Every label in the same fixed line box, centred: "GIF" (Latin) and the Arabic labels are drawn by different
+                  fonts whose letters sit at different heights, and without it "GIF" stood higher than the others. */}
+              <Text style={{ ...font.medium, fontSize: 14, lineHeight: 19, height: 19, textAlignVertical: 'center', includeFontPadding: false, color: tab === k ? p.ink : p.muted }}>{k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}</Text>
+            </Pressable>
+          ))}
+        </View>
+  );
   return (
     <View style={{ height, backgroundColor: p.tray }}>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', alignSelf: 'center', padding: 2, marginTop: 2, marginBottom: 4, borderRadius: 10, backgroundColor: p.pressed }}>
-        {(['emoji', 'gifs', 'stickers'] as const).map(k => (
-          <Pressable key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}
-            style={[{ height: 30, minWidth: 84, paddingHorizontal: space.md, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, tab === k && { backgroundColor: p.composer, ...elevation(p, 1) }]}>
-            {/* Every label in the same fixed line box, centred: "GIF" (Latin) and the Arabic labels are drawn by different
-                fonts whose letters sit at different heights, and without it "GIF" stood higher than the others. */}
-            <Text style={{ ...font.medium, fontSize: 14, lineHeight: 19, height: 19, textAlignVertical: 'center', includeFontPadding: false, color: tab === k ? p.ink : p.muted }}>{k === 'emoji' ? t.emojiTab : k === 'stickers' ? t.stickersTab : t.gifsTab}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {!bottomTabs && tabs}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
         {tab === 'emoji' ? <EmojiTab onPick={onEmoji} width={inner} /> : tab === 'stickers' ? (
           <>
@@ -128,6 +133,7 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
           </View>
         )}
       </ScrollView>
+      {bottomTabs && tabs}
     </View>
   );
 }
