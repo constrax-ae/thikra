@@ -319,13 +319,44 @@ type Fix = { lat: number; lng: number; accuracy: number };
  * Sending where I am now. The device is asked for its best reading and keeps listening for a better one while the sheet is open;
  * the person sees the accuracy and sends when it is good. If permission is refused, the sheet says exactly what to do.
  */
-export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => void; onSend: (fix: Fix, label: string) => void; onSendLive?: (fix: Fix, minutes: number) => void }) {
+/** A row of the location sheet: a round icon, a name and a line under it (WhatsApp's list). */
+function PlaceRow({ icon, title, line, meta, onClick, green }: { icon: 'location'; title: string; line: string; meta?: string; onClick: () => void; green?: boolean }) {
+  return (
+    <button type="button" onClick={onClick} className="w-full flex items-center gap-3 px-1 py-2 rounded-xl text-start hover:bg-current/5 focus-visible:bg-current/5">
+      <span aria-hidden className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-green-soft ${green ? 'text-green' : 'text-muted'}`}><Icon name={icon} className="w-5 h-5" /></span>
+      <span className="min-w-0 flex-1"><b className="block truncate font-medium" dir="auto">{title}</b>{(!!line || !!meta) && <span className="flex gap-1.5 text-preview text-muted">{!!line && <span className="truncate" dir="auto">{line}</span>}{!!meta && <span className="shrink-0 tabular-nums" dir="ltr">{line ? '· ' : ''}{meta}</span>}</span>}</span>
+    </button>
+  );
+}
+
+export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => void; onSend: (fix: { lat: number; lng: number; accuracy: number | null }, label: string) => void; onSendLive?: (fix: Fix, minutes: number) => void }) {
   const { t } = useI18n();
   const [fix, setFix] = useState<Fix | null>(null);
   const [problem, setProblem] = useState<'denied' | 'unavailable' | 'unsupported' | null>(null);
   const [label, setLabel] = useState('');
   const [round, setRound] = useState(0);
   const best = useRef<Fix | null>(null);
+  // The map is as wide as the sheet.
+  const box = useRef<HTMLDivElement | null>(null);
+  const [wide, setWide] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWide(Math.round(el.clientWidth)));
+    ro.observe(el); setWide(Math.round(el.clientWidth));
+    return () => ro.disconnect();
+  }, [fix !== null]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // The places around, asked once the first reading is in, and again only after a move.
+  const [places, setPlaces] = useState<Array<{ name: string; kind: string; address: string; lat: number; lng: number; distance: number }> | null>(null);
+  const askedAt = useRef<Fix | null>(null);
+  useEffect(() => {
+    if (!fix) return;
+    const a = askedAt.current;
+    if (a && Math.abs(a.lat - fix.lat) < 0.001 && Math.abs(a.lng - fix.lng) < 0.001) return;
+    askedAt.current = fix;
+    api<{ places: NonNullable<typeof places> }>(`/places?lat=${fix.lat.toFixed(5)}&lng=${fix.lng.toFixed(5)}`)
+      .then(r => setPlaces(r.places)).catch(() => setPlaces(cur => cur ?? []));
+  }, [fix]);
   useEffect(() => {
     if (!('geolocation' in navigator) || !window.isSecureContext) { setProblem('unsupported'); return; }
     setProblem(null); setFix(null); best.current = null;
@@ -353,17 +384,10 @@ export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => 
         </>
       ) : (
         <>
-          <div className="mt-3 rounded-2xl bg-card border border-line elevated-1 px-3 py-3 flex items-center gap-3">
-            <span aria-hidden className="w-10 h-10 rounded-xl bg-green-soft text-green flex items-center justify-center shrink-0"><Icon name="location" className="w-5 h-5" /></span>
-            <span><b className="block tabular-nums" dir="ltr">{fix.lat.toFixed(5)}, {fix.lng.toFixed(5)}</b>
-              <span role="status" className="block text-preview text-muted">{fill(t.locationAccuracy, { m: Math.round(fix.accuracy) })}{fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}</span></span>
-          </div>
-          <input className="field mt-3" value={label} maxLength={100} placeholder={t.locationLabelHint} aria-label={t.locationLabelHint} onChange={e => setLabel(e.target.value)} />
-          <p className="text-preview text-muted mt-2">{t.locationPrivacyNote}</p>
-          <div className="mt-4 flex gap-2">
-            <button type="button" className="btn flex-1" onClick={() => onSend(fix, label.trim())}>{t.sendLocation}</button>
-            <button type="button" className="btn btn-ghost flex-1" onClick={onClose}>{t.cancel}</button>
-          </div>
+          {/* As in WhatsApp: the map with you on it, then Send your current location, then the places around. */}
+          <div ref={box} className="mt-3">{wide > 0 && <MapPicture lat={fix.lat} lng={fix.lng} width={wide} height={180} />}</div>
+          <PlaceRow icon="location" green title={t.sendCurrentLocation} line={`${fill(t.locationAccuracy, { m: Math.round(fix.accuracy) })}${fix.accuracy > 50 ? ` · ${t.improvingAccuracy}` : ''}`}
+            onClick={() => onSend(fix, label.trim())} />
           {onSendLive && (
             <div className="mt-4 pt-3 border-t border-line">
               <p className="text-body font-bold flex items-center gap-2"><Icon name="location" className="w-4 h-4 text-green" />{t.liveFor}</p>
@@ -375,6 +399,17 @@ export function LocationSheet({ onClose, onSend, onSendLive }: { onClose: () => 
               <p className="text-preview text-muted mt-2">{t.liveNote}</p>
             </div>
           )}
+          <p className="mt-4 text-preview font-semibold text-muted">{t.nearbyPlaces}</p>
+          {places === null ? <p className="mt-2"><Spinner /></p> : places.length === 0 ? <p className="mt-1 text-body text-muted">{t.noNearbyPlaces}</p> : (
+            <div className="mt-1 max-h-72 overflow-y-auto -mx-1">
+              {places.map(pl => (
+                <PlaceRow key={`${pl.name}-${pl.lat}`} icon="location" title={pl.name}
+                  line={pl.address || pl.kind} meta={pl.distance < 1000 ? `${pl.distance} m` : `${(pl.distance / 1000).toFixed(1)} km`}
+                  onClick={() => onSend({ lat: pl.lat, lng: pl.lng, accuracy: null }, pl.name)} />
+              ))}
+            </div>
+          )}
+          <p className="text-preview text-muted mt-3">{t.locationPrivacyNote}</p>
         </>
       )}
     </Dialog>
