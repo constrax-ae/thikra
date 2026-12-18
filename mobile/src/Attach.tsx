@@ -16,6 +16,9 @@ import { toast } from './feedback';
 import { ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { elevation, font, space, usePalette } from './theme';
+import { JOINING, queueEncrypted } from './encQueue';
+
+const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 
 // Isolated left-to-right: in Arabic "126 KB" otherwise came out as "KB 126".
 const fmtBytes = (n: number) => ltr(n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -160,7 +163,14 @@ export function AttachTray(
           const e2ee = getE2ee();
           if (!e2ee) throw new Error('not_ready');
           const files = await Promise.all(batch.map(toPlainFile));
-          await e2ee.sendMedia(circleId, files, text, { replyTo: replyTo ?? null, viewOnce, progress: report, signal: stop.signal });
+          const cid = newCid();
+          try { await e2ee.sendMedia(circleId, files, text, { cid, replyTo: replyTo ?? null, viewOnce, progress: report, signal: stop.signal }); }
+          catch (e) {
+            // This phone is still joining the chat: the photos wait in it with a clock and go by themselves (encQueue.ts).
+            if (!JOINING.has((e as { code?: string })?.code ?? '')) throw e;
+            queueEncrypted({ cid, circle: circleId, body: text, replyTo: replyTo ?? null, mentions: [], files, viewOnce,
+              shown: batch.map(x => ({ kind: x.isFile ? 'file' as const : x.isVideo ? 'video' as const : 'image' as const, uri: x.isFile ? undefined : x.uri, name: x.name, w: x.w ?? null, h: x.h ?? null })) });
+          }
         } else {
           // A plain chat: into the resumable outbox (uploads.ts), which shows its own progress in the chat, survives the app
           // closing and continues after a lost connection. This placeholder goes as soon as it is queued.

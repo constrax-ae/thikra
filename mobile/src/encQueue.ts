@@ -5,9 +5,16 @@
 //
 // Kept in memory only: an encrypted chat's words are never written to the phone's ordinary storage. If the app is closed
 // before the message goes, it is lost, as a message never sent.
+import type { PlainFile } from '../../core/e2ee-device/engine';
 import { getE2ee, onChatChange } from './e2ee';
 
-export interface Waiting { cid: string; circle: number; body: string; replyTo: number | null; mentions: number[]; at: number; failed?: boolean }
+export interface Waiting {
+  cid: string; circle: number; body: string; replyTo: number | null; mentions: number[]; at: number; failed?: boolean;
+  /** A contact, a place, a sticker: sent inside the message. */
+  card?: Record<string, unknown>;
+  /** Photos, videos, files: already read and given their previews, encrypted when they go. `shown` is what the bubble draws meanwhile. */
+  files?: PlainFile[]; viewOnce?: boolean; shown?: Array<{ kind: 'image' | 'video' | 'file'; uri?: string; name: string; w?: number | null; h?: number | null }>;
+}
 
 /** Refusals that mean "this phone is not in the chat yet": worth waiting for, not worth an error. */
 export const JOINING = new Set(['not_ready', 'no_key_packages', 'device_unconfirmed']);
@@ -51,7 +58,8 @@ async function tryAll() {
       if (w.failed) continue;
       if (items.some(x => x.circle === w.circle && x.at < w.at && !x.failed)) continue;   // an older one in the same chat goes first
       try {
-        await e2ee.sendText(w.circle, w.body, { cid: w.cid, replyTo: w.replyTo, mentions: w.mentions });
+        if (w.files?.length) await e2ee.sendMedia(w.circle, w.files, w.body, { cid: w.cid, replyTo: w.replyTo, viewOnce: !!w.viewOnce });
+        else await e2ee.sendText(w.circle, w.body, { cid: w.cid, replyTo: w.replyTo, mentions: w.mentions, ...(w.card ? { card: w.card as never } : {}) });
         dropWaiting(w.cid);
       } catch (e) {
         const code = (e as { code?: string })?.code ?? '';

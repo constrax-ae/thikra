@@ -356,6 +356,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     if (enc) return waitingIn(chat.id).map((w, n) => ({
       id: -(n + 1), cid: w.cid, userId: me.id, author: me.name, kind: 'text' as const, body: w.body, deleted: 0,
       createdAt: new Date(w.at).toISOString(), replyToId: w.replyTo, pending: !w.failed, failed: w.failed ? 'send' : undefined,
+      ...(w.card ? { card: w.card } : {}),
+      ...(w.shown ? { attachments: w.shown.map((f, i) => ({ id: -3000 - n * 10 - i, kind: f.kind, name: f.name, w: f.w ?? null, h: f.h ?? null, thumb: null, localUri: f.uri })) } : {}),
     }) as Msg);
     const s = getSending();
     if (!s) return [];
@@ -434,8 +436,20 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       if (enc) {
         if (!e2ee) throw new E2eeError('not_ready');
         // A GIF goes as an encrypted picture: the server never sees who it went to.
-        if (card.type === 'gif') { await e2ee.sendMedia(chat.id, [await gifFile(card.id)], '', { replyTo: quote?.id ?? null }); await reload(); return; }
-        await e2ee.sendText(chat.id, '', { replyTo: quote?.id ?? null, card: card as never });
+        const gif = card.type === 'gif' ? await gifFile(card.id) : null;
+        const cid = newCid();
+        try {
+          if (gif) await e2ee.sendMedia(chat.id, [gif], '', { cid, replyTo: quote?.id ?? null });
+          else await e2ee.sendText(chat.id, '', { cid, replyTo: quote?.id ?? null, card: card as never });
+        } catch (e) {
+          // This phone is still joining the chat: the card or GIF waits with a clock, as a typed message does (encQueue.ts).
+          if (!JOINING.has((e as { code?: string })?.code ?? '')) throw e;
+          queueEncrypted(gif
+            ? { cid, circle: chat.id, body: '', replyTo: quote?.id ?? null, mentions: [], files: [gif], shown: [{ kind: 'image', name: gif.name, w: gif.w, h: gif.h }] }
+            : { cid, circle: chat.id, body: '', replyTo: quote?.id ?? null, mentions: [], card: card as Record<string, unknown> });
+          setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+          return;
+        }
       } else await api(`/circles/${chat.id}/cards`, { body: { ...card, client_msg_id: newCid(), reply_to: quote?.id ?? null } });
       await reload();
       setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
