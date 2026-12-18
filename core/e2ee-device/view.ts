@@ -72,6 +72,12 @@ export function render(row: Row, p: Payload, led: Ledger, quote?: { text: string
   let rev = row.rev ?? 0;
   const reactions: Array<{ u: number; e: string }> = [];
   for (const [u, r] of Object.entries(led.react[id] ?? {})) { if (r.e) reactions.push({ u: Number(u), e: r.e }); rev = Math.max(rev, r.rv); }
+  // Encryption switched off later: a reaction made since is an ordinary one, listed by the server on the row. It is the
+  // person's latest, so it takes the place of an encrypted one they made before.
+  for (const r of (row.reactions ?? []) as Array<{ u: number; e: string }>) {
+    const i = reactions.findIndex(x => x.u === r.u);
+    if (i >= 0) reactions[i] = { u: r.u, e: r.e }; else reactions.push({ u: r.u, e: r.e });
+  }
   if (edit) rev = Math.max(rev, edit.rv);
   const base: Message = {
     id: row.id, seq: row.seq, rev, userId: row.userId, author: row.author ?? null, kind: 'text', body: '', transcript: null, hasAudio: 0, archiveStatus: 'none', score: null, category: null, reason: null,

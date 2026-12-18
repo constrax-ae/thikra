@@ -5,7 +5,7 @@ import { api, type Attachment, type CircleDetail, type Me } from './api';
 import { Dialog } from './Dialog';
 import { Icon } from './icons';
 import { useI18n } from './i18n';
-import { getE2ee, onChatChange, restoreDevice, forgetDevice, stopE2ee, useE2ee } from './e2ee';
+import { getE2ee, keptReader, onChatChange, restoreDevice, forgetDevice, stopE2ee, useE2ee } from './e2ee';
 import type { DeviceInfo, Notice } from './e2ee/engine';
 import { QrImage, QrScanner } from './QrUi';
 import { askConfirm } from './confirm';
@@ -21,7 +21,7 @@ export function useMediaUrl(att: Attachment | null | undefined, thumb = false): 
     if (!att) { setUrl(null); return; }
     if (!att.enc) { setUrl(`/api/media/${thumb && att.thumb ? att.thumb : att.id}`); return; }
     if (thumb && att.enc.thumb) { setUrl(att.enc.thumb); return; }
-    const e2ee = getE2ee();
+    const e2ee = getE2ee() ?? keptReader();   // keptReader: encryption switched off, an old file opened with the key this browser kept
     if (!e2ee) { setUrl(null); return; }
     let live = true;
     let p = urls.get(att.id);

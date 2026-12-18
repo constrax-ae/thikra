@@ -32,12 +32,15 @@ app.get('/api/circles/:id/starred', c => {
 // new message of your own; the original is untouched. It carries a hop count (shown as "Forwarded", then "Forwarded
 // many times"), is never read by the archive agent, and the quoted-reply link does not travel with it.
 app.post('/api/messages/:mid/forward', async c => {
-  const m = one('SELECT id, circle_id, kind, body, transcript, audio_path, forward_count, deleted_at, view_once FROM messages WHERE id = ?', Number(c.req.param('mid')));
+  const m = one('SELECT id, circle_id, kind, body, transcript, audio_path, forward_count, deleted_at, view_once, enc_kind FROM messages WHERE id = ?', Number(c.req.param('mid')));
   const user = c.get('user');
   if (!m || !membership(m.circle_id, user.id) || (m.kind !== 'text' && m.kind !== 'voice') || m.deleted_at || m.view_once) return c.json({ error: 'not_found' }, 404);
   if (one('SELECT 1 FROM message_hidden WHERE message_id = ? AND user_id = ?', m.id, user.id)) return c.json({ error: 'not_found' }, 404);   // deleted for me: not mine to pass on
   if (one('SELECT 1 FROM polls WHERE message_id = ?', m.id) || one("SELECT 1 FROM message_cards WHERE message_id = ? AND type != 'link'", m.id)) return c.json({ error: 'not_found' }, 404);   // a poll (or a live location) is not content to pass around
   if (isEncrypted(m.circle_id)) return c.json({ error: 'encrypted_chat' }, 409);   // forwarding is done on the device: decrypt, then encrypt for the other chat
+  // Sent while the chat was encrypted (encryption since switched off): the server has only locked bytes, so a copy here would be empty.
+  // The device that can read it sends its words as a new message instead.
+  if (m.enc_kind) return c.json({ error: 'encrypted_message' }, 409);
   // The files of this message, with each one's thumbnail. 'thumb' rows hang off their own picture, not off the message.
   const atts = all("SELECT id, blob_hash, kind, mime, size, name, width, height, duration_ms, waveform FROM media WHERE message_id = ? AND kind != 'thumb' ORDER BY id", m.id);
   const thumbs = new Map<number, Row>(all("SELECT thumb_of, blob_hash, mime, size FROM media WHERE message_id = ? AND kind = 'thumb'", m.id).map(t => [t.thumb_of as number, t]));

@@ -10,7 +10,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 import type { PlainFile } from '../../core/e2ee-device/engine';
 import type { Attachment } from './api';
 import type { Picked } from './Attach';
-import { getE2ee } from './e2ee';
+import { getE2ee, keptReader } from './e2ee';
 
 const THUMB_MAX = 24_000;
 
@@ -79,7 +79,7 @@ export function decryptedUri(att: Attachment): Promise<string> {
   const job = (async () => {
     const f = new File(Paths.cache, `enc-${att.id}.${ext(att.mime)}`);
     if (f.exists && f.size > 0) return f.uri;
-    const e2ee = getE2ee();
+    const e2ee = getE2ee() ?? keptReader();   // keptReader: encryption switched off, an old file opened with the key this phone kept
     if (!e2ee) throw new Error('not_ready');
     const bytes = await e2ee.openAttachment(att as never);
     if (f.exists) f.delete();

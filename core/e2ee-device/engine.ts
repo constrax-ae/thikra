@@ -1199,7 +1199,14 @@ export class E2ee {
       const result: Message[] = [];
       for (const [, m] of out) {
         const p = (m as any).__p as Payload | undefined;
-        if (!p) { result.push(plainWithLedger(m, led)); continue; }
+        if (!p) {
+          let pm = plainWithLedger(m, led);
+          // A readable reply to a message sent while the chat was encrypted (encryption since switched off): the server has no words
+          // for the quote; this device's copy of the quoted message has them.
+          const rt = (pm as any).replyTo as { id: number; deleted?: boolean; text?: string; card?: unknown } | null | undefined;
+          if (rt && !rt.deleted && !rt.text) { const q = await this.quoteOf(circle, rt.id); if (q) pm = { ...pm, replyTo: { ...rt, text: q.text, card: rt.card ?? q.card } } as Message; }
+          result.push(pm); continue;
+        }
         const { __p, ...row } = m as any;
         const msg = render(row, p, led, await this.quoteOf(circle, row.replyToId));
         result.push(msg);

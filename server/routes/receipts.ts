@@ -43,10 +43,12 @@ app.post('/api/messages/:mid/react', async c => {
 });
 // The sender can fix a text message for 15 minutes; everyone sees "edited". What the archive already made of it is not rewritten.
 app.patch('/api/messages/:mid', async c => {
-  const m = one('SELECT id, circle_id, user_id, kind, created_at, deleted_at, sealed_on FROM messages WHERE id = ?', Number(c.req.param('mid')));
+  const m = one('SELECT id, circle_id, user_id, kind, created_at, deleted_at, sealed_on, enc_kind FROM messages WHERE id = ?', Number(c.req.param('mid')));
   const user = c.get('user');
   if (!m || !membership(m.circle_id, user.id) || m.kind !== 'text' || m.deleted_at) return c.json({ error: 'not_found' }, 404);
-  if (isEncrypted(m.circle_id)) return c.json({ error: 'encrypted_chat' }, 409);   // an edit there is a control message (POST /api/circles/:id/e2ee/messages, kind edit)
+  if (isEncrypted(m.circle_id)) return c.json({ error: 'encrypted_chat' }, 409);
+  // Sent while the chat was encrypted (encryption since switched off): its words are locked in it, so new readable words could never show.
+  if (m.enc_kind) return c.json({ error: 'encrypted_message' }, 409);   // an edit there is a control message (POST /api/circles/:id/e2ee/messages, kind edit)
   if (m.sealed_on) return c.json({ error: 'sealed_protected' }, 403);
   if (m.user_id !== user.id) return c.json({ error: 'forbidden' }, 403);
   if (one('SELECT 1 FROM polls WHERE message_id = ?', m.id)) return c.json({ error: 'forbidden' }, 403);   // a poll's question cannot change under the votes

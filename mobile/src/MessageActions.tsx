@@ -54,9 +54,11 @@ export function MessageActions(
   const mineReaction = m?.reactions?.find(r => r.u === meId)?.e;
   // A message can be edited by its author for fifteen minutes, which is the server's rule.
   const minutes = m ? (Date.now() - new Date(String(m.createdAt).replace(' ', 'T') + 'Z').getTime()) / 60000 : 0;
-  const canEdit = !!m && mine && m.kind === 'text' && minutes < 15;
+  // Not a message sent while the chat was encrypted, once encryption is off: its words are locked in it (the server refuses).
+  const canEdit = !!m && mine && m.kind === 'text' && minutes < 15 && !(m.encrypted && !enc);
   // The server forwards text only; the agent can only read words (a voice note's transcript).
-  const canForward = !!m && m.kind === 'text' && !!m.body;
+  // An old message from when the chat was encrypted is passed on as its words only (its files stay locked).
+  const canForward = !!m && m.kind === 'text' && !!m.body && !(m.encrypted && !enc && m.attachments?.length);
   // Delete for everyone, the web's rule: your own for 48 hours; a group's managers anyone's for 7 days; never someone
   // else's in a one-to-one chat (it has no managers).
   const age = m ? Date.now() - new Date(String(m.createdAt).replace(' ', 'T') + (String(m.createdAt).includes('Z') ? '' : 'Z')).getTime() : 0;
@@ -304,6 +306,8 @@ export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; o
     setBusy(true);
     try {
       if (enc) { const e2ee = getE2ee(); if (!e2ee) throw new Error('not_ready'); for (const to of pick) await e2ee.sendText(to, msg.body); }
+      // Sent while the chat was encrypted (encryption since switched off): the server cannot copy it, so this phone sends its words.
+      else if (msg.encrypted) { for (const to of pick) await api(`/circles/${to}/messages`, { body: { body: msg.body, client_msg_id: `fwd-${msg.id}-${to}-${Date.now()}` } }); }
       else await api(`/messages/${msg.id}/forward`, { body: { circles: pick } });
       onClose(); toast(t.forwardSent);
     }

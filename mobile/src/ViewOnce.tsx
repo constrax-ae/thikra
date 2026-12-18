@@ -12,7 +12,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { api, ApiError, sessionHeaders, type Msg } from './api';
 import { API_URL } from './config';
-import { getE2ee } from './e2ee';
+import { getE2ee, keptReader } from './e2ee';
 import { askConfirm, toast } from './feedback';
 import { t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -53,7 +53,7 @@ export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mi
       await blockScreenshots();
       const kind: Shown['kind'] = isVoice ? 'voice' : file?.kind === 'video' ? 'video' : 'image';
       if (file?.enc) {
-        const e2ee = getE2ee();
+        const e2ee = getE2ee() ?? keptReader();   // keptReader: encryption switched off, an old file opened with the key this phone kept
         if (!e2ee) throw new Error('not_ready');
         const bytes = await e2ee.openAttachment(file as never);
         const temp = new File(Paths.cache, `once-${msg.id}-${Date.now()}`);

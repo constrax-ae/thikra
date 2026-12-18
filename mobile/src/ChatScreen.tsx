@@ -280,9 +280,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       const rows = await api<Msg[]>(`/circles/${chat.id}/messages`);
       if (enc && !e2ee) return;   // the engine is still opening: the skeleton stays until it can decrypt
       // Encryption switched off: the chat is ordinary now, and what was sent while it was encrypted is read from what this phone kept.
-      const kept = !enc && (rows as Array<Msg & { encKind?: string }>).some(r => r.encKind) ? keptReader() : null;
+      const kept = !enc && (rows as Array<Msg & { encKind?: string }>).some(r => r.encKind || (r.replyTo && !r.replyTo.deleted && !r.replyTo.text)) ? keptReader() : null;
       const all = enc ? (await e2ee!.decryptRows(chat.id, rows as never)) as unknown as Msg[]
-        : kept ? (await kept.decryptRows(chat.id, rows as never, { offline: true })) as unknown as Msg[]
+        : kept ? ((await kept.decryptRows(chat.id, rows as never, { offline: true })) as unknown as Msg[]).map(m => (m.encrypted && m.poll ? { ...m, poll: { ...m.poll, closed: true } } : m))   // an old encrypted poll can no longer take votes
         : (rows as Array<Msg & { encKind?: string }>).filter(r => !r.encKind || (r.encKind !== 'ctl' && r.encKind !== 'edit')).map(r => (r.encKind ? { ...r, undecryptable: true } as Msg : r));
       setMsgs(all); if (!enc && !kept) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);   // read from the sealed store: never copied to plain storage
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;

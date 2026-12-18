@@ -1283,3 +1283,48 @@ test('encryption switched off: the chat becomes an ordinary one, old messages st
     assert.equal((await call(a.cookie, '/api/keys/status')).json.enabled, false, 'the apps are told encryption is off');
   } finally { process.env.THIKRA_E2EE = before; }
 });
+
+test('encryption switched off, everything a person does with an old message: a group of three, a photo, a poll, a reply, reactions, edit, forward and delete', async () => {
+  const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
+  const a = await person('مالك'), b = await person('سلمى'), c = await person('فهد');
+  const [da, db, dc] = [await device(a), await device(b), await device(c)];
+  const gid = await group(a, [b, c], 'old-group');
+  await da.startChat(gid);
+  const text = await da.sendText(gid, 'old group words');
+  const photo = await da.sendMedia(gid, [{ bytes: new TextEncoder().encode('old photo bytes'), name: 'p.jpg', mime: 'image/jpeg', w: 8, h: 8 }], 'old caption');
+  const poll = await da.sendPoll(gid, 'old question', ['yes', 'no'], false);
+  await db.history(gid); await dc.history(gid);
+  const before = process.env.THIKRA_E2EE;
+  process.env.THIKRA_E2EE = '0';
+  try {
+    turnEncryptionOff();
+    const list = async (who: P) => (await call(who.cookie, `/api/circles/${gid}/messages?after=0&limit=100`)).json as any[];
+    // A plain message from each member is accepted in the old group.
+    for (const [who, n] of [[a, 1], [b, 2], [c, 3]] as const) assert.ok((await call(who.cookie, `/api/circles/${gid}/messages`, 'POST', { body: `plain ${n}`, client_msg_id: `g-${n}` })).status < 300);
+    // A reply to the old text: the server has no words for its quote, the phone that kept the text fills them in.
+    assert.ok((await call(b.cookie, `/api/circles/${gid}/messages`, 'POST', { body: 'replying', reply_to: text.id, client_msg_id: 'g-r' })).status < 300);
+    // A reaction made now on the old text is an ordinary one, and shows on the old message.
+    assert.ok((await call(c.cookie, `/api/messages/${text.id}/react`, 'POST', { emoji: '❤️' })).status < 300);
+    // Editing or forwarding the old text through the server is refused (the server only has locked bytes); a new plain message is how a phone forwards it.
+    assert.equal((await call(a.cookie, `/api/messages/${text.id}`, 'PATCH', { body: 'changed' })).status, 409);
+    const other = await direct(a, b);
+    assert.equal((await call(a.cookie, `/api/messages/${text.id}/forward`, 'POST', { circles: [other] })).status, 409);
+    const seen = await db.decryptRows(gid, await list(b), { offline: true });
+    const old = seen.find(m => m.id === text.id)!;
+    assert.equal(old.body, 'old group words');
+    assert.deepEqual(old.reactions?.map(r => r.e), ['❤️']);
+    const reply = seen.find(m => m.body === 'replying')!;
+    assert.equal(reply.replyTo?.text, 'old group words', 'the quote of a reply to an old message');
+    const pic = seen.find(m => m.id === photo.id)!;
+    assert.equal(pic.body, 'old caption');
+    assert.equal(Buffer.from(await db.openAttachment(pic.attachments![0] as any)).toString(), 'old photo bytes', 'an old photo still opens with the key the phone kept');
+    const oldPoll = seen.find(m => m.id === poll.id)!;
+    assert.equal(oldPoll.body, 'old question');
+    assert.deepEqual(oldPoll.poll?.options.map(o => o.text), ['yes', 'no']);
+    assert.deepEqual(seen.filter(m => m.body.startsWith('plain')).map(m => m.body), ['plain 1', 'plain 2', 'plain 3']);
+    // Delete for everyone of an old message still works.
+    assert.ok((await call(a.cookie, `/api/messages/${text.id}`, 'DELETE')).status < 300);
+    const after = await dc.decryptRows(gid, await list(c), { offline: true });
+    assert.ok(after.find(m => m.id === text.id)?.deleted, 'deleted for everyone');
+  } finally { process.env.THIKRA_E2EE = before; }
+});

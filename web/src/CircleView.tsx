@@ -502,10 +502,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   /** Rows from the server -> messages to draw. In an encrypted chat they are decrypted here (and control messages applied); in any other chat they pass through untouched. */
   const dec = useCallback(async (rows: Message[]): Promise<Message[]> => {
     if (enc && e2ee) return e2ee.decryptRows(circle.id, rows as any);
-    if (!rows.some(r => (r as any).encKind)) return rows;
+    if (!rows.some(r => (r as any).encKind || (r.replyTo && !r.replyTo.deleted && !r.replyTo.text))) return rows;
     // Encryption switched off: what was sent while this chat was encrypted is read from what this browser kept.
     const kept = keptReader();
-    if (kept) return kept.decryptRows(circle.id, rows as any, { offline: true });
+    if (kept) return (await kept.decryptRows(circle.id, rows as any, { offline: true })).map(m => (m.encrypted && m.poll ? { ...m, poll: { ...m.poll, closed: true } } : m));   // an old encrypted poll can no longer take votes
     return rows.filter(r => !['ctl', 'edit'].includes((r as any).encKind)).map(r => ((r as any).encKind ? { ...r, undecryptable: true } : r));
   }, [enc, e2ee, circle.id]);
   /** What an encryption mistake says to the person. */
@@ -835,15 +835,21 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const canForward = (m: Message) => !m.deleted && !m.poll && !m.viewOnce && !m.pending && m.id > 0
     && (m.kind === 'text' || m.kind === 'voice')
     && (!m.card || m.card.type === 'link' || enc)
-    && (!enc || (m.kind === 'text' && !m.attachments?.length));
+    && (!enc || (m.kind === 'text' && !m.attachments?.length))
+    && (enc || !m.encrypted || (m.kind === 'text' && !m.attachments?.length && !!m.body));   // an old message from when the chat was encrypted: its words only
 
   const togglePick = (id: number) => setChosen(p => { const n = new Set(p ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  /** Forward one message. One sent while this chat was encrypted (encryption since switched off) is only locked bytes on the server: this browser sends its words. */
+  const forwardOne = async (m: Message, to: number[]) => {
+    if (!enc && m.encrypted) { for (const c of to) await api(`/circles/${c}/messages`, { body: { body: m.body, client_msg_id: `fwd-${m.id}-${c}-${Date.now()}` } }); return; }
+    await api(`/messages/${m.id}/forward`, { body: { circles: to } });
+  };
   /** Forward everything chosen, one after another, into the chats the picker returns. */
   async function forwardPicked(targets: number[]) {
     const list = chosenMsgs.filter(canForward);
     setChosen(null); setFwd(null); setFwdPick([]);
     try {
-      for (const m of list) await api(`/messages/${m.id}/forward`, { body: { circles: targets } });
+      for (const m of list) await forwardOne(m, targets);
       setError(''); toast(t.forwardSent); window.dispatchEvent(new Event('thikra:chats'));
       if (targets.includes(circle.id)) refresh().catch(() => {});
     } catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
@@ -880,7 +886,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       catch (err) { setError(encFail(err)); }
       return;
     }
-    try { await api(`/messages/${m.id}/forward`, { body: { circles: fwdPick } }); setError(''); toast(t.forwardSent); window.dispatchEvent(new Event('thikra:chats')); if (fwdPick.includes(circle.id)) refresh().catch(() => {}); }
+    try { await forwardOne(m, fwdPick); setError(''); toast(t.forwardSent); window.dispatchEvent(new Event('thikra:chats')); if (fwdPick.includes(circle.id)) refresh().catch(() => {}); }
     catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
   }
 
@@ -1183,7 +1189,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const selecting = selEnd > caret && !!text.slice(caret, selEnd).trim();
 
   // A message from before the chat switched to encryption cannot take an encrypted edit (its words are on the server as they were): it is not offered.
-  const canEdit = (m: Message) => m.userId === me.id && (!enc || !!m.encrypted) && m.kind === 'text' && !m.deleted && !m.poll && (!m.card || m.card.type === 'link') && Date.now() - toDate(m.createdAt).getTime() < 15 * 60_000;
+  const canEdit = (m: Message) => m.userId === me.id && (enc ? !!m.encrypted : !m.encrypted) && m.kind === 'text' && !m.deleted && !m.poll && (!m.card || m.card.type === 'link') && Date.now() - toDate(m.createdAt).getTime() < 15 * 60_000;
 
   // Ticks, from the members' marks: sent < delivered to everyone else < read by everyone else (only counts reads that are shared).
   const others = marks.filter(x => x.id !== me.id);
