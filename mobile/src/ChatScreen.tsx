@@ -71,8 +71,15 @@ export function clearChatCaches(): void { pageCache.clear(); encCache.clear(); }
 /** Fetch a plain chat's messages ahead of opening it (the chat list does this for its first chats): then it opens instantly. */
 export async function prefetchChat(id: number): Promise<void> {
   if (pageCache.has(id)) return;
-  try { const rows = await api<Msg[]>(`/circles/${id}/messages`); pageCache.set(id, rows); void saveChat(id, rows); } catch { /* opened normally later */ }
+  try {
+    const rows = await api<Msg[]>(`/circles/${id}/messages`);
+    // Old encrypted messages (encryption switched off since) are read, or left out, when the chat opens: never kept raw.
+    if (rows.some(r => (r as Msg & { encKind?: string }).encKind)) return;
+    pageCache.set(id, rows); void saveChat(id, rows);
+  } catch { /* opened normally later */ }
 }
+/** Old encrypted rows (encryption switched off since) are never drawn raw: an empty bubble is all they would be. */
+const withoutLocked = (list: Msg[] | undefined): Msg[] | undefined => list?.filter(m => !(m as Msg & { encKind?: string }).encKind);
 async function saveChat(id: number, rows: Msg[]) {
   const keep = (await savedChats()).filter(([c]) => c !== id).slice(-29);   // the 30 most recently opened chats
   await Storage.setItem(SAVED_KEY, JSON.stringify([...keep, [id, rows.slice(-60)]])).catch(() => {});
@@ -157,7 +164,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const encDraft = useRef<{ body: string; reply: number | null; cid: string } | null>(null);
   // Opened with what the phone already has: this session's copy, else (plain chats) the copy kept on the phone. The server's
   // answer then replaces it quietly. Nothing to show yet only for an encrypted chat not read since the app started.
-  const [msgs, setMsgs] = useState<Msg[]>(() => (enc ? encCache.get(chat.id) : pageCache.get(chat.id) ?? savedNow(chat.id)) ?? []);
+  // A copy saved before encryption was switched off may hold old encrypted rows: they are left out until the chat has read them.
+  const [msgs, setMsgs] = useState<Msg[]>(() => (enc ? encCache.get(chat.id) : withoutLocked(pageCache.get(chat.id) ?? savedNow(chat.id))) ?? []);
   const [loaded, setLoaded] = useState(() => (enc ? encCache.has(chat.id) : pageCache.has(chat.id) || !!savedNow(chat.id)?.length));
   const draftKey = `tamtim_draft_${me.id}_${chat.id}`;
   const [text, setText] = useState(() => { if (enc) return ''; try { return Storage.getItemSync(draftKey) ?? ''; } catch { return ''; } });
@@ -294,7 +302,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       if (top) api(`/circles/${chat.id}/read`, { body: { seq: top } }).catch(() => {});
     } catch {
       setFailed(true);
-      if (!enc) { const saved = (await savedChats()).find(([c]) => c === chat.id)?.[1]; if (saved?.length) setMsgs(m => (m.length ? m : saved)); }
+      if (!enc) { const saved = withoutLocked((await savedChats()).find(([c]) => c === chat.id)?.[1]); if (saved?.length) setMsgs(m => (m.length ? m : saved)); }
     }
     finally { if (!enc || e2ee) setLoaded(true); }
   }, [chat.id, enc, e2ee]);

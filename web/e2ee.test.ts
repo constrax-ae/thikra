@@ -1384,3 +1384,20 @@ test('encryption switched off: when the newest message is an old encrypted one, 
     void insertMessage;
   } finally { process.env.THIKRA_E2EE = before; }
 });
+
+test('encryption switched off: the old "messages are now end-to-end encrypted" note never becomes the chat list line', async () => {
+  const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
+  const { systemMessage } = await import('../server/lib/helpers.ts');
+  const a = await person('ملاحظة'), b = await person('سطر');
+  const id = (await call(a.cookie, '/api/direct', 'POST', { phone: b.phone })).json.id as number;   // an ordinary chat with one readable message
+  assert.ok((await call(a.cookie, `/api/circles/${id}/messages`, 'POST', { body: 'before the note', client_msg_id: 'n-1' })).status < 300);
+  const before = process.env.THIKRA_E2EE;
+  process.env.THIKRA_E2EE = '0';
+  try {
+    systemMessage(id, 'encrypted');   // as the old switch to encryption left it, newest in the chat
+    turnEncryptionOff();
+    const row = (await call(b.cookie, '/api/circles')).json.find((c: any) => c.id === id);
+    assert.equal(row.lastText, 'before the note');
+    assert.ok(!String(row.lastText).startsWith('sys:'));
+  } finally { process.env.THIKRA_E2EE = before; }
+});

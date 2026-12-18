@@ -50,9 +50,12 @@ app.get('/api/circles', c => {
     // Encryption switched off since: the newest is an old encrypted message. The line shows the newest readable one instead
     // (lastEncrypted tells a new app it may show the newest from its own copy); with none, the line is empty.
     const lastEncrypted = !r.encrypted && !!newest?.enc_kind && !newest.deleted;
-    const plainId = lastEncrypted ? one(`SELECT m.id FROM messages m WHERE m.circle_id = ? AND m.enc_kind IS NULL AND m.id < ?
+    // Nor the old "messages are now end-to-end encrypted" note, which is no longer true.
+    const encNote = !r.encrypted && newest?.kind === 'system' && String(newest.body ?? '').startsWith('sys:{"k":"encrypted"');
+    const plainId = lastEncrypted || encNote ? one(`SELECT m.id FROM messages m WHERE m.circle_id = ? AND m.enc_kind IS NULL AND m.id < ?
+        AND NOT (m.kind = 'system' AND m.body LIKE 'sys:{"k":"encrypted"%')
         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?) ORDER BY m.id DESC LIMIT 1`, r.id, r.lastId, u.id)?.id as number | undefined : undefined;
-    const m = lastEncrypted ? (plainId ? msg(plainId) : undefined) : newest;
+    const m = lastEncrypted || encNote ? (plainId ? msg(plainId) : undefined) : newest;
     // An encrypted message shows no kind and no text: the server does not know them (the device remembers the last message it decrypted). A chat that switched to
     // encryption later still has readable messages from before: until a new one is sent, its newest is one of those and shows as it is.
     // Encryption switched off since: an old encrypted message is still one (the device that kept it shows its words).

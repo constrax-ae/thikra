@@ -22,7 +22,7 @@ import { typingLabel, useTyping } from './typing';
 import { RequestsSheet } from './Requests';
 import { ListsSheet, loadLists, type ChatListRow } from './Lists';
 import { plainText } from '../../core/format';
-import { isRtl, iso, locale, ltr, t, cardWord } from './i18n';
+import { isRtl, iso, locale, ltr, t, cardWord, systemText } from './i18n';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
 import { hasCamera, usePick, type Picked } from './Attach';
@@ -73,7 +73,8 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, on
   const who = enc ? (dp && dp.userId === meId ? t.you : '') : c.lastFromMe ? t.you : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
   const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : t.encNewMessage)
     : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo
-    : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind)) : plainText(c.lastText ?? '');
+    : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind))
+    : (c.lastText ?? '').startsWith('sys:') ? systemText(c.lastText) : plainText(c.lastText ?? '');   // a notice in words, as the web shows it
   const strong = unread && !c.muted;
   // My own last message says how far it got instead of saying "You:"; in a group, someone else's says whose it is.
   const mineLast = c.lastKind && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
