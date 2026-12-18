@@ -169,7 +169,7 @@ export function describeMessage(bytes: Uint8Array): MessageHeader | null {
  * A device joining by itself (an external commit) shows in the clear which chat, which epoch and WHO is joining (its signed leaf). The server
  * uses this to accept it only for the poster's own device. Null for anything else.
  */
-export function describeExternalCommit(bytes: Uint8Array): { groupId: string; epoch: number; identity: string } | null {
+export function describeExternalCommit(bytes: Uint8Array): { groupId: string; epoch: number; identity: string; signaturePublicKey: Uint8Array } | null {
   try {
     const m = decodeStrict(bytes);
     if (!m || m.wireformat !== 'mls_public_message') return null;
@@ -177,7 +177,8 @@ export function describeExternalCommit(bytes: Uint8Array): { groupId: string; ep
     if (c.sender.senderType !== 'new_member_commit' || c.contentType !== 'commit' || c.authenticatedData.length !== 0) return null;
     const leaf = (c as any).commit?.path?.leafNode;
     if (!leaf || leaf.credential?.credentialType !== 'basic') return null;
-    return { groupId: dec.decode(c.groupId), epoch: Number(c.epoch), identity: dec.decode(leaf.credential.identity) };
+    if (!(leaf.signaturePublicKey instanceof Uint8Array)) return null;
+    return { groupId: dec.decode(c.groupId), epoch: Number(c.epoch), identity: dec.decode(leaf.credential.identity), signaturePublicKey: leaf.signaturePublicKey };
   } catch { return null; }
 }
 

@@ -1,7 +1,7 @@
 import { app } from '../app.ts';
 import { all, one, run } from '../db.ts';
 import { fromB64 } from '../../core/e2ee.ts';
-import { ENC_KINDS, MAX_CIPHERTEXT, externalProblem, headerProblem, isEncrypted, isWelcome, readBody } from '../lib/e2ee.ts';
+import { ENC_KINDS, MAX_CIPHERTEXT, externalProblem, headerProblem, inEncryption, isEncrypted, isWelcome, readBody } from '../lib/e2ee.ts';
 import { groupInfoEpoch } from '../../core/e2ee.ts';
 import { announce, announceUpdate, circleAccess, insertMessage, isFrozen, limited, mayPost, membership, tx } from '../lib/helpers.ts';
 import { blockedInDirect } from '../lib/moments.ts';
@@ -93,7 +93,7 @@ app.post('/api/circles/:id/e2ee/commits', async c => {
 // person's new or reinstalled phone can join by itself (the commit route above, as an external commit). Only for the chat's current epoch.
 app.put('/api/circles/:id/e2ee/groupinfo', async c => {
   const a = circleAccess(c);
-  if (!a) return c.json({ error: 'not_found' }, 404);
+  if (!a || !inEncryption(a.circleId, a.user.id)) return c.json({ error: 'not_found' }, 404);   // an invitation not yet accepted is not in the chat
   if (!refuseUnlessEncrypted(a.circleId)) return c.json({ error: 'not_encrypted' }, 409);
   if (await limited(`e2ee-ginfo:${a.user.id}`, 120, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
   const b = await readBody(c);
@@ -112,7 +112,7 @@ app.put('/api/circles/:id/e2ee/groupinfo', async c => {
 });
 app.get('/api/circles/:id/e2ee/groupinfo', c => {
   const a = circleAccess(c);
-  if (!a) return c.json({ error: 'not_found' }, 404);
+  if (!a || !inEncryption(a.circleId, a.user.id)) return c.json({ error: 'not_found' }, 404);
   if (!refuseUnlessEncrypted(a.circleId)) return c.json({ error: 'not_encrypted' }, 409);
   const r = one('SELECT g.epoch, g.data FROM e2ee_group_info g JOIN circles ci ON ci.id = g.circle_id WHERE g.circle_id = ? AND g.epoch = ci.e2ee_epoch', a.circleId);
   return r ? c.json({ epoch: r.epoch, groupInfo: toBase64(r.data) }) : c.json({ error: 'not_found' }, 404);

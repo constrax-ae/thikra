@@ -1153,3 +1153,96 @@ test('self-join is only for a device of a person in the chat: a stranger cannot 
   await dx.sync(id).catch(() => undefined);
   assert.notEqual(await dx.status(id), 'ok');
 });
+
+// ---- self-join: the checks around it (18 Dec review) ----
+test('self-join: someone only INVITED to a group (not accepted) cannot put a device in, and cannot stall the group', async () => {
+  const o = await person('مالك'), m = await person('عضو'), x = await person('مدعو');
+  const [dO, dM] = [await device(o), await device(m)];
+  const id = await group(o, [m]);
+  await dO.startChat(id); await dO.sendText(id, 'one'); await dM.history(id);
+  const inv = await call(o.cookie, `/api/circles/${id}/members`, 'POST', { phones: [x.phone] });
+  assert.deepEqual(inv.json.invited.map((p: any) => p.id), [x.id], 'the stranger is invited, not in');
+  const dX = await device(x, 'invited phone');
+  await dX.sync(id).catch(() => undefined);
+  assert.notEqual(await dX.status(id), 'ok', 'an invitation is not a way in');
+  assert.equal((await call(x.cookie, `/api/circles/${id}/e2ee/groupinfo`)).status, 404, 'nor is the "how to join" shown to them');
+  await dO.sendText(id, 'two');
+  assert.equal(texts(await dM.history(id)).at(-1), 'two', 'the group goes on working');
+  assert.equal(await dM.status(id), 'ok');
+});
+
+test('self-join, a tampered app against the server: not for an invited person, not with a key the device did not register, not for somebody else', async () => {
+  const core = await import('../core/e2ee.ts');
+  const o = await person('مالك'), m = await person('عضو'), x = await person('مدعو');
+  const [dO, dM] = [await device(o), await device(m)];
+  const id = await group(o, [m]);
+  await dO.startChat(id); await dM.history(id);
+  await call(o.cookie, `/api/circles/${id}/members`, 'POST', { phones: [x.phone] });
+  const dX = await device(x, 'invited phone');
+  const info = core.fromB64((await call(o.cookie, `/api/circles/${id}/e2ee/groupinfo`)).json.groupInfo);
+  const epoch = (await call(o.cookie, `/api/circles/${id}/e2ee`)).json.epoch as number;
+  const post = (who: P, dev: number, commit: Uint8Array) => call(who.cookie, `/api/circles/${id}/e2ee/commits`, 'POST', { device: dev, epoch: epoch + 1, commit: core.toB64(commit), welcomes: [] });
+  // 1. the invited person, with a genuine device of theirs and the join package handed to them by hand
+  const idX = await core.newDeviceIdentity();
+  const [kx] = await core.newKeyPackages(x.id, dX.deviceId, 1, idX);
+  assert.equal((await post(x, dX.deviceId, (await core.joinExternal(info, kx)).commit)).status, 400);
+  // 2. a real member's device, but with a key that device never registered
+  const [kFake] = await core.newKeyPackages(m.id, dM.deviceId, 1, await core.newDeviceIdentity());
+  assert.equal((await post(m, dM.deviceId, (await core.joinExternal(info, kFake)).commit)).status, 400);
+  // 3. a member posting a join in somebody else's name
+  const [kOther] = await core.newKeyPackages(o.id, dO.deviceId, 1, await core.newDeviceIdentity());
+  assert.equal((await post(m, dM.deviceId, (await core.joinExternal(info, kOther)).commit)).status, 400);
+  assert.equal((await call(o.cookie, `/api/circles/${id}/e2ee`)).json.epoch, epoch, 'none of them moved the chat');
+  await dO.sendText(id, 'still fine');
+  assert.equal(texts(await dM.history(id)).at(-1), 'still fine');
+});
+
+test('self-join in a group of three: one reinstalls while the other two are away, writes at once, and both read it when they come back', async () => {
+  const a = await person('أ'), b = await person('ب'), c = await person('ج');
+  const [da, db, dc] = [await device(a), await device(b), await device(c)];
+  const id = await group(a, [b, c]);
+  await da.startChat(id); await da.sendText(id, 'hello all'); await db.history(id); await dc.history(id);
+  await call(c.cookie, `/api/keys/devices/${dc.deviceId}`, 'DELETE');
+  const dc2 = await device(c, 'new phone');
+  await dc2.sendText(id, 'back on a new phone');
+  assert.equal(texts(await da.history(id)).at(-1), 'back on a new phone');
+  assert.equal(texts(await db.history(id)).at(-1), 'back on a new phone');
+  await db.sendText(id, 'welcome back');
+  assert.equal(texts(await dc2.history(id)).at(-1), 'welcome back');
+  assert.equal(texts(await da.history(id)).at(-1), 'welcome back');
+});
+
+test('self-join twice in a row (reinstalled, then reinstalled again) with the other person away the whole time', async () => {
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await db.history(id);
+  await call(b.cookie, `/api/keys/devices/${db.deviceId}`, 'DELETE');
+  const db2 = await device(b, 'second');
+  await db2.sendText(id, 'from the second');
+  await call(b.cookie, `/api/keys/devices/${db2.deviceId}`, 'DELETE');
+  const db3 = await device(b, 'third');
+  await db3.sendText(id, 'from the third');
+  assert.deepEqual(texts(await da.history(id)).slice(-2), ['from the second', 'from the third']);
+  await da.sendText(id, 'got both');
+  assert.equal(texts(await db3.history(id)).at(-1), 'got both');
+});
+
+test('a chat from before this update (nobody has left a "how to join" yet): the new phone waits, and is in as soon as the other person opens the app once', async () => {
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await db.history(id);
+  run('DELETE FROM e2ee_group_info WHERE circle_id = ?', id);   // as on a server just updated
+  await call(b.cookie, `/api/keys/devices/${db.deviceId}`, 'DELETE');
+  const db2 = await device(b, 'new iPhone');
+  await assert.rejects(db2.sendText(id, 'too early'), (e: any) => e?.code === 'not_ready');   // the phone app keeps it waiting with a clock
+  await da.syncAll();                                                                        // the other person only opens the app
+  await db2.sendText(id, 'now it goes');
+  assert.equal(texts(await da.history(id)).at(-1), 'now it goes');
+  // and from then on the chat has its "how to join", so the next new phone needs nobody
+  await call(b.cookie, `/api/keys/devices/${db2.deviceId}`, 'DELETE');
+  const db3 = await device(b, 'another');
+  await db3.sendText(id, 'at once');
+  assert.equal(texts(await da.history(id)).at(-1), 'at once');
+});

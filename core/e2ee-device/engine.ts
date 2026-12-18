@@ -330,6 +330,8 @@ export class E2ee {
    * the devices the person really has (the same check as any added device), and the server takes it only for the poster's own device.
    */
   private async selfJoin(circle: number, dir: Dir): Promise<Group | null> {
+    // Only a device the chat's directory lists (with this very key) belongs in it: an invitation not yet accepted lists none.
+    if (!dir.devices.some(d => d.userId === this.userId && d.deviceId === this.deviceId && d.identityKey === this.dev!.publicKey)) return null;
     const info = await this.net.json<{ epoch: number; groupInfo: string }>('GET', `/circles/${circle}/e2ee/groupinfo`).catch(() => null);
     if (!info || info.epoch !== dir.epoch) return null;   // none yet, or out of date: a member leaves a fresh one, and this tries again
     const own = (await this.packages())[0];

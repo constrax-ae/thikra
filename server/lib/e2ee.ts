@@ -65,8 +65,17 @@ export function headerProblem(bytes: Uint8Array, circleId: number, epoch: number
 }
 export const isWelcome = (bytes: Uint8Array) => describeMessage(bytes)?.wireformat === 'mls_welcome';
 /**
- * A device joining a chat by itself (an external commit, sent in the clear): accepted only when it is the poster's OWN device joining THIS chat
- * from the epoch the chat is in. Every member's device then checks the newcomer against the devices the person really has. Null when fine.
+ * Whose devices belong in a chat's encryption (the rule of GET /api/circles/:id/e2ee): a person really in it. In a group an invitation not yet
+ * accepted is NOT in it; a one-to-one chat counts whatever its state.
+ */
+export const inEncryption = (circleId: number, userId: number): boolean => !!one(
+  `SELECT 1 FROM circle_members m JOIN circles ci ON ci.id = m.circle_id
+    WHERE m.circle_id = ? AND m.user_id = ? AND ci.deleted_at IS NULL AND (ci.kind = 'direct' OR m.request = 0)`, circleId, userId);
+/**
+ * A device joining a chat by itself (an external commit, sent in the clear): accepted only when it is the poster's OWN device, with the very key
+ * that device registered, joining THIS chat from the epoch the chat is in, and the poster is really in the chat (an invitation is not enough).
+ * These are the checks every member's device makes too: the server makes them first so that a join the members would refuse never enters the
+ * chat's history (where it would stop the chat for everyone). Null when fine.
  */
 export function externalProblem(bytes: Uint8Array, circleId: number, epoch: number, userId: number, deviceId: number): string | null {
   const x = describeExternalCommit(bytes);
@@ -74,6 +83,9 @@ export function externalProblem(bytes: Uint8Array, circleId: number, epoch: numb
   if (x.groupId !== `c${circleId}`) return 'wrong_group';
   if (x.epoch !== epoch) return 'wrong_epoch';
   if (x.identity !== identityName(userId, deviceId)) return 'not_own_device';
+  if (!inEncryption(circleId, userId)) return 'not_in_chat';
+  const key = one('SELECT identity_key AS k FROM e2ee_devices WHERE id = ? AND user_id = ? AND revoked_at IS NULL', deviceId, userId)?.k as Uint8Array | undefined;
+  if (!key || Buffer.compare(Buffer.from(key), Buffer.from(x.signaturePublicKey)) !== 0) return 'wrong_key';
   return null;
 }
 
