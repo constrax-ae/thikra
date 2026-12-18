@@ -6,6 +6,7 @@ import { api, ApiError } from '../api';
 import { live } from '../live';
 import { memoryKv, openDeviceKv } from './kv';
 import { createE2ee, NetError, type E2ee, type Net } from './engine';
+import { resetKnownEncrypted } from './known';
 
 export type { E2ee };
 export { E2eeError, NetError } from './engine';
@@ -60,8 +61,12 @@ export function startE2ee(userId: number, showPreview: () => boolean = () => tru
     const kv = await openDeviceKv(userId);
     e2ee.useKv(kv);
     keptOpen = true;
-    const ok = await e2ee.ready().catch(() => false);
-    enabled = ok; switchedOff = !ok; bump();
+    let unreachable = false;
+    const ok = await e2ee.ready().catch(() => { unreachable = true; return false; });
+    // The server answered that encryption is off: chats this browser remembers as encrypted are ordinary chats now, so its
+    // guard against readable text in them (known.ts, guardPlain) is lifted. A connection problem is not "off".
+    if (!ok && !unreachable) resetKnownEncrypted();
+    enabled = ok; switchedOff = !ok && !unreachable; bump();
     if (ok) e2ee.syncAll().catch(() => undefined);
     return ok;
   })();
