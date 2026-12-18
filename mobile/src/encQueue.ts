@@ -10,6 +10,10 @@ import { getE2ee, onChatChange } from './e2ee';
 
 export interface Waiting {
   cid: string; circle: number; body: string; replyTo: number | null; mentions: number[]; at: number; failed?: boolean;
+  /** Sent: the message's id on the server. The bubble stays (as sent) until the chat has loaded that message, so it never blinks out. */
+  sentId?: number; sentAt?: number;
+  /** Refusals that were not "still joining": a few are normal at the moment this phone is added, so it says failed only after several. */
+  tries?: number;
   /** A contact, a place, a sticker: sent inside the message. */
   card?: Record<string, unknown>;
   /** Photos, videos, files: already read and given their previews, encrypted when they go. `shown` is what the bubble draws meanwhile. */
@@ -34,7 +38,7 @@ export function queueEncrypted(w: Omit<Waiting, 'at'>) {
 }
 
 /** Tap on a failed one: try it again. */
-export function retryWaiting(cid: string) { const w = items.find(x => x.cid === cid); if (w) { w.failed = false; tell(w.circle); start(); void tryAll(); } }
+export function retryWaiting(cid: string) { const w = items.find(x => x.cid === cid); if (w) { w.failed = false; w.tries = 0; tell(w.circle); start(); void tryAll(); } }
 export function dropWaiting(cid: string) { const i = items.findIndex(x => x.cid === cid); if (i >= 0) { const [w] = items.splice(i, 1); tell(w.circle); } }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -55,19 +59,23 @@ async function tryAll() {
   busy = true;
   try {
     for (const w of [...items]) {
+      if (w.sentId) { if (Date.now() - (w.sentAt ?? 0) > 20_000) dropWaiting(w.cid); continue; }   // sent: the chat swaps it for the real one
       if (w.failed) continue;
-      if (items.some(x => x.circle === w.circle && x.at < w.at && !x.failed)) continue;   // an older one in the same chat goes first
+      if (items.some(x => x.circle === w.circle && x.at < w.at && !x.failed && !x.sentId)) continue;   // an older one in the same chat goes first
       try {
-        if (w.files?.length) await e2ee.sendMedia(w.circle, w.files, w.body, { cid: w.cid, replyTo: w.replyTo, viewOnce: !!w.viewOnce });
-        else await e2ee.sendText(w.circle, w.body, { cid: w.cid, replyTo: w.replyTo, mentions: w.mentions, ...(w.card ? { card: w.card as never } : {}) });
-        dropWaiting(w.cid);
+        const r = w.files?.length
+          ? await e2ee.sendMedia(w.circle, w.files, w.body, { cid: w.cid, replyTo: w.replyTo, viewOnce: !!w.viewOnce })
+          : await e2ee.sendText(w.circle, w.body, { cid: w.cid, replyTo: w.replyTo, mentions: w.mentions, ...(w.card ? { card: w.card as never } : {}) });
+        w.sentId = r.id; w.sentAt = Date.now(); w.files = undefined;   // the bytes are not needed any more
+        tell(w.circle);
       } catch (e) {
         const code = (e as { code?: string })?.code ?? '';
-        if (!JOINING.has(code)) { w.failed = true; tell(w.circle); }
+        // The same id is sent each time, so a try that reached the server is never stored twice.
+        if (!JOINING.has(code) && (w.tries = (w.tries ?? 0) + 1) >= 4) { w.failed = true; tell(w.circle); }
       }
     }
   } finally {
     busy = false;
-    if (!items.some(w => !w.failed)) stop();
+    if (!items.some(w => !w.failed && !w.sentId)) stop();
   }
 }

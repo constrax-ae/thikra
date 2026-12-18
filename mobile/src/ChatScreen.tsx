@@ -19,7 +19,7 @@ import { discard as discardUpload, retry as retryUpload, useUploads } from './up
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
 import { gifFile } from './media';
-import { JOINING, onWaiting, queueEncrypted, retryWaiting, waitingIn } from './encQueue';
+import { dropWaiting, JOINING, onWaiting, queueEncrypted, retryWaiting, waitingIn } from './encQueue';
 import { ContactSheet, LinkCard, LocationSheet, previewsOn, useLinkPreview } from './Cards';
 import { LockGate, useChatLock, useLockFlow } from './ChatLockUi';
 import { chatLock } from './chatLock';
@@ -352,10 +352,16 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     if (!enc) return;
     return onWaiting(c => { if (c !== chat.id) return; setOutboxTick(n => n + 1); void reload(); });
   }, [enc, chat.id, reload]);
+  // Once the chat holds the real message, the waiting copy is let go.
+  useEffect(() => {
+    if (!enc) return;
+    for (const w of waitingIn(chat.id)) if (w.sentId && msgs.some(m => m.id === w.sentId)) dropWaiting(w.cid);
+  }, [enc, chat.id, msgs]);
   const waiting = useMemo<Msg[]>(() => {
-    if (enc) return waitingIn(chat.id).map((w, n) => ({
+    // A sent one stays, as sent, until the chat has its real message; then only the real one is shown (no gap, no double).
+    if (enc) return waitingIn(chat.id).filter(w => !(w.sentId && msgs.some(m => m.id === w.sentId))).map((w, n) => ({
       id: -(n + 1), cid: w.cid, userId: me.id, author: me.name, kind: 'text' as const, body: w.body, deleted: 0,
-      createdAt: new Date(w.at).toISOString(), replyToId: w.replyTo, pending: !w.failed, failed: w.failed ? 'send' : undefined,
+      createdAt: new Date(w.at).toISOString(), replyToId: w.replyTo, pending: !w.failed && !w.sentId, failed: w.failed ? 'send' : undefined,
       ...(w.card ? { card: w.card } : {}),
       ...(w.shown ? { attachments: w.shown.map((f, i) => ({ id: -3000 - n * 10 - i, kind: f.kind, name: f.name, w: f.w ?? null, h: f.h ?? null, thumb: null, localUri: f.uri })) } : {}),
     }) as Msg);
