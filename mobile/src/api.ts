@@ -17,7 +17,8 @@ export const sessionCookie = () => cookie;
  * iOS leaves alone; the server accepts whichever of the two is valid.
  */
 export const sessionHeaders = (): Record<string, string> | undefined =>
-  (cookie && !web ? { cookie, 'x-thikra-session': cookie.slice(cookie.indexOf('=') + 1) } : undefined);
+  // x-thikra-kept: this app reads old encrypted messages from its own copy (encryption switched off); an older build does not say it.
+  (cookie && !web ? { cookie, 'x-thikra-session': cookie.slice(cookie.indexOf('=') + 1), 'x-thikra-kept': '1' } : undefined);
 /** The session from memory, or from secure storage if memory lost it. */
 async function ensureSession() {
   if (!cookie && !web) { try { cookie = await SecureStore.getItemAsync(KEY); } catch { /* none */ } }

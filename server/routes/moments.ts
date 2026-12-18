@@ -1,27 +1,28 @@
 import { isAdts } from '../../core/aac-join.ts';
 import { AUDIO_ALIAS, AUDIO_MIME, MAX_AUDIO, afterMessage, blockedInDirect, cleanWaveform, isFile, clampPage, messagesAfter, messagesBefore, messagesChanged, messagesSince, sendText } from '../lib/moments.ts';
 import { analyze } from '../lib/messages.ts';
-import { announce, circleAccess, insertMessage, isFrozen, mayPost } from '../lib/helpers.ts';
+import { announce, circleAccess, forOldApps, insertMessage, isFrozen, mayPost } from '../lib/helpers.ts';
 import { app } from '../app.ts';
 import { blobs } from '../storage.ts';
-import { one, run } from '../db.ts';
+import { one, run, type Row } from '../db.ts';
 import { isEncrypted } from '../lib/e2ee.ts';
 import { MAX_TEXT } from '../../core/format.ts';
 
 app.get('/api/circles/:id/messages', c => {
   const a = circleAccess(c);
   if (!a) return c.json({ error: 'not_found' }, 404);
-  if (c.req.query('after_rev') !== undefined) return c.json(messagesChanged(a.circleId, a.user.id, Number(c.req.query('after_rev')) || 0));
-  if (c.req.query('after_seq') !== undefined) return c.json(messagesSince(a.circleId, a.user.id, Number(c.req.query('after_seq')) || 0));
+  const old = (rows: Row[]) => forOldApps(c, a.circleId, rows);   // a phone app from before encryption was switched off
+  if (c.req.query('after_rev') !== undefined) return c.json(old(messagesChanged(a.circleId, a.user.id, Number(c.req.query('after_rev')) || 0)));
+  if (c.req.query('after_seq') !== undefined) return c.json(old(messagesSince(a.circleId, a.user.id, Number(c.req.query('after_seq')) || 0)));
   // Scrolling up through history: `before_seq` is the seq of the oldest message the screen holds; pages of 50 unless `limit` says otherwise.
   const before = c.req.query('before_seq');
   if (before !== undefined) {
     const seq = Number(before);
     if (!Number.isInteger(seq) || seq < 1) return c.json({ error: 'invalid_value' }, 400);
-    return c.json(messagesBefore(a.circleId, a.user.id, seq, clampPage(c.req.query('limit') ?? undefined)));
+    return c.json(old(messagesBefore(a.circleId, a.user.id, seq, clampPage(c.req.query('limit') ?? undefined))));
   }
   const limit = c.req.query('limit');
-  return c.json(messagesAfter(a.circleId, a.user.id, Number(c.req.query('after') ?? 0) || 0, limit === undefined ? undefined : clampPage(limit)));
+  return c.json(old(messagesAfter(a.circleId, a.user.id, Number(c.req.query('after') ?? 0) || 0, limit === undefined ? undefined : clampPage(limit))));
 });
 app.post('/api/circles/:id/messages', async c => {
   const a = circleAccess(c);

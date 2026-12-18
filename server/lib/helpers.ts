@@ -98,6 +98,17 @@ export function insertMessage(n: NewMessage): { id: number; seq: number; duplica
  * Add what a client needs to draw a message beyond its own row: the quoted message (reply) and the reactions.
  * Ticks are NOT here: they come from each member's watermarks (see markDelivered / markRead), as in WhatsApp's "up to here".
  */
+/**
+ * Encryption switched off, and the request comes from a phone app built before that (it does not send x-thikra-kept): it
+ * cannot read old encrypted messages from its own copy, and it would draw each one, and each hidden reaction or edit record,
+ * as an empty bubble. It gets them the way it already understands: hidden records left out, old messages marked unreadable.
+ * Browsers always run the current web app, so only the phone apps are asked.
+ */
+export function forOldApps(c: { req: { header: (name: string) => string | undefined } }, circleId: number, rows: Row[]): Row[] {
+  if (!c.req.header('x-thikra-session') || c.req.header('x-thikra-kept') === '1' || isEncrypted(circleId) || !rows.some(r => r.encKind)) return rows;
+  return rows.filter(r => r.encKind !== 'ctl' && r.encKind !== 'edit')
+    .map(r => (r.encKind ? { ...r, ciphertext: undefined, body: '', undecryptable: true } : r));
+}
 export function decorate(circleId: number, rows: Row[]): Row[] {
   if (!rows.length) return rows;
   // Encryption switched off (lib/e2ee.ts, turnEncryptionOff): the chat is an ordinary one now. What was sent while it was

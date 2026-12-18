@@ -1341,3 +1341,29 @@ test('encryption switched off: a run of old messages this device never had becom
   assert.equal(systemText(out[2].body, en), "An older message was end-to-end encrypted and can't be shown on this device");
   assert.match(systemText(out[0].body, dict.ar as any), /^3 رسائل أقدم/);
 });
+
+test('encryption switched off: a phone build from before (no x-thikra-kept) gets old messages as unreadable and no hidden records; the new phone and the web get everything', async () => {
+  const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
+  const a = await person('قديم'), b = await person('جديد');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id);
+  const sent = await da.sendText(id, 'old words');
+  await db.history(id);
+  await db.react(id, sent.id, '👍');
+  const before = process.env.THIKRA_E2EE;
+  process.env.THIKRA_E2EE = '0';
+  try {
+    turnEncryptionOff();
+    const token = b.cookie.slice(b.cookie.indexOf('=') + 1);
+    const get = async (extra: Record<string, string>) => (await (await app.request(`/api/circles/${id}/messages?after=0&limit=50`, { headers: { cookie: b.cookie, ...extra } })).json() as any[]).filter(m => m.kind !== 'system');
+    const build5 = await get({ 'x-thikra-session': token });
+    assert.equal(build5.length, 1, 'no empty bubble for the hidden reaction record');
+    assert.equal(build5[0].undecryptable, true);
+    assert.equal(build5[0].ciphertext, undefined);
+    const build6 = await get({ 'x-thikra-session': token, 'x-thikra-kept': '1' });
+    assert.equal(build6.length, 2, 'the new phone gets the old message and its reaction record, to read from its own copy');
+    assert.ok(build6.every(m => m.ciphertext));
+    assert.equal((await get({})).length, 2, 'the web too');
+  } finally { process.env.THIKRA_E2EE = before; }
+});
