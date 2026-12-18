@@ -27,6 +27,7 @@ import './lib/pin.ts';
 import './lib/circles.ts';
 import './lib/storage.ts';
 import './lib/messages.ts';
+import { turnEncryptionOff } from './lib/e2ee.ts';
 import './lib/moments.ts';
 import './lib/attachments.ts';
 import './lib/albums.ts';
@@ -167,6 +168,9 @@ export function startServer(port: number, onListening?: (port: number) => void, 
 if (process.env.THIKRA_NO_LISTEN !== '1') {
   const mode = startupMode(process.env, smsInfo().provider);
   console.log(mode.line);
+  // Encryption switched off: the chats that were encrypted become ordinary chats (lib/e2ee.ts).
+  const plain = turnEncryptionOff();
+  if (plain) console.log(`[e2ee] encryption is off: ${plain} encrypted chats are ordinary chats again`);
   startServer(Number(process.env.PORT ?? 8787), p => console.log(`Tamtim API on http://localhost:${p}`), mode.localOnly ? '127.0.0.1' : undefined);
 }
 

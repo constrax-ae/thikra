@@ -1135,12 +1135,16 @@ export class E2ee {
    * Rows as the server lists them (or pushes them) -> messages the screen can draw. System lines pass through; deleted and expired messages lose their copy on this device;
    * a message that cannot be read here comes back marked `undecryptable`; control messages (edit, reaction, vote) are applied and update the messages they are about.
    */
-  async decryptRows(circle: number, rows: Row[]): Promise<Message[]> {
+  async decryptRows(circle: number, rows: Row[], o: { offline?: boolean } = {}): Promise<Message[]> {
     return this.lock(circle, async () => {
       const sorted = [...rows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.id - b.id);
       const need = sorted.some(r => r.ciphertext && !r.deleted && !r.expired);
       let g: Group | null = null;
-      if (need) {
+      // Offline: encryption has been switched off on the server, and the chat is an ordinary one now. What was sent while it
+      // was encrypted is read from what this device kept (its decrypted copies, and its keys for what had not been opened
+      // yet), with no call to the server: nothing is lost on a phone that could read it, and nothing new is asked for.
+      if (need && o.offline) g = await this.load(circle, null);
+      else if (need) {
         g = await this.load(circle, null);
         const top = Math.max(0, ...sorted.map(r => (typeof r.epoch === 'number' ? r.epoch : 0)));
         if (!g || top > core.epochOf(g)) {
@@ -1148,7 +1152,7 @@ export class E2ee {
           catch (e) { if (!(e instanceof E2eeError) && !(e instanceof NetError)) throw e; g = g ?? await this.load(circle, null); }
         }
       }
-      if (g && need) {
+      if (g && need && !o.offline) {
         const firstSeq = Math.min(...sorted.filter(r => r.ciphertext && !r.deleted && !r.expired).map(r => r.seq ?? Infinity));
         if (Number.isFinite(firstSeq)) g = await this.catchUp(circle, g, firstSeq);   // older messages first, so no key is skipped over
       }
@@ -1157,7 +1161,7 @@ export class E2ee {
       const unreadable = async (row: Row) => {
         const before = typeof row.epoch === 'number' && typeof joinedAt === 'number' && row.epoch < joinedAt;   // sent before this device was in the chat: it never can
         const tries = (await getJson<number>(this.kv, `${PREFIX.fail}${circle}:${row.id}`)) ?? 0;
-        return { ...(row as any), body: '', encrypted: true, undecryptable: true, waiting: !before && tries < 5, attachments: [], card: null, poll: null } as Message;
+        return { ...(row as any), body: '', encrypted: true, undecryptable: true, waiting: !o.offline && !before && tries < 5, attachments: [], card: null, poll: null } as Message;
       };
       let ledChanged = false;
       const gone = new Set((await getJson<number[]>(this.kv, `gone:${circle}`)) ?? []);

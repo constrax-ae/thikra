@@ -35,7 +35,7 @@ import { forget as forgetReminder, remind, useReminders, JUMP_KEY, JUMP_EVENT } 
 import { unreadMark } from './unread.ts';
 import { MAX_TEXT, plainText, toggleMark, type Style } from '../../core/format';
 import type { UploadFile } from './uploads';
-import { useE2ee, openDirect, onChatChange, E2eeError, NetError } from './e2ee';
+import { useE2ee, openDirect, onChatChange, E2eeError, NetError, encryptionOff, keptReader } from './e2ee';
 import { circleCache, pageCache, firstPage, prefetchMessages, PAGE } from './chatCache';
 import { isKnownEncrypted } from './e2ee/known';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
@@ -492,14 +492,22 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   useEffect(() => setRequestOpen(!!circle.request), [circle.id, circle.request]);
   const { t, lang } = useI18n();
   const agentReason = useAgentReason();
-  const enc = !!circle.encrypted || isKnownEncrypted(circle.id);   // a server cannot talk this device out of a chat it knows is encrypted
+  // A server cannot talk this device out of a chat it knows is encrypted, unless encryption has been switched off for everyone (encryptionOff).
+  const enc = !!circle.encrypted || (isKnownEncrypted(circle.id) && !encryptionOff());
   const { e2ee } = useE2ee();
   const encReady = !enc || !!e2ee;
   const [encState, setEncState] = useState<'ok' | 'stuck' | 'waiting' | 'not_member'>('ok');
   const [encWhy, setEncWhy] = useState<string | null>(null);
   const [encBusy, setEncBusy] = useState(false);
   /** Rows from the server -> messages to draw. In an encrypted chat they are decrypted here (and control messages applied); in any other chat they pass through untouched. */
-  const dec = useCallback((rows: Message[]): Promise<Message[]> => (enc && e2ee ? e2ee.decryptRows(circle.id, rows as any) : Promise.resolve(rows)), [enc, e2ee, circle.id]);
+  const dec = useCallback(async (rows: Message[]): Promise<Message[]> => {
+    if (enc && e2ee) return e2ee.decryptRows(circle.id, rows as any);
+    if (!rows.some(r => (r as any).encKind)) return rows;
+    // Encryption switched off: what was sent while this chat was encrypted is read from what this browser kept.
+    const kept = keptReader();
+    if (kept) return kept.decryptRows(circle.id, rows as any, { offline: true });
+    return rows.filter(r => !['ctl', 'edit'].includes((r as any).encKind)).map(r => ((r as any).encKind ? { ...r, undecryptable: true } : r));
+  }, [enc, e2ee, circle.id]);
   /** What an encryption mistake says to the person. */
   const encFail = useCallback((err: unknown) => {
     const code = err instanceof E2eeError || err instanceof NetError ? err.code : 'generic';

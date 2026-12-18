@@ -948,6 +948,7 @@ export function ChatWelcome({ empty }: { empty?: boolean } = {}) {
   const { t } = useI18n();
   // A browser just signed in and not linked yet: WhatsApp Web's QR code first, so the encrypted chats open with their messages.
   const link = useNeedsLink();
+  const { on: e2eeOn } = useE2ee();
   const [later, setLater] = useState(false);
   if (link.needed && !later && !empty) return (
     <div className="h-full overflow-y-auto bg-paper flex items-center justify-center px-6 py-10">
@@ -967,10 +968,13 @@ export function ChatWelcome({ empty }: { empty?: boolean } = {}) {
           <div className="w-full pt-4"><FeatureList layout="row" /></div>
         </div>
       </div>
-      {/* The promise that belongs at the foot of an empty conversation pane, where this kind of app keeps it. */}
-      <p className="shrink-0 pb-6 flex items-center justify-center gap-2 text-caption text-muted">
-        <Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.whatPrivate}
-      </p>
+      {/* The promise that belongs at the foot of an empty conversation pane, where this kind of app keeps it: only while
+          encryption is on (with it switched off it would not be true). */}
+      {e2eeOn && (
+        <p className="shrink-0 pb-6 flex items-center justify-center gap-2 text-caption text-muted">
+          <Icon name="lock" className="w-3.5 h-3.5 shrink-0" />{t.e2ee.whatPrivate}
+        </p>
+      )}
     </div>
   );
 }

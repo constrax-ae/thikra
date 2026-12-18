@@ -1246,3 +1246,40 @@ test('a chat from before this update (nobody has left a "how to join" yet): the 
   await db3.sendText(id, 'at once');
   assert.equal(texts(await da.history(id)).at(-1), 'at once');
 });
+
+test('encryption switched off: the chat becomes an ordinary one, old messages stay readable where they were read, a new device sees them as unreadable (not waiting), and plain messages flow', async () => {
+  const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id);
+  const sent = await da.sendText(id, 'secret before the switch');
+  await db.history(id);
+  await db.react(id, sent.id, '👍');
+  const fresh = await device(b);   // a phone signed in afterwards, before the switch: it never had the message
+  const before = process.env.THIKRA_E2EE;
+  process.env.THIKRA_E2EE = '0';
+  try {
+    assert.ok(turnEncryptionOff() >= 1);
+    assert.equal((await call(b.cookie, '/api/circles')).json.find((c: any) => c.id === id).encrypted, false, 'an ordinary chat now');
+    const rows = (await call(b.cookie, `/api/circles/${id}/messages?after=0&limit=50`)).json as any[];
+    assert.ok(!rows.some(r => r.kind === 'system' && String(r.body).includes('"k":"encrypted"')), 'no "now encrypted" note');
+    // The phone that read it: still reads it, with the reaction, and asks the server for nothing about encryption.
+    const kept = (await db.decryptRows(id, rows, { offline: true })).filter(m => m.kind !== 'system');
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].body, 'secret before the switch');
+    assert.deepEqual(kept[0].reactions?.map((r: any) => r.e), ['👍']);
+    // The sender's phone too (its own copy).
+    assert.equal((await da.decryptRows(id, rows, { offline: true })).find(m => m.id === sent.id)?.body, 'secret before the switch');
+    // A device that never had it: unreadable, and not "waiting" (it never will arrive).
+    const lost = (await fresh.decryptRows(id, rows, { offline: true })).find(m => m.id === sent.id)!;
+    assert.equal(lost.undecryptable, true);
+    assert.equal(lost.waiting, false);
+    // New messages are plain.
+    const r = await call(b.cookie, `/api/circles/${id}/messages`, 'POST', { body: 'plain after the switch', client_msg_id: 'off-1' });
+    assert.ok(r.status < 300, `a plain message is accepted (${r.status})`);
+    const now = (await call(a.cookie, `/api/circles/${id}/messages?after=0&limit=50`)).json as any[];
+    assert.equal(now.filter(m => m.kind !== 'system').at(-1).body, 'plain after the switch');
+    assert.equal((await call(a.cookie, '/api/keys/status')).json.enabled, false, 'the apps are told encryption is off');
+  } finally { process.env.THIKRA_E2EE = before; }
+});

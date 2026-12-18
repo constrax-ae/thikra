@@ -26,7 +26,7 @@ export async function warmChat(id: number, encrypted: boolean): Promise<void> {
     const [c, rows] = await Promise.all([circleCache.get(id) ?? api<CircleDetail>(`/circles/${id}`), prefetchMessages(id)]);
     circleCache.set(id, c);
     if (pageCache.has(id)) return;
-    if (!encrypted) { pageCache.set(id, rows); return; }
+    if (!encrypted) { if (!rows.some(r => (r as any).encKind)) pageCache.set(id, rows); return; }   // old encrypted messages are read when the chat opens
     const e2ee = getE2ee();
     if (!e2ee) return;
     pageCache.set(id, await e2ee.decryptRows(id, rows as any) as Message[]);

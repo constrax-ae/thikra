@@ -100,6 +100,13 @@ export function insertMessage(n: NewMessage): { id: number; seq: number; duplica
  */
 export function decorate(circleId: number, rows: Row[]): Row[] {
   if (!rows.length) return rows;
+  // Encryption switched off (lib/e2ee.ts, turnEncryptionOff): the chat is an ordinary one now. What was sent while it was
+  // encrypted is handed out unchanged (a phone that kept its copy or its keys still shows it; see the engine's offline read);
+  // only the "messages in this chat are now end-to-end encrypted" note is left out, since it is no longer true.
+  if (!isEncrypted(circleId)) {
+    rows = rows.filter(r => !(r.kind === 'system' && String(r.body ?? '').startsWith('sys:{"k":"encrypted"')));
+    if (!rows.length) return rows;
+  }
   const ids = rows.map(r => r.id as number);
   const marks = ids.map(() => '?').join(',');
   const rx = all(`SELECT message_id, user_id, emoji FROM reactions WHERE message_id IN (${marks})`, ...ids);

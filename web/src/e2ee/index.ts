@@ -59,8 +59,9 @@ export function startE2ee(userId: number, showPreview: () => boolean = () => tru
   const ready = (async () => {
     const kv = await openDeviceKv(userId);
     e2ee.useKv(kv);
+    keptOpen = true;
     const ok = await e2ee.ready().catch(() => false);
-    enabled = ok; bump();
+    enabled = ok; switchedOff = !ok; bump();
     if (ok) e2ee.syncAll().catch(() => undefined);
     return ok;
   })();
@@ -101,7 +102,7 @@ export function startE2ee(userId: number, showPreview: () => boolean = () => tru
     })().catch(() => port.postMessage(null));
   };
   navigator.serviceWorker?.addEventListener('message', onSw);
-  current = { userId, e2ee, ready, stop() { off(); clearInterval(poll); document.removeEventListener('visibilitychange', onShow); navigator.serviceWorker?.removeEventListener('message', onSw); if (current?.userId === userId) { current = null; enabled = false; bump(); } } };
+  current = { userId, e2ee, ready, stop() { off(); clearInterval(poll); document.removeEventListener('visibilitychange', onShow); navigator.serviceWorker?.removeEventListener('message', onSw); if (current?.userId === userId) { current = null; enabled = false; switchedOff = false; keptOpen = false; bump(); } } };
   return e2ee;
 }
 /** Sign out: stop. The keys stay on this device (so signing in again keeps the chats); "forget this device" removes them. */
@@ -110,6 +111,14 @@ export function stopE2ee() { current?.stop(); }
 export async function forgetDevice(userId: number) { current?.stop(); const kv = await openDeviceKv(userId); await kv.wipe(); }
 
 export const getE2ee = (): E2ee | null => (enabled ? current?.e2ee ?? null : null);
+/**
+ * Encryption switched off on the server (it answered, without encryption). The chats are ordinary ones now, so a chat this
+ * browser remembers as encrypted is no longer held to that, and what was sent while it was encrypted is read from what this
+ * browser kept (keptReader + decryptRows(…, { offline: true })), with no call to the server.
+ */
+let switchedOff = false, keptOpen = false;
+export const encryptionOff = () => switchedOff;
+export const keptReader = (): E2ee | null => (keptOpen ? current?.e2ee ?? null : null);
 export const e2eeEnabled = () => enabled;
 /** Re-render when the engine becomes ready or something it keeps changed. */
 export function useE2ee(): { on: boolean; e2ee: E2ee | null } {

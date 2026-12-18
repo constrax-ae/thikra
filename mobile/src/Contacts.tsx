@@ -264,7 +264,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
       second: x.contactName && x.contactName !== x.name ? x.contactName : x.e164 }));
     const seen = new Set(fromBook.map(x => x.id));
     const fromTamtim = known.filter(x => !seen.has(x.id))
-      .map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt ?? null, e164: undefined, chatId: x.chatId, second: x.via || t.contacts.viaChat }));
+      .map(x => ({ id: x.id, name: x.name, avatarAt: x.avatarAt ?? null, e164: undefined, chatId: x.chatId, second: x.via || '' }));   // no "Private chat" line under a name (WhatsApp shows none)
     return [...fromBook, ...fromTamtim].sort((a, b) => a.name.localeCompare(b.name, locale()));
   }, [here, known]);
   const mine = useMemo(() => rows.filter(x => matches(q, x.name, x.second)), [rows, q]);

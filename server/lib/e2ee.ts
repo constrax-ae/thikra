@@ -8,6 +8,16 @@ import { publish } from '../live.ts';
 
 /** Part A is built but the app screens (part B) are not: until a server turns this on (THIKRA_E2EE=1) nothing can be created encrypted and nothing changes for anyone. */
 export const e2eeEnabled = () => process.env.THIKRA_E2EE === '1';
+/**
+ * Encryption switched off (THIKRA_E2EE not '1'): every chat that was encrypted becomes an ordinary chat again, so new
+ * messages are sent and read normally (over HTTPS) by every phone and browser, with no keys, devices or linking. What was
+ * sent while it was encrypted stays as it was (see decorate: shown as a message that cannot be read). Run at startup;
+ * harmless when there is nothing to do. Switching it back on later encrypts NEW chats only. Returns how many changed.
+ */
+export function turnEncryptionOff(): number {
+  if (e2eeEnabled()) return 0;
+  return Number(run('UPDATE circles SET encrypted = 0 WHERE encrypted = 1').changes);
+}
 /** Is this chat end-to-end encrypted? (A private chat or an ordinary group, chosen at creation. A family circle never is.) */
 export const isEncrypted = (circleId: number): boolean => one('SELECT encrypted FROM circles WHERE id = ?', circleId)?.encrypted === 1;
 /** Thrown when something tries to put readable text into an encrypted chat. The HTTP layer answers 409, the live gateway sends it as the error. */

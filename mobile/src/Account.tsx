@@ -164,7 +164,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
     devices: [t.linkedDevices, () => (
       <>
         {/* As WhatsApp: Link a device first, then the devices; the encryption details stay one row away, at the foot. */}
-        <LinkDevice />
+        {e2eeOn && <LinkDevice />}
         <SessionsPanel onSignedOut={onSignedOut} />
         {/* Also when this phone was removed on another device: My devices is where it starts fresh. */}
         {devicesRow && <Group><Row icon="key" label={t.e2ee.devicesTitle} sub={e2eeOn ? t.encPrivate : t.e2ee.startFresh} onPress={() => router.push('/devices')} /></Group>}

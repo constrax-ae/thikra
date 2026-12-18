@@ -80,7 +80,7 @@ export function startE2ee(userId: number): E2ee {
   const attempt = (): Promise<boolean> => {
     if (starting) return starting;
     starting = (async () => {
-      if (!kvOpen) { e2ee.useKv(await openDeviceKv(userId)); kvOpen = true; }
+      if (!kvOpen) { e2ee.useKv(await openDeviceKv(userId)); kvOpen = true; keptOpen = true; bump(); }
       problem = null;
       let offline = false;
       const ok = await e2ee.ready().catch((e: unknown) => {
@@ -122,7 +122,7 @@ export function startE2ee(userId: number): E2ee {
   current = {
     userId, e2ee,
     get ready() { return enabled ? Promise.resolve(true) : starting ?? ready; },
-    stop() { stopped = true; off(); clearInterval(poll); app.remove(); if (current?.userId === userId) { current = null; enabled = false; bump(); } },
+    stop() { stopped = true; keptOpen = false; off(); clearInterval(poll); app.remove(); if (current?.userId === userId) { current = null; enabled = false; bump(); } },
   };
   return e2ee;
 }
@@ -133,6 +133,13 @@ export function stopE2ee() { current?.stop(); }
 export async function forgetDevice(userId: number) { current?.stop(); await (await openDeviceKv(userId)).wipe(); }
 
 export const getE2ee = (): E2ee | null => (enabled ? current?.e2ee ?? null : null);
+/**
+ * Encryption switched off on the server: the engine does not start, but what this phone kept from the time a chat was
+ * encrypted (its decrypted copies and keys) is still here. This reads it, with no call to the server
+ * (`decryptRows(…, { offline: true })`), so old messages stay readable on the phone that could read them.
+ */
+let keptOpen = false;
+export const keptReader = (): E2ee | null => (keptOpen ? current?.e2ee ?? null : null);
 export const e2eeEnabled = () => enabled;
 export const e2eeProblem = (): string | null => (enabled ? null : problem);
 /**
