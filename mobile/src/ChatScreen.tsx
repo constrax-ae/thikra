@@ -30,7 +30,7 @@ import { Archive } from './Archive';
 import { ChatInfo, infoTitle, type InfoPage } from './ChatInfo';
 import { live } from './live';
 import { E2eeError, NetError, e2eeProblem, getE2ee, keptReader, onChatChange, openDirect, useE2ee } from './e2ee';
-import { collapseLocked } from '../../core/e2ee-device/view';
+import { hideLocked } from '../../core/e2ee-device/view';
 import { askConfirm } from './feedback';
 import { toast } from './feedback';
 import { typingLabel, useTyping } from './typing';
@@ -285,8 +285,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       const read = enc ? (await e2ee!.decryptRows(chat.id, rows as never)) as unknown as Msg[]
         : kept ? ((await kept.decryptRows(chat.id, rows as never, { offline: true })) as unknown as Msg[]).map(m => (m.encrypted && m.poll ? { ...m, poll: { ...m.poll, closed: true } } : m))   // an old encrypted poll can no longer take votes
         : (rows as Array<Msg & { encKind?: string }>).filter(r => !r.encKind || (r.encKind !== 'ctl' && r.encKind !== 'edit')).map(r => (r.encKind ? { ...r, undecryptable: true } as Msg : r));
-      // Encryption switched off: old encrypted messages this phone never had become one quiet notice per run, not a bubble each.
-      const all = enc ? read : collapseLocked(read);
+      // Encryption switched off: old encrypted messages this phone never had are not shown at all.
+      const all = enc ? read : hideLocked(read);
       setMsgs(all); if (!enc && !kept) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);   // read from the sealed store: never copied to plain storage
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);

@@ -41,11 +41,18 @@ app.get('/api/circles', c => {
      FROM circles c JOIN circle_members cm ON cm.circle_id = c.id AND cm.user_id = ? AND c.deleted_at IS NULL AND cm.request != 2   -- a declined request stays out of the list
      LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id`, u.id);
   const out: Row[] = rows.map(r => {
-    const m = r.lastId ? one(
+    const msg = (id: number) => one(
       `SELECT m.seq, m.body, m.transcript, m.kind, m.enc_kind, m.user_id, m.created_at, m.deleted_at IS NOT NULL AS deleted, us.name AS author,
               (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment,
               (SELECT k.type FROM message_cards k WHERE k.message_id = m.id AND k.type != 'link') AS card
-         FROM messages m LEFT JOIN users us ON us.id = m.user_id WHERE m.id = ?`, r.lastId) : undefined;
+         FROM messages m LEFT JOIN users us ON us.id = m.user_id WHERE m.id = ?`, id);
+    const newest = r.lastId ? msg(r.lastId) : undefined;
+    // Encryption switched off since: the newest is an old encrypted message. The line shows the newest readable one instead
+    // (lastEncrypted tells a new app it may show the newest from its own copy); with none, the line is empty.
+    const lastEncrypted = !r.encrypted && !!newest?.enc_kind && !newest.deleted;
+    const plainId = lastEncrypted ? one(`SELECT m.id FROM messages m WHERE m.circle_id = ? AND m.enc_kind IS NULL AND m.id < ?
+        AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?) ORDER BY m.id DESC LIMIT 1`, r.id, r.lastId, u.id)?.id as number | undefined : undefined;
+    const m = lastEncrypted ? (plainId ? msg(plainId) : undefined) : newest;
     // An encrypted message shows no kind and no text: the server does not know them (the device remembers the last message it decrypted). A chat that switched to
     // encryption later still has readable messages from before: until a new one is sent, its newest is one of those and shows as it is.
     // Encryption switched off since: an old encrypted message is still one (the device that kept it shows its words).
@@ -62,7 +69,7 @@ app.get('/api/circles', c => {
       ...rest, request: r.request === 1, encrypted: !!r.encrypted, locked: !!r.locked, mentioned: !!r.mentioned, pinned: !!r.pinnedAt && !r.locked, muted: !!r.muted, archived: !!r.archived, favourite: !!r.favourite, markedUnread: !!r.markedUnread,
       // A locked chat shows nothing of what was said: no text, no kind (the person asked for it to stay out of sight).
       lastMessage: m && !m.deleted && !r.locked ? (m.body || m.transcript || null) : null,   // kept for older clients
-      lastKind: r.locked ? null : lastKind, lastText: m && !m.deleted && !r.locked ? (m.body || m.transcript || '') : '', lastAt: m?.created_at ?? r.createdAt,
+      lastKind: r.locked ? null : lastKind, lastText: m && !m.deleted && !r.locked ? (m.body || m.transcript || '') : '', lastAt: newest?.created_at ?? r.createdAt, lastEncrypted: lastEncrypted && !r.locked,
       lastAuthor: m?.user_id && m.user_id !== u.id && !r.locked ? m.author : null, lastFromMe: !!m && m.user_id === u.id, lastTick,
     };
   });

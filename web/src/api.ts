@@ -48,7 +48,7 @@ export interface CircleSummary {
   locked: boolean; wallpaper?: string | null; disappearSeconds?: number | null;
   /** The group's photo (a media id of this chat), and whether an unread message mentions me. */
   photo?: number | null; mentioned?: boolean;
-  lastKind: 'text' | 'voice' | 'image' | 'video' | 'file' | 'deleted' | 'gif' | 'sticker' | 'contact' | 'location' | 'encrypted' | null; lastText: string; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
+  lastKind: 'text' | 'voice' | 'image' | 'video' | 'file' | 'deleted' | 'gif' | 'sticker' | 'contact' | 'location' | 'encrypted' | null; lastText: string; /** The newest message is an old encrypted one (encryption switched off since). */ lastEncrypted?: boolean; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
 }
 export interface CircleDetail {
   id: number; kind: Kind; name: string; sensitivity: 'strict' | 'medium' | 'lenient'; agentActive: number; role: string; ownerId: number;

@@ -60,7 +60,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return json as T;
 }
 
-export interface Chat { id: number; kind: 'circle' | 'group' | 'direct'; name: string; members?: number; agentActive?: number; /** Mine in this chat: owner, admin or member. */ role?: string; unread: number; muted: boolean; pinned: boolean; lastText: string; lastKind: string | null; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
+export interface Chat { id: number; kind: 'circle' | 'group' | 'direct'; name: string; members?: number; agentActive?: number; /** Mine in this chat: owner, admin or member. */ role?: string; unread: number; muted: boolean; pinned: boolean; lastText: string; lastKind: string | null; /** The newest message is an old encrypted one (encryption switched off since). */ lastEncrypted?: boolean; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
   /** My own last message: how far it got (null when the last message is not mine). */
   lastTick?: 'sent' | 'delivered' | 'read' | null;
   /** My name was written in something I have not read. */

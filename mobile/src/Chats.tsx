@@ -67,11 +67,11 @@ const kindWord = (k: string) => (k === 'deleted' ? t.deletedPreview : k === 'voi
 const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, onPref, selected }: { c: Chat; dp?: DevicePreview; /** This phone has not read its encrypted chats' last lines yet. */ reading?: boolean; meId?: number; typing?: string; onOpen: (c: Chat) => void; onMenu: (c: Chat) => void; /** Android: picked by a long press, with the top bar's actions on it. */ selected?: boolean; /** Given in the list itself, where a row can be swiped. */ onPref?: (c: Chat, body: object) => void }) {
   const p = usePalette();
   const unread = c.unread > 0 || !!c.markedUnread;
-  const enc = c.lastKind === 'encrypted';
+  // lastEncrypted (encryption switched off since): this phone's own copy of the newest message when it has one, else the server's newest readable one.
+  const enc = c.lastKind === 'encrypted' || (!!c.lastEncrypted && !!dp);
   const kind = enc ? dp?.kind ?? 'encrypted' : c.lastKind;
   const who = enc ? (dp && dp.userId === meId ? t.you : '') : c.lastFromMe ? t.you : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
-  // An old encrypted message this phone never had (encryption switched off since): it says so, not "New message".
-  const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : c.encrypted ? t.encNewMessage : t.e2ee.cantRead)
+  const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : t.encNewMessage)
     : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo
     : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind)) : plainText(c.lastText ?? '');
   const strong = unread && !c.muted;
@@ -300,13 +300,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   // An encrypted chat's last message is read here, on the phone. Nothing read yet, or the list knows of a newer one:
   // read the newest few so the line under the name is the real last message (the web's rule).
   // Encryption switched off: a chat whose last message is an old encrypted one shows it from what this phone kept (keptReader), with no call about encryption.
-  const encKey = (list ?? []).filter(c => c.encrypted || c.lastKind === 'encrypted').map(c => `${c.id}:${c.lastAt}`).join();
+  const encKey = (list ?? []).filter(c => c.encrypted || c.lastEncrypted).map(c => `${c.id}:${c.lastAt}`).join();
   const reader = e2ee ?? keptReader();   // re-read on every render: the phone's store opens a moment after the list
   useEffect(() => {
     if (!reader || !list) return;
     let on = true;
     const refresh = async () => {
-      const chats = list.filter(x => (e2ee && x.encrypted) || x.lastKind === 'encrypted').slice(0, 30);
+      const chats = list.filter(x => (e2ee && x.encrypted) || x.lastEncrypted).slice(0, 30);
       const keep = (next: Record<number, DevicePreview>) => { memPreviews = { user: me?.id, rows: next, read: true }; return next; };
       const put = (id: number, pv: { text: string; kind: string; userId: number | null }) =>
         setDevicePreview(cur => keep({ ...cur, [id]: { text: pv.text, kind: pv.kind, userId: pv.userId } }));

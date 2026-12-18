@@ -1329,20 +1329,14 @@ test('encryption switched off, everything a person does with an old message: a g
   } finally { process.env.THIKRA_E2EE = before; }
 });
 
-test('encryption switched off: a run of old messages this device never had becomes one notice; readable ones and ones still on their way stay', async () => {
-  const { collapseLocked } = await import('../core/e2ee-device/view.ts');
-  const { systemText, dict } = await import('./src/i18n.tsx');
-  const m = (id: number, extra: Record<string, unknown> = {}) => ({ id, seq: id, kind: 'text', body: `m${id}`, createdAt: `2026-12-18 10:0${id}:00`, ...extra });
-  const out = collapseLocked([m(1, { undecryptable: true }), m(2, { undecryptable: true }), m(3, { undecryptable: true }), m(4), m(5, { undecryptable: true }), m(6, { undecryptable: true, waiting: true }), m(7, { kind: 'system', body: 'sys:{"k":"joined","a":{"name":"x"}}' })]);
-  assert.deepEqual(out.map(x => [x.id, x.kind]), [[3, 'system'], [4, 'text'], [5, 'system'], [6, 'text'], [7, 'system']]);
-  assert.equal(out[0].createdAt, '2026-12-18 10:01:00', 'the notice sits where the run started');
-  const en = dict.en as any;
-  assert.equal(systemText(out[0].body, en), "3 older messages were end-to-end encrypted and can't be shown on this device");
-  assert.equal(systemText(out[2].body, en), "An older message was end-to-end encrypted and can't be shown on this device");
-  assert.match(systemText(out[0].body, dict.ar as any), /^3 رسائل أقدم/);
+test('encryption switched off: old messages a device never had are not shown at all (no notice, no waiting text); readable ones stay', async () => {
+  const { hideLocked } = await import('../core/e2ee-device/view.ts');
+  const m = (id: number, extra: Record<string, unknown> = {}) => ({ id, kind: 'text', body: `m${id}`, ...extra });
+  const out = hideLocked([m(1, { undecryptable: true }), m(2), m(3, { undecryptable: true, waiting: true }), m(4, { kind: 'system', body: 'sys:{"k":"joined","a":{"name":"x"}}' })]);
+  assert.deepEqual(out.map(x => x.id), [2, 4]);
 });
 
-test('encryption switched off: a phone build from before (no x-thikra-kept) gets old messages as unreadable and no hidden records; the new phone and the web get everything', async () => {
+test('encryption switched off: a phone build from before (no x-thikra-kept) gets no old encrypted messages at all; the new phone and the web get everything', async () => {
   const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
   const a = await person('قديم'), b = await person('جديد');
   const [da, db] = [await device(a), await device(b)];
@@ -1358,12 +1352,35 @@ test('encryption switched off: a phone build from before (no x-thikra-kept) gets
     const token = b.cookie.slice(b.cookie.indexOf('=') + 1);
     const get = async (extra: Record<string, string>) => (await (await app.request(`/api/circles/${id}/messages?after=0&limit=50`, { headers: { cookie: b.cookie, ...extra } })).json() as any[]).filter(m => m.kind !== 'system');
     const build5 = await get({ 'x-thikra-session': token });
-    assert.equal(build5.length, 1, 'no empty bubble for the hidden reaction record');
-    assert.equal(build5[0].undecryptable, true);
-    assert.equal(build5[0].ciphertext, undefined);
+    assert.equal(build5.length, 0, 'Build 5 cannot read them: no empty bubbles and no "cannot be read" lines');
     const build6 = await get({ 'x-thikra-session': token, 'x-thikra-kept': '1' });
     assert.equal(build6.length, 2, 'the new phone gets the old message and its reaction record, to read from its own copy');
     assert.ok(build6.every(m => m.ciphertext));
     assert.equal((await get({})).length, 2, 'the web too');
+    // A new readable message: the chat list shows it, and it is not an old encrypted one.
+    assert.ok((await call(a.cookie, `/api/circles/${id}/messages`, 'POST', { body: 'plain one', client_msg_id: 'pl-1' })).status < 300);
+    const row = (await call(b.cookie, '/api/circles')).json.find((c: any) => c.id === id);
+    assert.equal(row.lastText, 'plain one');
+    assert.equal(row.lastEncrypted, false);
+  } finally { process.env.THIKRA_E2EE = before; }
+});
+
+test('encryption switched off: when the newest message is an old encrypted one, the chat list shows the newest readable one and says lastEncrypted', async () => {
+  const { turnEncryptionOff } = await import('../server/lib/e2ee.ts');
+  const { insertMessage } = await import('../server/lib/helpers.ts');
+  const a = await person('ليست'), b = await person('قائمة');
+  const [da] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id);
+  await da.sendText(id, 'locked newest');
+  const before = process.env.THIKRA_E2EE;
+  process.env.THIKRA_E2EE = '0';
+  try {
+    turnEncryptionOff();
+    let row = (await call(b.cookie, '/api/circles')).json.find((c: any) => c.id === id);
+    assert.equal(row.lastEncrypted, true);
+    assert.notEqual(row.lastKind, 'encrypted', 'never the "encrypted" line: there is no readable message, so it is empty');
+    assert.equal(row.lastText, '');
+    void insertMessage;
   } finally { process.env.THIKRA_E2EE = before; }
 });

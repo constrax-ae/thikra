@@ -162,14 +162,14 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
 
   // An encrypted chat's last message is read here, on the device (the server only knows that there is one).
   // Encryption switched off: a chat whose last message is an old encrypted one shows it from what this browser kept (keptReader).
-  const encKey = (list ?? []).filter(c => c.encrypted || c.lastKind === 'encrypted').map(c => `${c.id}:${c.lastAt}`).join();
+  const encKey = (list ?? []).filter(c => c.encrypted || c.lastEncrypted).map(c => `${c.id}:${c.lastAt}`).join();
   const reader = e2ee ?? keptReader();
   useEffect(() => {
     if (!reader || !list) return;
     let live = true;
     const refresh = async () => {
       const out: Record<number, { text: string; kind: string; userId: number | null }> = {};
-      for (const c of list.filter(x => (e2ee && x.encrypted) || x.lastKind === 'encrypted').slice(0, 30)) {
+      for (const c of list.filter(x => (e2ee && x.encrypted) || x.lastEncrypted).slice(0, 30)) {
         let p = await reader.preview(c.id).catch(() => null);
         // Nothing read here yet, or a newer message arrived while this chat was closed (a broadcast, a message in another chat):
         // read the newest few on this device so the line under the name is the real last message, not the one before it.
@@ -266,10 +266,11 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   const Preview = ({ c }: { c: CircleSummary }) => {
     const typing = typingLabel(typersOf(c.id), t, c.kind !== 'direct');
     if (typing) return <span className="truncate text-green font-medium">{typing}</span>;
-    if (c.lastKind === 'encrypted') {
+    // lastEncrypted (encryption switched off since): this browser's own copy of the newest message when it has one, else the server's newest readable one.
+    if (c.lastKind === 'encrypted' || (c.lastEncrypted && devicePreview[c.id])) {
       // An encrypted chat's last message is read on this device; the server only knows there is one.
       const p = devicePreview[c.id];
-      if (!p) return <><Icon name="lock" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{c.encrypted ? t.e2ee.previewGeneric : t.e2ee.cantRead}</span></>;   // switched off since, never had here: it says so
+      if (!p) return <><Icon name="lock" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{t.e2ee.previewGeneric}</span></>;
       const ic = KIND_ICON[p.kind];
       return (
         <>
