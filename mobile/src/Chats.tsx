@@ -472,12 +472,12 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           )}
         </>
       )}
-  const [toStatus, setToStatus] = useState<Picked | null>(null);
-  // Chosen in the Send to sheet; the status screen opens once that sheet has left (iOS shows one screen at a time).
-  const statusNext = useRef<Picked | null>(null);
     </Sheet>
   );
   const [shot, setShot] = useState<Picked[] | null>(null);
+  const [toStatus, setToStatus] = useState<Picked | null>(null);
+  // Chosen in the Send to sheet; the status screen opens once that sheet has left (iOS shows one screen at a time).
+  const statusNext = useRef<Picked | null>(null);
   const shoot = usePick(setShot);
   const header = (
     <View style={{ gap: space.md, paddingBottom: space.xs }}>
