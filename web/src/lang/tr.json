@@ -1535,5 +1535,7 @@
 "lb.orCode": "veya bu kodu telefonunuza yazın",
 "sendCurrentLocation": "Mevcut konumunuzu gönderin",
 "nearbyPlaces": "Yakındaki yerler",
-"noNearbyPlaces": "Yakında bilinen bir yer yok."
+"noNearbyPlaces": "Yakında bilinen bir yer yok.",
+"sys.oldLocked": "{n} eski mesaj uçtan uca şifreliydi ve bu cihazda gösterilemiyor",
+"sys.oldLockedOne": "Eski bir mesaj uçtan uca şifreliydi ve bu cihazda gösterilemiyor"
 }

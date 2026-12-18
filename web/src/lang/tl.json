@@ -1535,5 +1535,7 @@
 "lb.orCode": "o i-type ang code na ito sa iyong telepono",
 "sendCurrentLocation": "Ipadala ang kasalukuyan mong lokasyon",
 "nearbyPlaces": "Mga lugar sa malapit",
-"noNearbyPlaces": "Walang kilalang lugar sa malapit."
+"noNearbyPlaces": "Walang kilalang lugar sa malapit.",
+"sys.oldLocked": "{n} mas lumang mensahe ang end-to-end encrypted at hindi maipapakita sa device na ito",
+"sys.oldLockedOne": "Isang mas lumang mensahe ang end-to-end encrypted at hindi maipapakita sa device na ito"
 }

@@ -38,6 +38,7 @@ import type { UploadFile } from './uploads';
 import { useE2ee, openDirect, onChatChange, E2eeError, NetError, encryptionOff, keptReader } from './e2ee';
 import { circleCache, pageCache, firstPage, prefetchMessages, PAGE } from './chatCache';
 import { isKnownEncrypted } from './e2ee/known';
+import { collapseLocked } from '../../core/e2ee-device/view.ts';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
 import { ChatOptions, type ChatOptionsPart, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
 import { CallButton } from './CallUi';
@@ -505,8 +506,9 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     if (!rows.some(r => (r as any).encKind || (r.replyTo && !r.replyTo.deleted && !r.replyTo.text))) return rows;
     // Encryption switched off: what was sent while this chat was encrypted is read from what this browser kept.
     const kept = keptReader();
-    if (kept) return (await kept.decryptRows(circle.id, rows as any, { offline: true })).map(m => (m.encrypted && m.poll ? { ...m, poll: { ...m.poll, closed: true } } : m));   // an old encrypted poll can no longer take votes
-    return rows.filter(r => !['ctl', 'edit'].includes((r as any).encKind)).map(r => ((r as any).encKind ? { ...r, undecryptable: true } : r));
+    // Old encrypted messages this browser never had become one quiet notice per run, not a bubble each.
+    if (kept) return collapseLocked((await kept.decryptRows(circle.id, rows as any, { offline: true })).map(m => (m.encrypted && m.poll ? { ...m, poll: { ...m.poll, closed: true } } : m)));   // an old encrypted poll can no longer take votes
+    return collapseLocked(rows.filter(r => !['ctl', 'edit'].includes((r as any).encKind)).map(r => ((r as any).encKind ? { ...r, undecryptable: true } : r)));
   }, [enc, e2ee, circle.id]);
   /** What an encryption mistake says to the person. */
   const encFail = useCallback((err: unknown) => {

@@ -1535,5 +1535,7 @@
 "lb.orCode": "o escribe este código en tu teléfono",
 "sendCurrentLocation": "Enviar tu ubicación actual",
 "nearbyPlaces": "Lugares cercanos",
-"noNearbyPlaces": "No hay lugares conocidos cerca."
+"noNearbyPlaces": "No hay lugares conocidos cerca.",
+"sys.oldLocked": "{n} mensajes anteriores tenían cifrado de extremo a extremo y no se pueden mostrar en este dispositivo",
+"sys.oldLockedOne": "Un mensaje anterior tenía cifrado de extremo a extremo y no se puede mostrar en este dispositivo"
 }

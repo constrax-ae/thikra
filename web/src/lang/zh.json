@@ -1535,5 +1535,7 @@
 "lb.orCode": "或在手机上输入此代码",
 "sendCurrentLocation": "发送你的当前位置",
 "nearbyPlaces": "附近地点",
-"noNearbyPlaces": "附近没有已知地点。"
+"noNearbyPlaces": "附近没有已知地点。",
+"sys.oldLocked": "{n} 条较早的消息采用了端到端加密，无法在此设备上显示",
+"sys.oldLockedOne": "一条较早的消息采用了端到端加密，无法在此设备上显示"
 }

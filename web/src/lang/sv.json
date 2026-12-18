@@ -1535,5 +1535,7 @@
 "lb.orCode": "eller skriv den här koden på telefonen",
 "sendCurrentLocation": "Skicka din nuvarande plats",
 "nearbyPlaces": "Platser i närheten",
-"noNearbyPlaces": "Inga kända platser i närheten."
+"noNearbyPlaces": "Inga kända platser i närheten.",
+"sys.oldLocked": "{n} äldre meddelanden var end-to-end-krypterade och kan inte visas på den här enheten",
+"sys.oldLockedOne": "Ett äldre meddelande var end-to-end-krypterat och kan inte visas på den här enheten"
 }

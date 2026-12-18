@@ -17,7 +17,7 @@ import { PinGate, useLock } from './Privacy';
 import { deviceLock } from './lock';
 import { ListsDialog, load as loadLists, type ChatListRow } from './Lists';
 import { Menu } from './Menu';
-import { onChatChange, openDirect, useE2ee } from './e2ee';
+import { keptReader, onChatChange, openDirect, useE2ee } from './e2ee';
 import { JUMP_KEY } from './reminders';
 import { ChatTypeBadge } from './E2eeUi';
 import { plainText } from '../../core/format';
@@ -161,19 +161,26 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   }, [list]);
 
   // An encrypted chat's last message is read here, on the device (the server only knows that there is one).
-  const encKey = (list ?? []).filter(c => c.encrypted).map(c => `${c.id}:${c.lastAt}`).join();
+  // Encryption switched off: a chat whose last message is an old encrypted one shows it from what this browser kept (keptReader).
+  const encKey = (list ?? []).filter(c => c.encrypted || c.lastKind === 'encrypted').map(c => `${c.id}:${c.lastAt}`).join();
+  const reader = e2ee ?? keptReader();
   useEffect(() => {
-    if (!e2ee || !list) return;
+    if (!reader || !list) return;
     let live = true;
     const refresh = async () => {
       const out: Record<number, { text: string; kind: string; userId: number | null }> = {};
-      for (const c of list.filter(x => x.encrypted).slice(0, 30)) {
-        let p = await e2ee.preview(c.id).catch(() => null);
+      for (const c of list.filter(x => (e2ee && x.encrypted) || x.lastKind === 'encrypted').slice(0, 30)) {
+        let p = await reader.preview(c.id).catch(() => null);
         // Nothing read here yet, or a newer message arrived while this chat was closed (a broadcast, a message in another chat):
         // read the newest few on this device so the line under the name is the real last message, not the one before it.
         const ms = (v: string) => /(Z|[+-]\d\d:?\d\d)$/.test(v) ? Date.parse(v) : toDate(v).getTime();   // the server's "YYYY-MM-DD HH:MM:SS" (UTC) or a full ISO time
         const stale = !!p?.at && !!c.lastAt && ms(c.lastAt) > ms(p.at) + 1000;
-        if ((!p && c.lastKind) || stale) { await e2ee.history(c.id, `after=0&limit=${stale ? 10 : 30}`).catch(() => []); p = await e2ee.preview(c.id).catch(() => null); }
+        if ((!p && c.lastKind) || stale) {
+          const q = `after=0&limit=${stale ? 10 : 30}`;
+          if (e2ee && c.encrypted) await e2ee.history(c.id, q).catch(() => []);
+          else await api<any[]>(`/circles/${c.id}/messages?${q}`).then(rows => reader.decryptRows(c.id, rows, { offline: true })).catch(() => []);
+          p = await reader.preview(c.id).catch(() => null);
+        }
         if (p) out[c.id] = p;
       }
       if (live) setDevicePreview(out);
@@ -181,7 +188,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
     refresh();
     const off = onChatChange(() => { refresh(); });
     return () => { live = false; off(); };
-  }, [e2ee, encKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reader, encKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { api<Person[]>('/people').then(setPeople).catch(() => {}); }, [list?.length]);
 
@@ -262,7 +269,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
     if (c.lastKind === 'encrypted') {
       // An encrypted chat's last message is read on this device; the server only knows there is one.
       const p = devicePreview[c.id];
-      if (!p) return <><Icon name="lock" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{t.e2ee.previewGeneric}</span></>;
+      if (!p) return <><Icon name="lock" className="w-3.5 h-3.5 shrink-0" /><span className="truncate">{c.encrypted ? t.e2ee.previewGeneric : t.e2ee.cantRead}</span></>;   // switched off since, never had here: it says so
       const ic = KIND_ICON[p.kind];
       return (
         <>

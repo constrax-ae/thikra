@@ -1535,5 +1535,7 @@
 "lb.orCode": "oppure digita questo codice sul telefono",
 "sendCurrentLocation": "Invia la tua posizione attuale",
 "nearbyPlaces": "Luoghi vicini",
-"noNearbyPlaces": "Nessun luogo noto nelle vicinanze."
+"noNearbyPlaces": "Nessun luogo noto nelle vicinanze.",
+"sys.oldLocked": "{n} messaggi precedenti erano crittografati end-to-end e non possono essere mostrati su questo dispositivo",
+"sys.oldLockedOne": "Un messaggio precedente era crittografato end-to-end e non può essere mostrato su questo dispositivo"
 }

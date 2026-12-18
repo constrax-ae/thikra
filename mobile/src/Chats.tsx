@@ -16,7 +16,7 @@ import { toast } from './feedback';
 /** The chat list as last seen, for a start without a connection (cleared on signing out, session.tsx). */
 export const LIST_KEY = 'thekra.chats';
 import { live } from './live';
-import { onChatChange, openDirect, useE2ee } from './e2ee';
+import { keptReader, onChatChange, openDirect, useE2ee } from './e2ee';
 import { useSession } from './session';
 import { typingLabel, useTyping } from './typing';
 import { RequestsSheet } from './Requests';
@@ -70,7 +70,8 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen, onMenu, on
   const enc = c.lastKind === 'encrypted';
   const kind = enc ? dp?.kind ?? 'encrypted' : c.lastKind;
   const who = enc ? (dp && dp.userId === meId ? t.you : '') : c.lastFromMe ? t.you : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
-  const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : t.encNewMessage)
+  // An old encrypted message this phone never had (encryption switched off since): it says so, not "New message".
+  const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : c.encrypted ? t.encNewMessage : t.e2ee.cantRead)
     : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo
     : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind)) : plainText(c.lastText ?? '');
   const strong = unread && !c.muted;
@@ -298,19 +299,21 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
 
   // An encrypted chat's last message is read here, on the phone. Nothing read yet, or the list knows of a newer one:
   // read the newest few so the line under the name is the real last message (the web's rule).
-  const encKey = (list ?? []).filter(c => c.encrypted).map(c => `${c.id}:${c.lastAt}`).join();
+  // Encryption switched off: a chat whose last message is an old encrypted one shows it from what this phone kept (keptReader), with no call about encryption.
+  const encKey = (list ?? []).filter(c => c.encrypted || c.lastKind === 'encrypted').map(c => `${c.id}:${c.lastAt}`).join();
+  const reader = e2ee ?? keptReader();   // re-read on every render: the phone's store opens a moment after the list
   useEffect(() => {
-    if (!e2ee || !list) return;
+    if (!reader || !list) return;
     let on = true;
     const refresh = async () => {
-      const chats = list.filter(x => x.encrypted).slice(0, 30);
+      const chats = list.filter(x => (e2ee && x.encrypted) || x.lastKind === 'encrypted').slice(0, 30);
       const keep = (next: Record<number, DevicePreview>) => { memPreviews = { user: me?.id, rows: next, read: true }; return next; };
       const put = (id: number, pv: { text: string; kind: string; userId: number | null }) =>
         setDevicePreview(cur => keep({ ...cur, [id]: { text: pv.text, kind: pv.kind, userId: pv.userId } }));
       // First what this phone already read (quick, all at once); then, one chat at a time, any with something newer
       // fetched and decrypted, each shown as soon as it is read (one slow chat used to hold back every other line).
       const behind: Chat[] = [];
-      const known = await Promise.all(chats.map(c => e2ee.preview(c.id).catch(() => null)));
+      const known = await Promise.all(chats.map(c => reader.preview(c.id).catch(() => null)));
       if (!on) return;
       const first: Record<number, DevicePreview> = {};
       chats.forEach((c, i) => {
@@ -324,15 +327,17 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       for (const c of behind) {
         if (!on) return;
         const stale = !!known[chats.indexOf(c)];
-        await e2ee.history(c.id, `after=0&limit=${stale ? 10 : 30}`).catch(() => []);
-        const pv = await e2ee.preview(c.id).catch(() => null);
+        const limit = stale ? 10 : 30;
+        if (e2ee && c.encrypted) await e2ee.history(c.id, `after=0&limit=${limit}`).catch(() => []);
+        else await api<never[]>(`/circles/${c.id}/messages?after=0&limit=${limit}`).then(rows => reader.decryptRows(c.id, rows, { offline: true })).catch(() => []);
+        const pv = await reader.preview(c.id).catch(() => null);
         if (on && pv) put(c.id, pv);
       }
     };
     void refresh();
     const off = onChatChange(() => { void refresh(); });
     return () => { on = false; off(); };
-  }, [e2ee, encKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reader, encKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Message requests wait in their own place, out of the list, until answered (the web's rule).
   // A locked chat is not in the list, the filters or the search: it lives only under "Locked chats" (the web's rule).

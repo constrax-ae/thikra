@@ -119,3 +119,27 @@ export function lineOf(p: Payload): { kind: string; text: string } {
     default: return { kind: 'text', text: '' };
   }
 }
+
+/**
+ * Encryption switched off: in a chat that is an ordinary one now, a run of old encrypted messages this device never had
+ * (it can never read them) becomes one quiet notice, "N older messages were end-to-end encrypted and can't be shown on this
+ * device", instead of a bubble each. Messages still on their way (`waiting`) and anything readable are left as they are.
+ * `list` is in chat order (oldest first). The notice takes the last message's id and seq, so paging and read marks still line up.
+ */
+export function collapseLocked<T extends { id: number; seq?: number; kind: string; body: string; createdAt: string; undecryptable?: boolean; waiting?: boolean }>(list: T[]): T[] {
+  const out: T[] = [];
+  let run: T[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const first = run[0], last = run[run.length - 1];
+    out.push({ ...last, kind: 'system', userId: null, createdAt: first.createdAt, undecryptable: false, waiting: false, reactions: [], attachments: [], replyTo: null, replyToId: null,
+      body: `sys:${JSON.stringify({ k: 'oldLocked', a: { n: run.length } })}` } as T);
+    run = [];
+  };
+  for (const m of list) {
+    if (m.undecryptable && !m.waiting && m.kind !== 'system') { run.push(m); continue; }
+    flush(); out.push(m);
+  }
+  flush();
+  return out;
+}

@@ -1535,5 +1535,7 @@
 "lb.orCode": "of typ deze code op je telefoon",
 "sendCurrentLocation": "Je huidige locatie sturen",
 "nearbyPlaces": "Plaatsen in de buurt",
-"noNearbyPlaces": "Geen bekende plaatsen in de buurt."
+"noNearbyPlaces": "Geen bekende plaatsen in de buurt.",
+"sys.oldLocked": "{n} oudere berichten waren end-to-end versleuteld en kunnen niet op dit apparaat worden getoond",
+"sys.oldLockedOne": "Een ouder bericht was end-to-end versleuteld en kan niet op dit apparaat worden getoond"
 }

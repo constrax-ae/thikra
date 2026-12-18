@@ -578,6 +578,7 @@ const ar = {
   rowSealed: 'رسائل مختومة',
   archivedBadge: 'وُثّق', agentCardTitle: 'موثّق العائلة',
   sys: {
+    oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز',
     photoChanged: '{name} غيّر صورة المجموعة', photoRemoved: '{name} حذف صورة المجموعة', descChanged: '{name} غيّر وصف المجموعة', nameChanged: '{name} غيّر اسم المجموعة إلى «{to}»', sendAdmins: '{name} جعل الإرسال للمشرفين فقط', sendAll: '{name} سمح لكل الأعضاء بالإرسال', disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية، {dur}', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
       groupToCircle: '{name} حوّل المجموعة إلى دائرة', joined: '{name} انضم', added: '{name} أضاف {who}',
       agentOn: 'فعّل {name} حافظ الذكريات. من الآن تُحفظ لحظات العائلة المهمة التي تُشارَك هنا في الأرشيف.', agentOff: 'أوقف {name} حافظ الذكريات مؤقتاً. لم تعد الرسائل الجديدة تُحفظ في الأرشيف.',
@@ -1233,6 +1234,7 @@ const en: typeof ar = {
   rowSealed: 'Sealed messages',
   archivedBadge: 'Archived', agentCardTitle: 'Family documenter',
   sys: {
+    oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device',
     photoChanged: '{name} changed the group photo', photoRemoved: '{name} removed the group photo', descChanged: '{name} changed the group description', nameChanged: '{name} changed the group name to "{to}"', sendAdmins: '{name} allowed only admins to send messages', sendAll: '{name} allowed all members to send messages', disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callDeclined: '{name} declined the voice call', callEnded: 'Voice call, {dur}', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
       groupToCircle: '{name} turned the group into a family circle', joined: '{name} joined', added: '{name} added {who}',
       agentOn: '{name} turned on the Memory keeper. From now on, the family\u2019s important moments shared here are saved to the archive.', agentOff: '{name} paused the Memory keeper. New messages are no longer saved to the archive.',
