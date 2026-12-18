@@ -10,7 +10,7 @@ import { api, ApiError, type Me } from './api';
 import { askConfirm, toast } from './feedback';
 import { t, locale } from './i18n';
 import { disablePush, enablePush, pushStatus, type PushState } from './push';
-import { Card, Group, Muted, Row, ToggleRow, Txt } from './ui';
+import { Card, Group, Muted, Row, Skeleton, ToggleRow, Txt } from './ui';
 import { font, space, usePalette } from './theme';
 
 const fail = (e: unknown) => toast((t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed);
@@ -117,7 +117,21 @@ export function SessionsPanel({ onSignedOut }: { onSignedOut: () => void }) {
     try { const r = await api<{ ended: number }>('/me/sessions/revoke-others', { body: {} }); toast(t.sess.ended.replace('{n}', String(r.ended))); await load(); }
     catch (e) { fail(e); } finally { setBusy(false); }
   }
-  if (!rows) return <ActivityIndicator color={p.green} style={{ paddingVertical: space.lg }} />;
+  // While the list loads: the same card, title and rows, shimmering (WhatsApp does not show a bare spinner here), so the page does not jump when it arrives.
+  if (!rows) return (
+    <Group title={t.sess.title}>
+      {[0.42, 0.34, 0.38].map((w, i) => (
+        <View key={i} accessibilityElementsHidden={i > 0} accessibilityRole={i === 0 ? 'progressbar' : undefined} accessibilityLabel={i === 0 ? t.loading : undefined}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg, paddingVertical: 9 }}>
+          <View style={{ width: 26, alignItems: 'center' }}><Skeleton height={22} width={22} radius={6} /></View>
+          <View style={{ flex: 1, gap: 7, paddingVertical: 3 }}>
+            <Skeleton height={14} width={`${Math.round(w * 100)}%` as `${number}%`} />
+            <Skeleton height={11} width={`${Math.round(w * 140)}%` as `${number}%`} />
+          </View>
+        </View>
+      ))}
+    </Group>
+  );
   return (
     <>
       <Group title={t.sess.title} note={t.sess.note}>
