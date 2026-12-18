@@ -18,8 +18,9 @@ import { count } from '../metrics.ts';
 
 /** Numbers in one lookup. A full address book is sent in pages of this size. */
 const MAX_LOOKUP = 500;
-/** Lookups per ten minutes, and per day: 6,000 numbers in a sitting, 60,000 in a day. A big address book is 2,000. */
-const LOOKUPS_10M = 12;
+/** Lookups per ten minutes, and per day: 20,000 numbers in a sitting (the first read of a very big address book; the app
+ *  keeps the answers for half a day, so later openings ask about little or nothing), 60,000 in a day. */
+const LOOKUPS_10M = 40;
 const LOOKUPS_DAY = 120;
 /** People added to a group in one go. */
 const MAX_ADD = 50;

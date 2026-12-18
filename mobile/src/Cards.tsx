@@ -7,7 +7,7 @@ import { alignOwn } from './textDir';
 import { ActivityIndicator, Image, Linking, Platform, Pressable, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { router } from 'expo-router';
-import * as Contacts from 'expo-contacts';
+import { Contact as PhoneContact } from 'expo-contacts';
 import * as Location from 'expo-location';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
@@ -148,6 +148,12 @@ export function ContactCard({ card, mine, p }: { card: Extract<Card, { type: 'co
     catch (e) { toast(e instanceof ApiError && e.code === 'user_not_found' ? t.contactNotOnApp : (t.errors as Record<string, string>)[e instanceof ApiError ? e.code : 'generic'] ?? t.failed); }
   }
   async function save() {
+    // As WhatsApp: the phone's own "New Contact" form, filled in. If this phone cannot show it, the contact file instead.
+    try {
+      const words = card.name.trim().split(/\s+/);
+      await PhoneContact.presentCreateForm({ givenName: words[0] ?? card.name, familyName: words.slice(1).join(' ') || undefined, phones: card.phones.map(n => ({ number: n, label: 'mobile' })) });
+      return;
+    } catch (e) { console.warn('[contact] form', (e as Error)?.message); }
     try {
       const f = new File(Paths.cache, `${card.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'contact'}.vcf`);
       if (f.exists) f.delete();
@@ -329,13 +335,16 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
   const [name, setName] = useState('');
   const [phones, setPhones] = useState(['']);
   useEffect(() => { if (!open) { setName(''); setPhones(['']); } }, [open]);
+  // The phone's own contact picker (no permission needed: only the one chosen is handed over). The old call this used was
+  // retired by the contacts library and threw every time, which looked like a button that did nothing.
   async function pick() {
     try {
-      const c = await Contacts.presentContactPickerAsync();
-      const tel = (c?.phoneNumbers ?? []).map(x => x.number ?? '').filter(Boolean).slice(0, 5);
-      if (!c || !tel.length) return;
-      setName(c.name || tel[0]); setPhones(tel);
-    } catch { /* cancelled */ }
+      const c = await PhoneContact.presentPicker();
+      if (!c) return;   // closed without choosing
+      const tel = (await c.getPhones()).map(x => String(x.number ?? '').trim()).filter(Boolean).slice(0, 5);
+      if (!tel.length) { toast(t.noNumber); return; }
+      setName((await c.getFullName()) || tel[0]); setPhones(tel);
+    } catch (e) { console.warn('[contact] picker', (e as Error)?.message); toast(t.failed); }
   }
   const clean = phones.map(x => x.trim()).filter(Boolean);
   const ok = name.trim().length > 0 && clean.length > 0 && clean.every(x => /^\+?[\d\s().-]{3,30}$/.test(x) && x.replace(/\D/g, '').length >= 3);

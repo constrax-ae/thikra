@@ -266,8 +266,9 @@ test('a first message from someone new is encrypted to the person it is for', as
 test('the lookup is capped per sitting, so it cannot be hammered to map numbers', async () => {
   const me = await person('عمر');
   const once = () => call(me.cookie, '/api/contacts/lookup', 'POST', { phones: ['+966500000002'] });
-  for (let i = 0; i < 12; i++) assert.equal((await once()).status, 200, `call ${i + 1} of the twelve allowed`);
-  assert.equal((await once()).status, 429, 'the thirteenth in ten minutes is refused');
+  // Forty: the first read of a very big address book (20,000 numbers). The app keeps the answers, so later openings ask little.
+  for (let i = 0; i < 40; i++) assert.equal((await once()).status, 200, `call ${i + 1} of the forty allowed`);
+  assert.equal((await once()).status, 429, 'the forty-first in ten minutes is refused');
 });
 
 // ---- requirement 1: starting a chat by number shows who it is, and keeps them findable -----------

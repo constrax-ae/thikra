@@ -26,6 +26,7 @@ import { Icon, type IconName } from './icons';
 import { preparePhoto } from './media';
 import { openChat } from './nav';
 import { rememberBook, rememberTyped } from './contactNames';
+import { Contact as PhoneContact } from 'expo-contacts';
 import { Avatar, Button, Field, Group, Muted, PageBar, Row, Sheet, SheetRow, Txt } from './ui';
 import { cardEdge, font, space, usePalette } from './theme';
 
@@ -84,6 +85,15 @@ function Gate({ phase, onRetry }: { phase: Phase; onRetry: () => void }) {
   const p = usePalette();
   if (phase === 'reading' || phase === 'asking') {
     return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.lg }}><ActivityIndicator size="small" color={p.muted} /><Muted>{t.contacts.reading}</Muted></View>;
+  }
+  // The phone could not hand over its contacts just now. Access IS allowed, so this never asks for it again.
+  if (phase === 'failed') {
+    return (
+      <View style={{ alignItems: 'center', gap: space.md, padding: space.xl }}>
+        <Muted style={{ textAlign: 'center', lineHeight: 20 }}>{t.contacts.readFailed}</Muted>
+        <Button label={t.tryAgain} kind="soft" onPress={onRetry} style={{ alignSelf: 'stretch', minHeight: 48, borderRadius: 24 }} />
+      </View>
+    );
   }
   return (
     <View style={{ alignItems: 'center', gap: space.md, padding: space.xl }}>
@@ -232,7 +242,7 @@ const letterOf = (name: string) => { const c = (name.trim()[0] ?? '#').toLocaleU
 export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const { phase, here, away, retry, access, addMore } = useContacts(true);
+  const { phase, here, away, retry, access, addMore, reload: again } = useContacts(true);
   const [view, setView] = useState<View_>(start === 'group' || start === 'circle' ? 'people' : start === 'number' || start === 'join' ? start : 'list');
   const [kind, setKind] = useState<'group' | 'circle'>(start === 'circle' ? 'circle' : 'group');
   const [query, setQuery] = useState('');
@@ -337,6 +347,8 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     ['group', t.newGroup, () => { setKind('group'); step('people'); }],
     ['home', t.newFamilyCircle, () => { setKind('circle'); step('people'); }],
     ['phone', t.contactPhone, () => step('number')],
+    // WhatsApp's "New contact": the phone's own form; once saved, the book is read again and the person is in the list.
+    ['you', t.newContact, () => { void PhoneContact.presentCreateForm({}).then(made => { if (made) void again(); }).catch(e => { console.warn('[contact] new', (e as Error)?.message); toast(t.failed); }); }],
     ['megaphone', t.priv.broadcast, () => setBroadcast(true)],
   ];
   const letters = useMemo(() => {
