@@ -1,5 +1,5 @@
 import { all, one, run } from '../db.ts';
-import { describeMessage } from '../../core/e2ee.ts';
+import { describeExternalCommit, describeMessage } from '../../core/e2ee.ts';
 import { publish } from '../live.ts';
 
 // ---- end-to-end encryption: the rules the rest of the server asks about (feature 26) ------------------------------------------------------
@@ -64,6 +64,18 @@ export function headerProblem(bytes: Uint8Array, circleId: number, epoch: number
   return null;
 }
 export const isWelcome = (bytes: Uint8Array) => describeMessage(bytes)?.wireformat === 'mls_welcome';
+/**
+ * A device joining a chat by itself (an external commit, sent in the clear): accepted only when it is the poster's OWN device joining THIS chat
+ * from the epoch the chat is in. Every member's device then checks the newcomer against the devices the person really has. Null when fine.
+ */
+export function externalProblem(bytes: Uint8Array, circleId: number, epoch: number, userId: number, deviceId: number): string | null {
+  const x = describeExternalCommit(bytes);
+  if (!x) return 'not_mls';
+  if (x.groupId !== `c${circleId}`) return 'wrong_group';
+  if (x.epoch !== epoch) return 'wrong_epoch';
+  if (x.identity !== identityName(userId, deviceId)) return 'not_own_device';
+  return null;
+}
 
 /** A request body as an object: `null`, a number, a list or broken JSON all become `{}` (a body of `null` used to crash the route with a 500). */
 export async function readBody(c: { req: { json(): Promise<unknown> } }): Promise<Record<string, any>> {

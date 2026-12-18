@@ -324,6 +324,46 @@ export class E2ee {
     }
     return null;
   }
+  /**
+   * As WhatsApp, a person's new or reinstalled phone needs nobody online: it joins the chat BY ITSELF from the "how to join" a member left on the
+   * server (an MLS external commit). It reads only what comes after, as any newly added device. Every member's device checks the newcomer against
+   * the devices the person really has (the same check as any added device), and the server takes it only for the poster's own device.
+   */
+  private async selfJoin(circle: number, dir: Dir): Promise<Group | null> {
+    const info = await this.net.json<{ epoch: number; groupInfo: string }>('GET', `/circles/${circle}/e2ee/groupinfo`).catch(() => null);
+    if (!info || info.epoch !== dir.epoch) return null;   // none yet, or out of date: a member leaves a fresh one, and this tries again
+    const own = (await this.packages())[0];
+    if (!own) return null;
+    let j: { group: Group; commit: Uint8Array };
+    this.refused = null;
+    try { j = await core.joinExternal(fromB64(info.groupInfo), own, this.trustFor(dir, true)); } catch { return null; }
+    if (core.groupIdOf(j.group) !== `c${circle}`) return null;                  // only this chat's group
+    if (this.untrusted(core.members(j.group), dir, true)) return null;           // never a group with a device the directory does not know
+    await this.keepPending(circle, j.group);
+    try {
+      await this.net.json('POST', `/circles/${circle}/e2ee/commits`, { device: this.deviceId, epoch: info.epoch + 1, commit: toB64(j.commit), welcomes: [] });
+    } catch (e) {
+      if (e instanceof NetError && (e.code === 'epoch_conflict' || e.code === 'invalid_commit')) { await this.dropPending(circle); return null; }   // someone moved first: next pass
+      throw e;
+    }
+    await this.save(circle, j.group);
+    await this.dropPending(circle);
+    await setJson(this.kv, `joined:${circle}`, core.epochOf(j.group));
+    await setJson(this.kv, `fs:${circle}`, 1);
+    await this.spend(own);
+    await this.stuck(circle, null);
+    await this.publishInfo(circle, j.group, core.epochOf(j.group));
+    return j.group;
+  }
+  /** Leave the chat's "how to join" on the server for the epoch it is in (once per epoch per device; harmless when another member already did). */
+  private async publishInfo(circle: number, g: Group, serverEpoch: number) {
+    const epoch = core.epochOf(g);
+    if (epoch !== serverEpoch || (await getJson<number>(this.kv, `gi:${circle}`)) === epoch) return;
+    try {
+      await this.net.json('PUT', `/circles/${circle}/e2ee/groupinfo`, { device: this.deviceId, groupInfo: toB64(await core.groupInfoOf(g)) });
+      await setJson(this.kv, `gi:${circle}`, epoch);
+    } catch { /* not this time: the next pass leaves it */ }
+  }
   /** The first member (by identity) that is not a listed device with the listed key; `allowRemoved` lets through devices the server no longer lists (they wait to be removed). */
   private untrusted(list: core.Member[], dir: Dir, allowRemoved: boolean): string | null {
     for (const m of list) {
@@ -402,10 +442,12 @@ export class E2ee {
     }
     if (!g) g = await this.tryJoin(circle, dir);
     if (!g && dir.epoch === 0) g = await this.startLocked(circle, dir);
+    if (!g && dir.epoch > 0) g = await this.selfJoin(circle, dir);   // a new or reinstalled phone: in at once, nobody else needs to be online
     if (!g) return { g: null, dir };
     g = await this.applyCommits(circle, g, dir);
     await this.audit(circle, g, dir);
     await this.noteKeys(circle, dir);
+    await this.publishInfo(circle, g, dir.epoch);
     return { g, dir };
   }
   /** Public: bring one chat up to date (join, catch up, repair). */
@@ -413,7 +455,7 @@ export class E2ee {
     return this.lock(circle, async () => {
       try {
         const { g, dir } = await this.syncLocked(circle);
-        if (g) await this.reconcile(circle, g, dir);
+        if (g) { const g2 = await this.reconcile(circle, g, dir); await this.publishInfo(circle, g2, core.epochOf(g2)); }
       } catch (e) { if (!(e instanceof E2eeError)) throw e; }
       return this.status(circle);
     });
@@ -422,7 +464,7 @@ export class E2ee {
   async startChat(circle: number): Promise<void> {
     await this.lock(circle, async () => {
       const { g, dir } = await this.syncLocked(circle);
-      if (g) await this.reconcile(circle, g, dir);
+      if (g) { const g2 = await this.reconcile(circle, g, dir); await this.publishInfo(circle, g2, core.epochOf(g2)); }
     });
   }
   /** Every encrypted chat this person is in. */
@@ -1201,7 +1243,7 @@ export class E2ee {
         if (!g0) throw new E2eeError('not_ready');
         if (await this.peerGone(circle, dir)) throw new E2eeError('peer_gone');
         const g = await this.reconcile(circle, g0, dir);
-        { const now = await this.directory(circle); await this.audit(circle, g, now); await this.noteKeys(circle, now); }   // judged on the group as it is NOW (after this device's own commits); a device added just now gets its one "security code changed" line
+        { const now = await this.directory(circle); await this.audit(circle, g, now); await this.noteKeys(circle, now); await this.publishInfo(circle, g, now.epoch); }   // judged on the group as it is NOW (after this device's own commits); a device added just now gets its one "security code changed" line
         if (await this.hasUnconfirmed(circle)) throw new E2eeError('device_unconfirmed');   // a device nobody here confirmed is in the chat: nothing is sent to it
         const payload = { v: 1, from: this.identity, ...draft } as Payload;
         const kind = encKindOf(payload);

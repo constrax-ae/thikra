@@ -1,7 +1,8 @@
 import { app } from '../app.ts';
 import { all, one, run } from '../db.ts';
 import { fromB64 } from '../../core/e2ee.ts';
-import { ENC_KINDS, MAX_CIPHERTEXT, headerProblem, isEncrypted, isWelcome, readBody } from '../lib/e2ee.ts';
+import { ENC_KINDS, MAX_CIPHERTEXT, externalProblem, headerProblem, isEncrypted, isWelcome, readBody } from '../lib/e2ee.ts';
+import { groupInfoEpoch } from '../../core/e2ee.ts';
 import { announce, announceUpdate, circleAccess, insertMessage, isFrozen, limited, mayPost, membership, tx } from '../lib/helpers.ts';
 import { blockedInDirect } from '../lib/moments.ts';
 import { storeMentions } from '../lib/polls.ts';
@@ -62,7 +63,10 @@ app.post('/api/circles/:id/e2ee/commits', async c => {
   if (!commit || !Number.isInteger(b.epoch) || b.epoch < 1) return c.json({ error: 'invalid_value' }, 400);
   const now = one('SELECT e2ee_epoch AS e FROM circles WHERE id = ?', a.circleId)!.e as number;
   if (b.epoch !== now + 1) return c.json({ error: 'epoch_conflict', epoch: now }, 409);   // not the next epoch: someone else was first
-  if (headerProblem(commit, a.circleId, b.epoch - 1, 'commit')) return c.json({ error: 'invalid_commit' }, 400);   // a commit of THIS chat, made in the epoch before the one it creates
+  // A commit of THIS chat, made in the epoch before the one it creates: from a member's device (encrypted), or a device of the poster joining by itself.
+  const selfJoin = headerProblem(commit, a.circleId, b.epoch - 1, 'commit') !== null;
+  if (selfJoin && externalProblem(commit, a.circleId, b.epoch - 1, a.user.id, dev.id)) return c.json({ error: 'invalid_commit' }, 400);
+  if (selfJoin && Array.isArray(b.welcomes) && b.welcomes.length) return c.json({ error: 'invalid_commit' }, 400);
   const welcomes: Array<{ device: number; data: Uint8Array }> = [];
   for (const w of Array.isArray(b.welcomes) ? b.welcomes.slice(0, 101) : []) {
     const data = decode(w?.welcome, MAX_HANDSHAKE);
@@ -84,6 +88,34 @@ app.post('/api/circles/:id/e2ee/commits', async c => {
   count('e2ee_commit');
   publish(a.circleId, { t: 'e2ee', circle: a.circleId, kind: 'commit', epoch: b.epoch, user: a.user.id });
   return c.json({ epoch: b.epoch }, 201);
+});
+// The chat's "how to join" (an MLS GroupInfo: public by design, no message key in it), left by a member's device after each key change, so a
+// person's new or reinstalled phone can join by itself (the commit route above, as an external commit). Only for the chat's current epoch.
+app.put('/api/circles/:id/e2ee/groupinfo', async c => {
+  const a = circleAccess(c);
+  if (!a) return c.json({ error: 'not_found' }, 404);
+  if (!refuseUnlessEncrypted(a.circleId)) return c.json({ error: 'not_encrypted' }, 409);
+  if (await limited(`e2ee-ginfo:${a.user.id}`, 120, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const b = await readBody(c);
+  const dev = Number.isInteger(b.device) && one('SELECT id FROM e2ee_devices WHERE id = ? AND user_id = ? AND revoked_at IS NULL', b.device, a.user.id);
+  if (!dev) return c.json({ error: 'forbidden' }, 403);
+  const data = decode(b.groupInfo, MAX_HANDSHAKE);
+  if (data === 'big') return c.json({ error: 'too_large' }, 413);
+  if (!data) return c.json({ error: 'invalid_value' }, 400);
+  const epoch = groupInfoEpoch(data);
+  const now = one('SELECT e2ee_epoch AS e FROM circles WHERE id = ?', a.circleId)!.e as number;
+  if (epoch === null || epoch !== now) return c.json({ error: 'stale_group_info', epoch: now }, 409);
+  run(`INSERT INTO e2ee_group_info (circle_id, epoch, device_id, data) VALUES (?, ?, ?, ?)
+       ON CONFLICT(circle_id) DO UPDATE SET epoch = excluded.epoch, device_id = excluded.device_id, data = excluded.data, updated_at = datetime('now')
+       WHERE excluded.epoch >= e2ee_group_info.epoch`, a.circleId, epoch, dev.id, Buffer.from(data));
+  return c.json({ epoch });
+});
+app.get('/api/circles/:id/e2ee/groupinfo', c => {
+  const a = circleAccess(c);
+  if (!a) return c.json({ error: 'not_found' }, 404);
+  if (!refuseUnlessEncrypted(a.circleId)) return c.json({ error: 'not_encrypted' }, 409);
+  const r = one('SELECT g.epoch, g.data FROM e2ee_group_info g JOIN circles ci ON ci.id = g.circle_id WHERE g.circle_id = ? AND g.epoch = ci.e2ee_epoch', a.circleId);
+  return r ? c.json({ epoch: r.epoch, groupInfo: toBase64(r.data) }) : c.json({ error: 'not_found' }, 404);
 });
 // The commits after an epoch, in order, for a device that is catching up.
 app.get('/api/circles/:id/e2ee/commits', c => {

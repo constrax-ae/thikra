@@ -166,6 +166,8 @@
  "PUT /api/keys/devices/:did/endorsement",
  "GET /api/circles/:id/e2ee",
  "POST /api/circles/:id/e2ee/commits",
+ "PUT /api/circles/:id/e2ee/groupinfo",
+ "GET /api/circles/:id/e2ee/groupinfo",
  "GET /api/circles/:id/e2ee/commits",
  "GET /api/circles/:id/e2ee/welcomes",
  "DELETE /api/e2ee/welcomes/:wid",

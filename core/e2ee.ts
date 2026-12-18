@@ -19,7 +19,8 @@
 import {
   createApplicationMessage, createCommit, createGroup as mlsCreateGroup, decodeGroupState, decodeMlsMessage, defaultCapabilities, defaultKeyPackageEqualityConfig,
   defaultKeyRetentionConfig, defaultLifetime, defaultLifetimeConfig, defaultPaddingConfig, emptyPskIndex, encodeGroupState, encodeMlsMessage, generateKeyPackageWithKey,
-  getCiphersuiteFromName, getCiphersuiteImpl, joinGroup, processPrivateMessage, nobleCryptoProvider,
+  getCiphersuiteFromName, getCiphersuiteImpl, joinGroup, processPrivateMessage, processPublicMessage, nobleCryptoProvider,
+  createGroupInfoWithExternalPubAndRatchetTree, joinGroupExternal,
   type ClientConfig, type ClientState, type CiphersuiteImpl, type CryptoProvider, type Credential, type KeyPackage, type PrivateKeyPackage, type Proposal,
 } from 'ts-mls';
 import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
@@ -164,6 +165,22 @@ export function describeMessage(bytes: Uint8Array): MessageHeader | null {
   } catch { return null; }
 }
 
+/**
+ * A device joining by itself (an external commit) shows in the clear which chat, which epoch and WHO is joining (its signed leaf). The server
+ * uses this to accept it only for the poster's own device. Null for anything else.
+ */
+export function describeExternalCommit(bytes: Uint8Array): { groupId: string; epoch: number; identity: string } | null {
+  try {
+    const m = decodeStrict(bytes);
+    if (!m || m.wireformat !== 'mls_public_message') return null;
+    const c = m.publicMessage.content;
+    if (c.sender.senderType !== 'new_member_commit' || c.contentType !== 'commit' || c.authenticatedData.length !== 0) return null;
+    const leaf = (c as any).commit?.path?.leafNode;
+    if (!leaf || leaf.credential?.credentialType !== 'basic') return null;
+    return { groupId: dec.decode(c.groupId), epoch: Number(c.epoch), identity: dec.decode(leaf.credential.identity) };
+  } catch { return null; }
+}
+
 // ---- groups -------------------------------------------------------------------------------------------------------------------------------
 
 /** One chat as this device knows it. Opaque: save it with `saveGroup` after EVERY operation (each one moves the keys forward). */
@@ -233,14 +250,46 @@ export async function join(welcome: Uint8Array, own: StoredKeyPackage, trusted?:
   if (!m || m.wireformat !== 'mls_welcome') throw new Error('not_a_welcome');
   return joinGroup(m.welcome, decodeKeyPackage(own.publicBytes), unpackSecret(own.secretBytes), emptyPskIndex, await suite(), undefined, undefined, configFor(trusted));
 }
-/** A commit from another member: move to the next epoch. Throws if it is not valid for this group (wrong epoch, bad signature, not a member...). */
+/**
+ * A commit from another member: move to the next epoch. Throws if it is not valid for this group (wrong epoch, bad signature, not a member...).
+ * Also a device JOINING BY ITSELF (an external commit, `joinExternal`): sent in the clear because the joiner has no key yet, signed by it,
+ * and its credential checked by the same trust rule as any added device. Only a self-join is accepted in the clear, nothing else.
+ */
 export async function processCommit(g: Group, commit: Uint8Array): Promise<Group> {
   const m = decodeStrict(commit);
+  if (m && m.wireformat === 'mls_public_message') {
+    const pm = m.publicMessage;
+    if (pm.content.sender.senderType !== 'new_member_commit' || pm.content.contentType !== 'commit') throw new Error('not_a_commit');
+    const r = await processPublicMessage(g, pm, emptyPskIndex, await suite());
+    return r.newState;
+  }
   if (!m || m.wireformat !== 'mls_private_message') throw new Error('not_a_commit');
   const r = await processPrivateMessage(g, m.privateMessage, emptyPskIndex, await suite());
   r.consumed.forEach(x => x.fill(0));
   if (r.kind !== 'newState') throw new Error('not_a_commit');
   return r.newState;
+}
+
+// ---- joining by itself (as WhatsApp: a new phone needs nobody online) -------------------------------------------------------------------
+/**
+ * What a member leaves on the server after each key change: the group's public "how to join" (GroupInfo with the external key and the tree),
+ * signed by that member. It holds no message key: with it a device can only ASK to join, and every member then checks who it is.
+ */
+export async function groupInfoOf(g: Group): Promise<Uint8Array> {
+  const info = await createGroupInfoWithExternalPubAndRatchetTree(g, [], await suite());
+  return encodeMlsMessage({ groupInfo: info, wireformat: 'mls_group_info', version: 'mls10' } as never);
+}
+/** The epoch a published GroupInfo is for (the server checks it is the chat's current one). */
+export function groupInfoEpoch(bytes: Uint8Array): number | null {
+  const m = decodeStrict(bytes);
+  return m && m.wireformat === 'mls_group_info' ? Number(m.groupInfo.groupContext.epoch) : null;
+}
+/** A new device joins a chat by itself from its GroupInfo: the commit goes to every member (in the clear, signed), the group is its own at once. */
+export async function joinExternal(groupInfo: Uint8Array, own: StoredKeyPackage, trusted?: Trust): Promise<{ group: Group; commit: Uint8Array }> {
+  const m = decodeStrict(groupInfo);
+  if (!m || m.wireformat !== 'mls_group_info') throw new Error('not_group_info');
+  const r = await joinGroupExternal(m.groupInfo, decodeKeyPackage(own.publicBytes), unpackSecret(own.secretBytes), false, await suite(), undefined, configFor(trusted));
+  return { group: r.newState, commit: encodeMlsMessage({ publicMessage: r.publicMessage, wireformat: 'mls_public_message', version: 'mls10' } as never) };
 }
 
 // ---- messages -----------------------------------------------------------------------------------------------------------------------------

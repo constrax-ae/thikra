@@ -1128,3 +1128,28 @@ test("Rakan's case: a second device (old one still signed in but closed) can wri
   assert.equal(texts(await db2.history(id)).at(-1), 'both');
   assert.equal(texts(await db.history(id)).at(-1), 'both', 'the old device still reads too');
 });
+
+test("as WhatsApp: a reinstalled phone sends at once, even while the other person's phone is off (it joins the chat by itself)", async () => {
+  const a = await person('نبيل'), b = await person('راكان');
+  const [da, db] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id); await da.sendText(id, 'before'); await db.history(id);
+  await call(b.cookie, `/api/keys/devices/${db.deviceId}`, 'DELETE');   // reinstalled
+  const db2 = await device(b, 'new iPhone');
+  await db2.sendText(id, 'sent with the other phone off');             // nobody else did anything
+  assert.equal(await db2.status(id), 'ok', 'the new phone is in the chat');
+  assert.equal(texts(await da.history(id)).at(-1), 'sent with the other phone off', 'and the other side reads it when it opens');
+  await da.sendText(id, 'reply');
+  assert.equal(texts(await db2.history(id)).at(-1), 'reply');
+});
+
+test('self-join is only for a device of a person in the chat: a stranger cannot use the published "how to join"', async () => {
+  const a = await person('نبيل'), b = await person('راكان'), x = await person('غريب');
+  const [da] = [await device(a), await device(b)];
+  const id = await direct(a, b);
+  await da.startChat(id);
+  assert.equal((await call(x.cookie, `/api/circles/${id}/e2ee/groupinfo`)).status, 404, 'not shown to someone outside the chat');
+  const dx = await device(x, 'stranger');
+  await dx.sync(id).catch(() => undefined);
+  assert.notEqual(await dx.status(id), 'ok');
+});
