@@ -159,7 +159,8 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
           right={<View pointerEvents="none"><Switch value={!!d.locked} accessibilityLabel={t.lockChatRow} trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} /></View>} />
         {manager && !direct && <Row icon="shield" label={t.groupPermissions} value={d.joinRequests ? String(d.joinRequests) : undefined} onPress={() => setPage('permissions')} />}
         {family && <Row icon="storage" label={t.rowStorage} onPress={() => setPage('storage')} />}
-        <Row icon="key" label={chat.encrypted ? t.encPrivate : t.e2ee.headerMore} sub={chat.encrypted ? (direct ? t.e2ee.headerDirect : t.e2ee.headerGroup) : family ? t.e2ee.headerCircle : undefined} onPress={onSecurity} />
+        {/* Encryption switched off: an ordinary private chat or group has no encryption details or safety number to show. */}
+        {(chat.encrypted || family) && <Row icon="key" label={chat.encrypted ? t.encPrivate : t.e2ee.headerMore} sub={chat.encrypted ? (direct ? t.e2ee.headerDirect : t.e2ee.headerGroup) : family ? t.e2ee.headerCircle : undefined} onPress={onSecurity} />}
       </Group>
 
       {common.length > 0 && (
