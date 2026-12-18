@@ -49,7 +49,7 @@ app.post('/api/circles/:id/import', async c => {
       added++;
     }
   });
-  if (added > 0) systemMessage(a.circleId, 'imported', { name: a.user.name, n: added });
+  if (added > 0) systemMessage(a.circleId, 'imported', { by: a.user.id, name: a.user.name, n: added });
   return c.json({ added, skipped });
 });
 // The owner or either party can refuse to have a conflict documented, or mark it as settled.

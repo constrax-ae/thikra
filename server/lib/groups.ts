@@ -27,8 +27,8 @@ export function addMember(circleId: number, user: Row, by?: Row) {
   run('DELETE FROM join_requests WHERE circle_id = ? AND user_id = ?', circleId, user.id);
   ensurePerson(circleId, user);
   memberJoined(circleId, [user.id as number]);
-  if (by) systemMessage(circleId, 'added', { name: by.name, who: user.name });
-  else systemMessage(circleId, 'joined', { name: user.name });
+  if (by) systemMessage(circleId, 'added', { by: by.id as number, name: by.name as string, who: user.name as string, uid: user.id as number });
+  else systemMessage(circleId, 'joined', { by: user.id as number, name: user.name as string });
   circleChanged(circleId);
   memberAdded(circleId, user.id as number);   // an encrypted chat: a device of the group must add this person's devices
 }

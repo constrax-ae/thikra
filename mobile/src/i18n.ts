@@ -226,7 +226,7 @@ const ar = {
   encStuck: 'تعذّر تحديث مفاتيح هذه المحادثة بأمان، فلا نرسل فيها. قد يكون هناك خطأ أو عبث؛ اطلب من مدير المجموعة إصلاحها.',
   encNotMember: 'هذا الجهاز ليس في هذه المحادثة المشفّرة بعد. سيُضاف تلقائياً حين يتصل أحد أفرادها.',
   encMediaSoon: 'الصور والرسائل الصوتية في المحادثات المشفّرة قادمة إلى التطبيق قريباً. استخدم الموقع لها الآن.',
-  needPin: 'هذا الحساب محمي برمز سري، وإدخاله غير متاح في هذه النسخة التجريبية من الجوال.', failed: 'تعذّر الإتمام، حاول مرة أخرى', offline: 'لا اتصال بالخادم',
+  needPin: 'هذا الحساب محمي برمز سري، وإدخاله غير متاح في هذه النسخة التجريبية من الجوال.', failed: 'تعذّر الإتمام، حاول مرة أخرى', offline: 'لا اتصال بالخادم', connecting: 'جارٍ الاتصال…',
   voice: 'رسالة صوتية', photo: 'صورة', family: 'عائلة', group: 'مجموعة',
   loginTitle: 'أدخل رقم جوالك', loginSubtitle: 'سنرسل لك رمز تحقق لتأكيد رقمك.', loginWelcome: 'أهلاً بك', loginTrust: 'محادثات عائلتك خاصة بكم وحدكم', loginSteps: ['الرقم', 'الرمز', 'أنت'],
   codeTitle: 'أدخل رمز التحقق', codeBody: 'أرسلنا رمزاً من 6 أرقام إلى', wrongNumber: 'الرقم غير صحيح؟', fillDev: 'إدراج',
@@ -444,7 +444,7 @@ const ar = {
   deleteCircle: 'حذف الدائرة نهائياً',
   deleteGroup: 'حذف المجموعة نهائياً',
   deleteSoftNote: 'تختفي عن الجميع، ويمكنك استرجاعها خلال 90 يوماً.',
-  deletedMsg: 'تم حذف هذه الرسالة', deletedPreview: 'حُذفت هذه الرسالة', deletedByManager: 'حذف المشرف هذه الرسالة',
+  deletedMsg: 'تم حذف هذه الرسالة', deletedByYou: 'لقد حذفت هذه الرسالة', readAll: 'تحديد الكل كمقروء', selectChats: 'تحديد المحادثات', deleteChatOk: 'حذف المحادثة', deleteChatHead: 'حذف المحادثة مع {name}؟', deleteChatBody: 'تُحذف الرسائل من هذا الهاتف وتختفي المحادثة من القائمة، وتعود إن وصلت رسالة جديدة. لا يتغيّر شيء عند الطرف الآخر.', chatDeletedToast: 'حُذفت المحادثة', readWord: 'قراءة', selectedN: 'تم تحديد {n}', deletedPreview: 'حُذفت هذه الرسالة', deletedByManager: 'حذف المشرف هذه الرسالة',
   deleteCircleWarn: 'ستختفي الدائرة عن الجميع. يمكنك استرجاعها خلال 90 يوماً من «أنت»، وبعدها يُمحى كل شيء نهائياً: الرسائل والأرشيف والملفات والأشخاص. اكتب اسم الدائرة للتأكيد:',
   deleteGroupWarn: 'ستختفي المجموعة عن الجميع. يمكنك استرجاعها خلال 90 يوماً من «أنت»، وبعدها يُمحى كل شيء نهائياً: الرسائل والملفات. اكتب اسم المجموعة للتأكيد:',
   deleteForever: 'احذف نهائياً',
@@ -578,7 +578,7 @@ const ar = {
   rowSealed: 'رسائل مختومة',
   archivedBadge: 'وُثّق', agentCardTitle: 'موثّق العائلة',
   sys: {
-    oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز',
+      you: 'أنت', youObject: 'أنت', oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز',
     photoChanged: '{name} غيّر صورة المجموعة', photoRemoved: '{name} حذف صورة المجموعة', descChanged: '{name} غيّر وصف المجموعة', nameChanged: '{name} غيّر اسم المجموعة إلى «{to}»', sendAdmins: '{name} جعل الإرسال للمشرفين فقط', sendAll: '{name} سمح لكل الأعضاء بالإرسال', disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية، {dur}', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
       groupToCircle: '{name} حوّل المجموعة إلى دائرة', joined: '{name} انضم', added: '{name} أضاف {who}',
       agentOn: 'فعّل {name} حافظ الذكريات. من الآن تُحفظ لحظات العائلة المهمة التي تُشارَك هنا في الأرشيف.', agentOff: 'أوقف {name} حافظ الذكريات مؤقتاً. لم تعد الرسائل الجديدة تُحفظ في الأرشيف.',
@@ -594,7 +594,7 @@ const ar = {
   invitePolicies: { admins: 'المشرفون فقط', members: 'أي عضو' } as Record<string, string>,
   inviteEnabled: 'رابط الدعوة مفعّل',
   pinTitle: 'التحقق بخطوتين', pinOnShort: 'مفعّل: يُطلب رمز سري من 6 أرقام بعد رمز الرسالة.', pinOffNote: 'غير مفعّل. فعّله لتحمي حسابك إن سُرق خطك أو تسرّب رمز الرسالة.', yourReport: 'بلاغك', share: 'مشاركة', showInChat: 'عرض في المحادثة', pinAgain: 'أعد كتابة الرمز الجديد', pinDiffer: 'الرمزان غير متطابقين.', pinChange: 'تغيير الرمز', pinCurrent: 'الرمز الحالي', pinNew: 'رمز جديد (6 أرقام)', save: 'حفظ', pinTurnOn: 'تفعيل الرمز السري', pinTurnOff: 'إيقاف', pinSaved: 'تم حفظ الرمز السري.', pinRemoved: 'تم إيقاف التحقق بخطوتين.',
-  country: 'الدولة', sayHello: 'قل مرحباً 👋', inviteShort: 'ادعُ', countrySuggested: 'مقترحة', countryAll: 'كل الدول', invalidNumber: 'هذا الرقم غير صالح لهذه الدولة. تأكد من الرقم.', confirmTitle: 'هل هذا رقمك؟', confirmBody: 'سنرسل رمز التحقق إلى الرقم:', ok: 'موافق', resendIn: 'يمكنك إعادة الإرسال بعد', resend: 'إعادة إرسال الرمز', loginPinTitle: 'الرمز السري', loginPinBody: 'أدخل رمزك السري المكوّن من 6 أرقام.', pinResetScheduled: 'سيُلغى الرمز ويمكنك الدخول بالرسالة وحدها بعد:', nameTitle: 'ما اسمك؟', nameBody: 'هكذا سيراك أفراد عائلتك.', start: 'ابدأ', searchCountry: 'ابحث باسم الدولة أو رمزها', noResults: 'لا توجد نتائج',
+  country: 'الدولة', sayHello: 'قل مرحباً 👋', inviteShort: 'ادعُ', countrySuggested: 'مقترحة', countryAll: 'كل الدول', invalidNumber: 'هذا الرقم غير صالح لهذه الدولة. تأكد من الرقم.', confirmTitle: 'هل هذا رقمك؟', confirmBody: 'سنرسل رمز التحقق إلى الرقم:', ok: 'موافق', resendIn: 'يمكنك إعادة الإرسال بعد', resend: 'إعادة إرسال الرمز', loginPinTitle: 'الرمز السري', loginPinBody: 'أدخل رمزك السري المكوّن من 6 أرقام.', pinResetScheduled: 'سيُلغى الرمز ويمكنك الدخول بالرسالة وحدها بعد:', nameTitle: 'ما اسمك؟', nameBody: 'هكذا سيراك أفراد عائلتك.', start: 'ابدأ', searchCountry: 'ابحث باسم الدولة أو رمزها', noResults: 'لا توجد نتائج', noResultsFor: 'لا توجد نتائج لـ «{q}»',
   errors: { email: 'هذا البريد الإلكتروني لا يبدو صحيحاً',
       invalid_phone: 'رقم الجوال غير صحيح', signups_closed: 'التسجيل مغلق مؤقتاً', feature_off: 'هذه الميزة متوقفة مؤقتاً', invalid_value: 'قيمة غير صالحة', admin_requires_pin: 'فعّل الرمز السري أولاً', payments_off: 'الدفع غير مفعّل بعد', payment_provider_error: 'تعذّر الاتصال بمزوّد الدفع، حاول بعد قليل', already_subscribed: 'هذه الخطة مفعّلة ومشترَك بها بالفعل', admin_totp_required: 'أدخل رمز تطبيق المصادقة أولاً', admin_requires_totp: 'فعّل تطبيق المصادقة أولاً', already_enabled: 'مفعّل من قبل', maintenance: 'التطبيق في صيانة مؤقتة (للقراءة فقط). حاول بعد قليل', consent_required: 'يلزم الموافقة أولاً', circle_frozen: 'هذه العائلة مجمّدة مؤقتاً (للقراءة فقط)', confirm_required: 'أكّد العملية أولاً', owner_cannot_leave: 'لا يمكن إزالة مالك العائلة: انقل الملكية أولاً', already_resolved: 'عولج هذا البلاغ', message_gone: 'الرسالة محذوفة', user_gone: 'الحساب غير موجود', not_yourself: 'لا يمكنك هذا على نفسك', last_owner: 'يجب أن يبقى مالك واحد على الأقل', suspended: 'هذا الحساب موقوف', account_unavailable: 'هذا الرقم غير متاح', wrong_pin: 'الرمز السري غير صحيح', pin_locked: 'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة', invalid_pin: 'الرمز 6 أرقام', phone_taken: 'هذا الرقم مسجّل في حساب آخر', same_phone: 'هذا هو رقمك الحالي', wrong_code: 'الرمز غير صحيح', code_expired: 'انتهت صلاحية الرمز، اطلب رمزاً جديداً',
       blocked: 'المحادثة محظورة: لا يمكن الإرسال', bad_email: 'هذا البريد الإلكتروني لا يبدو صحيحاً', invalid_reaction: 'هذا التفاعل غير مدعوم', invalid_report: 'تعذّر الإبلاغ عن هذه الرسالة',
@@ -884,7 +884,7 @@ const en: typeof ar = {
   encStuck: 'The keys of this chat could not be updated safely, so nothing is sent in it. There may be a fault or tampering; ask a group manager to repair it.',
   encNotMember: 'This device is not in this encrypted chat yet. It is added by itself when one of its members comes online.',
   encMediaSoon: 'Photos and voice messages in encrypted chats are coming to the app soon. Use the website for them for now.',
-  needPin: 'This account has a PIN; entering it is not available in this early phone build.', failed: 'Could not complete, try again', offline: 'No connection to the server',
+  needPin: 'This account has a PIN; entering it is not available in this early phone build.', failed: 'Could not complete, try again', offline: 'No connection to the server', connecting: 'Connecting…',
   voice: 'Voice message', photo: 'Photo', family: 'Family', group: 'Group',
   loginTitle: 'Enter your phone number', loginSubtitle: 'We will send you a verification code to confirm your number.', loginWelcome: 'Welcome', loginTrust: 'Your family chats stay between you', loginSteps: ['Number', 'Code', 'You'],
   codeTitle: 'Enter the verification code', codeBody: 'We sent a 6-digit code to', wrongNumber: 'Wrong number?', fillDev: 'Fill',
@@ -1101,7 +1101,7 @@ const en: typeof ar = {
   deleteCircle: 'Delete circle permanently',
   deleteGroup: 'Delete group permanently',
   deleteSoftNote: 'It disappears for everyone; you can restore it within 90 days.',
-  deletedMsg: 'This message was deleted', deletedPreview: 'This message was deleted', deletedByManager: 'A manager deleted this message',
+  deletedMsg: 'This message was deleted', deletedByYou: 'You deleted this message', readAll: 'Read all', selectChats: 'Select chats', deleteChatOk: 'Delete chat', deleteChatHead: 'Delete chat with {name}?', deleteChatBody: 'Messages are removed from this phone and the chat leaves your list. It comes back if a new message arrives. Nothing changes for the other person.', chatDeletedToast: 'Chat deleted', readWord: 'Read', selectedN: '{n} selected', deletedPreview: 'This message was deleted', deletedByManager: 'A manager deleted this message',
   deleteCircleWarn: 'The circle will disappear for everyone. You can restore it within 90 days from "You"; after that everything is erased for good: messages, archive, files and people. Type the circle name to confirm:',
   deleteGroupWarn: 'The group will disappear for everyone. You can restore it within 90 days from "You"; after that everything is erased for good: messages and files. Type the group name to confirm:',
   deleteForever: 'Delete permanently',
@@ -1234,7 +1234,7 @@ const en: typeof ar = {
   rowSealed: 'Sealed messages',
   archivedBadge: 'Archived', agentCardTitle: 'Family documenter',
   sys: {
-    oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device',
+      you: 'You', youObject: 'you', oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device',
     photoChanged: '{name} changed the group photo', photoRemoved: '{name} removed the group photo', descChanged: '{name} changed the group description', nameChanged: '{name} changed the group name to "{to}"', sendAdmins: '{name} allowed only admins to send messages', sendAll: '{name} allowed all members to send messages', disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callDeclined: '{name} declined the voice call', callEnded: 'Voice call, {dur}', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
       groupToCircle: '{name} turned the group into a family circle', joined: '{name} joined', added: '{name} added {who}',
       agentOn: '{name} turned on the Memory keeper. From now on, the family\u2019s important moments shared here are saved to the archive.', agentOff: '{name} paused the Memory keeper. New messages are no longer saved to the archive.',
@@ -1250,7 +1250,7 @@ const en: typeof ar = {
   invitePolicies: { admins: 'Admins only', members: 'Any member' } as Record<string, string>,
   inviteEnabled: 'Invite link is on',
   pinTitle: 'Two-step verification', yourReport: 'Your report', share: 'Share', showInChat: 'Show in chat', pinAgain: 'Type the new PIN again', pinDiffer: 'The two PINs do not match.', pinOnShort: 'On: a 6-digit PIN is asked after the SMS code.', pinOffNote: 'Off. Turn it on to protect your account if your SIM is stolen or an SMS code leaks.', pinChange: 'Change PIN', pinCurrent: 'Current PIN', pinNew: 'New PIN (6 digits)', save: 'Save', pinTurnOn: 'Turn on PIN', pinTurnOff: 'Turn off', pinSaved: 'PIN saved.', pinRemoved: 'Two-step verification is off.',
-  country: 'Country', sayHello: 'Say hello 👋', inviteShort: 'Invite', countrySuggested: 'Suggested', countryAll: 'All countries', invalidNumber: 'This number is not valid for this country. Please check it.', confirmTitle: 'Is this your number?', confirmBody: 'We will send the verification code to:', ok: 'OK', resendIn: 'You can resend in', resend: 'Resend code', loginPinTitle: 'PIN', loginPinBody: 'Enter your 6-digit PIN.', pinResetScheduled: 'The PIN will be cleared and the SMS code alone will sign you in after:', nameTitle: 'What is your name?', nameBody: 'This is how your family will see you.', start: 'Start', searchCountry: 'Search by country name or code', noResults: 'No results',
+  country: 'Country', sayHello: 'Say hello 👋', inviteShort: 'Invite', countrySuggested: 'Suggested', countryAll: 'All countries', invalidNumber: 'This number is not valid for this country. Please check it.', confirmTitle: 'Is this your number?', confirmBody: 'We will send the verification code to:', ok: 'OK', resendIn: 'You can resend in', resend: 'Resend code', loginPinTitle: 'PIN', loginPinBody: 'Enter your 6-digit PIN.', pinResetScheduled: 'The PIN will be cleared and the SMS code alone will sign you in after:', nameTitle: 'What is your name?', nameBody: 'This is how your family will see you.', start: 'Start', searchCountry: 'Search by country name or code', noResults: 'No results', noResultsFor: 'No results found for “{q}”',
   errors: { email: 'That email address does not look right',
       invalid_phone: 'Invalid phone number', signups_closed: 'Sign-ups are closed for now', feature_off: 'This feature is paused for now', invalid_value: 'Invalid value', admin_requires_pin: 'Turn on your PIN first', payments_off: 'Payments are not switched on yet', payment_provider_error: 'The payment provider is not reachable, try again shortly', already_subscribed: 'This plan is already active and subscribed', admin_totp_required: 'Enter your authenticator code first', admin_requires_totp: 'Turn on the authenticator app first', already_enabled: 'Already on', maintenance: 'The app is in maintenance (read-only). Try again shortly', consent_required: 'You need to agree first', circle_frozen: 'This family is frozen for now (read-only)', confirm_required: 'Confirm the action first', owner_cannot_leave: 'A family\'s owner cannot be removed: hand it over first', already_resolved: 'This report is already resolved', message_gone: 'The message is gone', user_gone: 'The account is gone', not_yourself: 'You cannot do this to yourself', last_owner: 'There must always be at least one owner', suspended: 'This account is suspended', account_unavailable: 'This number is not available', wrong_pin: 'Wrong PIN', pin_locked: 'Too many wrong tries. Try again in 15 minutes', invalid_pin: 'The PIN is 6 digits', phone_taken: 'This number belongs to another account', same_phone: 'This is already your number', wrong_code: 'Wrong code', code_expired: 'Code expired, request a new one',
       blocked: 'This chat is blocked: sending is not possible', bad_email: 'That email address does not look right', invalid_reaction: 'That reaction is not supported', invalid_report: 'This message cannot be reported',
@@ -1467,10 +1467,14 @@ export function useLang(): Lang {
 }
 
 /** A chat notice stored as "sys:{k,a}" becomes words in the reader's language (the web's systemText). */
-export function systemText(body: string): string {
+export function systemText(body: string, meId?: number): string {
   if (!body.startsWith('sys:')) return body;
   try {
-    const { k, a } = JSON.parse(body.slice(4)) as { k: string; a: Record<string, string | number> };
+    const { k, a: raw } = JSON.parse(body.slice(4)) as { k: string; a: Record<string, string | number> };
+    // What you did yourself says "You", and what was done to you "you", as WhatsApp does (QA #22).
+    const a = { ...raw };
+    if (meId !== undefined && a.by === meId && typeof a.name === 'string') a.name = t.sys.you;
+    if (meId !== undefined && a.uid === meId && typeof a.who === 'string') a.who = t.sys.youObject;
     // One and two have their own forms where the language needs them (#32: "1 events"; Arabic also says حدثين).
     const tpl = (a.n === 1 && t.sys[`${k}One`]) || (a.n === 2 && t.sys[`${k}Two`]) || t.sys[k];
     if (!tpl) return '';

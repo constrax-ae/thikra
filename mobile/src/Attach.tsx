@@ -153,7 +153,8 @@ export function AttachTray(
       const stop = new AbortController();
       let shown = -1;
       const base = { items: picked, caption: text, cancel: () => stop.abort(), retry: () => { void attempt(); } };
-      const report = (f: number) => { const n = Math.floor(f * 100); if (n - shown >= 2 || n === 100) { shown = n; onUploading?.({ ...base, progress: f }); } };
+      // The first report always goes through: it puts the photo in the chat at once, before it is prepared (QA #4).
+      const report = (f: number) => { const n = Math.floor(f * 100); if (shown < 0 || n - shown >= 2 || n === 100) { shown = n; onUploading?.({ ...base, progress: f }); } };
       report(0);
       try {
         const batch = await prepare();

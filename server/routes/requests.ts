@@ -44,7 +44,7 @@ app.post('/api/requests/:id/accept', c => {
   if (p.group) {
     const me = one('SELECT id, name FROM users WHERE id = ?', p.me)!;
     ensurePerson(p.circleId, me);
-    systemMessage(p.circleId, 'joined', { name: me.name });
+    systemMessage(p.circleId, 'joined', { by: me.id, name: me.name });
     circleChanged(p.circleId);
     memberAdded(p.circleId, p.me);
   }

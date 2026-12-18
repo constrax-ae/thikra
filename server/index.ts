@@ -152,12 +152,12 @@ export function startServer(port: number, onListening?: (port: number) => void, 
   // runs on its timed checks, the way it does there.
   if (process.env.THIKRA_NO_WS !== '1') attachGateway(server, {
     // The live gateway obeys the same rules as the HTTP routes: a frozen family and maintenance stop new messages, but a retry of one already stored is still accepted.
-    sendText: (circleId, userId, body, cmid, replyTo, mentions, preview) => {
+    sendText: (circleId, userId, body, cmid, replyTo, mentions, preview, writtenAgo) => {
       if (!(cmid && one('SELECT 1 FROM messages WHERE circle_id = ? AND user_id = ? AND client_msg_id = ?', circleId, userId, cmid))) {
         if (maintenanceNow()) throw Object.assign(new Error('maintenance'), { code: 'maintenance' });
         if (isFrozen(circleId)) throw Object.assign(new Error('circle_frozen'), { code: 'circle_frozen' });
       }
-      return sendText(circleId, userId, body, cmid, replyTo, 0, mentions, preview);
+      return sendText(circleId, userId, body, cmid, replyTo, 0, mentions, preview, undefined, writtenAgo);
     },
     membership, limited, messagesSince, messagesChanged, syncPage: SYNC_PAGE, markRead,
     calls: { attach: attachCalls, frame: callFrame },

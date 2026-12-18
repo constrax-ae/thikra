@@ -3,19 +3,21 @@ import { textScale, usePrefs } from './prefs';
 import { alignOwn } from './textDir';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
+import { GrowIn } from './GrowIn';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { AppState, ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, avatarSource, type Chat, type CircleDetail, type Me, type Msg, mediaSource } from './api';
-import { Bubble, DayDivider, SystemNote, toDate } from './Bubble';
+import { api, ApiError, avatarSource, type Chat, type CircleDetail, type Me, type Msg, mediaSource } from './api';
+import { Bubble, DayDivider, hhmm, SystemNote, toDate } from './Bubble';
+import { MessageBanner } from './MessageBanner';
 import { setVoiceOrder } from './Voice';
 import { ForwardSheet, InfoSheet, MessageActions } from './MessageActions';
 import { TodayBanner } from './CircleExtras';
 import { AttachPanel, AttachTray, usePick, type Picked, type UploadState } from './Attach';
 import { takeHandoff } from './nav';
-import { discard as discardUpload, retry as retryUpload, useUploads } from './uploads';
+import { discard as discardUpload, handOver, onUploaded, retry as retryUpload, sentPictures, useUploads } from './uploads';
 import { PollComposer } from './Poll';
 import { SharePanel } from './Stickers';
 import { gifFile } from './media';
@@ -177,8 +179,16 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // Choosing Reply or Edit puts the cursor in the box with the keyboard up, as every messenger does. The short wait
   // lets the menu's sheet finish closing first (Android will not raise the keyboard for a field under a closing modal).
   const prefsNow = usePrefs();
+  // The header follows the chosen text size too (QA #39), a little less than the bubbles so a long name still fits.
+  const hk = Math.min(textScale(prefsNow.textSize), 1.2);
   const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const [editing, setEditing] = useState<Msg | null>(null);
+  // Reply and Edit open the keyboard, as in WhatsApp (QA #19): after the menu has gone, so its closing does not take the focus back.
+  useEffect(() => {
+    if (!replyTo && !editing) return;
+    const tm = setTimeout(() => composer.current?.focus(), 320);
+    return () => clearTimeout(tm);
+  }, [replyTo?.id, editing?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The message menu takes the box's focus away first: Android hands focus back to the last focused field when a sheet
   // closes, and with it the keyboard, so every React / Copy / Pin / Select raised the keyboard by itself. Reply and Edit
   // still bring it up, on purpose, through the effect below.
@@ -259,6 +269,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const list = useRef<FlatList<Msg>>(null);
   const sending = useRef(false);
   const lastId = useRef(0);
+  const tapAt = useRef<{ y: number; at: number } | null>(null);
 
   /** The pinned messages, newest first, as the web loads them. */
   const loadPins = useCallback(() => api<Msg[]>(`/circles/${chat.id}/pins`).then(l => { setPins(l); setPinIdx(0); }).catch(() => {}), [chat.id]);
@@ -284,6 +295,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const loadDetail = useCallback(() => api<CircleDetail>(`/circles/${chat.id}`).then(d => { detailCache.set(chat.id, d); setDetail(d); }).catch(() => {}), [chat.id]);
 
   /** Everything from the start: a reaction, an edit or a delete changes a message already on screen. */
+  const fromServer = useRef(false);   // the chat has had the server's answer once (not only the copy kept on the phone)
   const reload = useCallback(async () => {
     try {
       const rows = await api<Msg[]>(`/circles/${chat.id}/messages`);
@@ -295,6 +307,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         : (rows as Array<Msg & { encKind?: string }>).filter(r => !r.encKind || (r.encKind !== 'ctl' && r.encKind !== 'edit')).map(r => (r.encKind ? { ...r, undecryptable: true } as Msg : r));
       // Encryption switched off: old encrypted messages this phone never had are not shown at all.
       const all = enc ? read : hideLocked(read);
+      fromServer.current = true;
       setMsgs(all); if (!enc && !kept) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);   // read from the sealed store: never copied to plain storage
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);
@@ -357,7 +370,13 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     if (!s || enc) return;
     return s.sender.subscribe(e => {
       if (e.circle !== undefined && e.circle !== chat.id) return;
-      if (e.type === 'sent') void reload();
+      if (e.type === 'sent') {
+        // Sent: its bubble stays, now with a tick, until the reloaded chat holds the real message (no gap: the list never
+        // drops it and jumps down, then gets it back and jumps up again).
+        const item = e.cid ? outboxSeen.current.get(e.cid) : undefined;
+        if (e.cid && item) { sentHold.current.set(e.cid, { ...item, topId: lastId.current, until: Date.now() + 20_000 }); }
+        void reload();
+      }
       if (e.type === 'failed') toast(t.failed);
       setOutboxTick(n => n + 1);
     });
@@ -372,6 +391,10 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     if (!enc) return;
     for (const w of waitingIn(chat.id)) if (w.sentId && msgs.some(m => m.id === w.sentId)) dropWaiting(w.cid);
   }, [enc, chat.id, msgs]);
+  // The real message keeps the list key of its sending bubble, so the list swaps it in place instead of redrawing the row.
+  const keyOfSent = useRef(new Map<number, string>());
+  const outboxSeen = useRef(new Map<string, { body: string; replyTo: number | null; at: number }>());
+  const sentHold = useRef(new Map<string, { body: string; replyTo: number | null; at: number; topId: number; until: number }>());
   const waiting = useMemo<Msg[]>(() => {
     // A sent one stays, as sent, until the chat has its real message; then only the real one is shown (no gap, no double).
     if (enc) return waitingIn(chat.id).filter(w => !(w.sentId && msgs.some(m => m.id === w.sentId))).map((w, n) => ({
@@ -382,10 +405,22 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     }) as Msg);
     const s = getSending();
     if (!s) return [];
-    return s.box.list(chat.id).map((i, n) => ({
+    const items = s.box.list(chat.id);
+    for (const i of items) outboxSeen.current.set(i.cid, { body: i.body, replyTo: i.replyTo, at: i.at });
+    // A sent one is let go once the chat has my message with its words, newer than what the chat held when it went; the
+    // real message takes over its list key, so the row is updated in place.
+    const held: Msg[] = [];
+    for (const [cid, h] of sentHold.current) {
+      const real = msgs.find(m => m.userId === me.id && m.id > h.topId && m.body === h.body.trim() && !keyOfSent.current.has(m.id));
+      if (real) { keyOfSent.current.set(real.id, cid); sentHold.current.delete(cid); outboxSeen.current.delete(cid); continue; }
+      if (Date.now() > h.until) { sentHold.current.delete(cid); continue; }
+      held.push({ id: -(500 + held.length), cid, userId: me.id, author: me.name, kind: 'text' as const, body: h.body, deleted: 0,
+        createdAt: new Date(h.at).toISOString(), replyToId: h.replyTo } as Msg);
+    }
+    return [...held, ...items.map((i, n) => ({
       id: -(n + 1), cid: i.cid, userId: me.id, author: me.name, kind: 'text' as const, body: i.body, deleted: 0,
       createdAt: new Date(i.at).toISOString(), replyToId: i.replyTo, pending: !i.failed, failed: i.failed,
-    }));
+    }))];
   }, [enc, chat.id, me.id, me.name, outboxTick, msgs]);   // eslint-disable-line react-hooks/exhaustive-deps
   const uploadingMsg = useMemo<Msg | null>(() => uploading && {
     id: -1000, cid: 'uploading', userId: me.id, author: me.name, kind: 'text', body: uploading.caption, deleted: 0, createdAt: new Date().toISOString(),
@@ -395,25 +430,72 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // Deleted messages stay in place as a note ("This message was deleted"), as on the web.
   // Photos, videos and files of a plain chat in the resumable outbox (uploads.ts): one sending bubble each, until the server has the message.
   const queued = useUploads(chat.id);
-  const queuedMsgs = useMemo<Msg[]>(() => queued.map(({ job }, k) => ({
+  // Stickers, contacts and places on their way in a plain chat (sendCard): shown at once, let go once the chat has the real one.
+  const [cardsOut, setCardsOut] = useState<CardOut[]>([]);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => { if (cardsOut.some(o => o.sentId && msgs.some(m => m.id === o.sentId))) setCardsOut(l => l.filter(o => !(o.sentId && msgs.some(m => m.id === o.sentId)))); }, [msgs, cardsOut]);
+  for (const o of cardsOut) if (o.sentId) keyOfSent.current.set(o.sentId, o.cid);
+  const cardMsgs = useMemo<Msg[]>(() => cardsOut.filter(o => !(o.sentId && msgs.some(m => m.id === o.sentId))).map((o, k) => ({
+    id: -5000 - k, cid: o.cid, userId: me.id, author: me.name, kind: 'text', body: '', deleted: 0, createdAt: new Date(o.at).toISOString(),
+    card: o.card, replyToId: o.quote?.id ?? null,
+    replyTo: o.quote ? { id: o.quote.id, author: o.quote.author, kind: o.quote.kind, deleted: !!o.quote.deleted, text: o.quote.body ?? '' } : null,
+    pending: !o.sentId && !o.failed, failed: o.failed ? 'send' : undefined,
+  }) as Msg), [cardsOut, msgs, me.id, me.name]);
+  // A sent one is reloaded for, and its bubble stays until the real message is in the chat: no gap, no jump (QA #2).
+  useEffect(() => onUploaded(c => { if (c === chat.id) void reload(); }), [chat.id, reload]);
+  useEffect(() => { for (const { job } of queued) if (job.sentId && msgs.some(m => m.id === job.sentId)) handOver(job.cid); }, [queued, msgs]);
+  for (const { job } of queued) if (job.sentId) keyOfSent.current.set(job.sentId, job.cid);
+  // Each sending bubble's numbers come from its own job (not its place in the queue): when the one before it is sent and
+  // leaves, the rest keep theirs, so their pictures are not rebuilt and do not flash grey.
+  const queuedMsgs = useMemo<Msg[]>(() => queued.filter(({ job }) => !(job.sentId && msgs.some(m => m.id === job.sentId))).map(({ job }) => { const k = jobNumber(job.cid); return ({
     id: -2000 - k * 10, cid: job.cid, userId: me.id, author: me.name, kind: 'text', body: job.caption, deleted: 0, createdAt: new Date(job.at).toISOString(),
-    pending: !job.failed, failed: job.failed ? 'upload' : undefined,
+    pending: !job.failed && !job.sentId, failed: job.failed ? 'upload' : undefined,
     attachments: job.files.map((f, i) => ({ id: -2000 - k * 10 - i, kind: f.isFile ? 'file' : f.isVideo ? 'video' : 'image', name: f.name, w: f.w, h: f.h, thumb: null, localUri: f.isFile ? undefined : f.path })),
-  }) as Msg), [queued, me.id, me.name]);
-  const queuedState = (cid?: string) => { const q = cid ? queued.find(x => x.job.cid === cid) : undefined; return q && { progress: q.progress, waiting: q.waiting, failed: !!q.job.failed, cancel: () => { void discardUpload(q.job.cid); }, retry: () => retryUpload(q.job.cid) }; };
-  const shown = useMemo(() => [...msgs.map(m => (starredIds.has(m.id) !== !!m.starred ? { ...m, starred: starredIds.has(m.id) } : m)), ...waiting, ...(uploadingMsg ? [uploadingMsg] : []), ...queuedMsgs], [msgs, waiting, uploadingMsg, queuedMsgs, starredIds]);
+  }) as Msg; }), [queued, msgs, me.id, me.name]);
+  const queuedState = (cid?: string) => { const q = cid ? queued.find(x => x.job.cid === cid) : undefined; return q && !q.job.sentId ? { progress: q.progress, waiting: q.waiting, failed: !!q.job.failed, cancel: () => { void discardUpload(q.job.cid); }, retry: () => retryUpload(q.job.cid) } : undefined; };
+  const shown = useMemo(() => [...msgs.map(m => withLocalPictures(starredIds.has(m.id) !== !!m.starred ? { ...m, starred: starredIds.has(m.id) } : m)), ...waiting, ...(uploadingMsg ? [uploadingMsg] : []), ...queuedMsgs, ...cardMsgs], [msgs, waiting, uploadingMsg, queuedMsgs, cardMsgs, starredIds]);
   // The "N unread messages" line where the person stopped (the web's unreadMark). Fixed at the count the chat was opened with,
   // so it stays put while they read on; only other people's messages count, and with nothing older loaded there is no line.
   const openedUnread = useRef(chat.unread ?? 0);
+  // Placed once, on the first load that holds the unread ones; a message arriving while the chat is open never moves it (QA #15).
+  const unreadFixed = useRef<{ id: number; count: number } | null>(null);
   const unreadAt = useMemo(() => {
+    if (unreadFixed.current) return unreadFixed.current;
     const n = openedUnread.current;
     if (!n) return { id: 0, count: 0 };
     const others = shown.filter(m => !m.pending && m.kind !== 'system' && m.userId !== me.id);
     const first = others[others.length - Math.min(n, others.length)];
-    return first && shown.indexOf(first) > 0 ? { id: first.id, count: Math.min(n, others.length) } : { id: 0, count: 0 };
+    const at = first && shown.indexOf(first) > 0 ? { id: first.id, count: Math.min(n, others.length) } : { id: 0, count: 0 };
+    if (at.id && fromServer.current) unreadFixed.current = at;
+    return at;
   }, [shown, me.id]);
   // Newest first for the inverted list: it opens at the latest message with no jump from the top.
   const rev = useMemo(() => [...shown].reverse(), [shown]);
+  // A new message slides up into place, as in WhatsApp, instead of appearing all at once: your own the moment you send it,
+  // and other people's as they arrive. Not what was already there when the chat opened, not older pages loaded while
+  // scrolling up, and not the server's copy that takes the place of your sending bubble (it keeps the bubble's key).
+  const seenRows = useRef<Set<string> | null>(null);
+  const rowKey = (m: Msg) => m.cid ?? keyOfSent.current.get(m.id) ?? String(m.id);
+  if (!seenRows.current && loaded && rev.length) seenRows.current = new Set(rev.map(rowKey));
+  // A row that slid in keeps its wrapper from then on: dropping it on the next draw would make React rebuild the whole bubble
+  // (a photo flickering, a playing voice note stopping). The entering animation itself only ever plays once, when it mounts.
+  const slid = useRef(new Set<string>());
+  const slideIn = (m: Msg, index: number, row: React.ReactElement) => {
+    const seen = seenRows.current, k = rowKey(m);
+    // The room for it opens and the messages above glide up (GrowIn), as in WhatsApp.
+    const wrap = () => <GrowIn>{row}</GrowIn>;
+    if (slid.current.has(k)) return wrap();
+    if (!seen || seen.has(k)) return row;
+    seen.add(k);
+    if (index > 2 || (!m.pending && m.userId === me.id)) return row;
+    // The outbox's bubble taking over from the "preparing" one (Attach → uploads.ts) is the same photo: it does not slide in again.
+    if (k.startsWith('u-') && seen.has('uploading')) return row;
+    slid.current.add(k);
+    return wrap();
+  };
+  // Each photo send has its own "preparing" bubble: once one has handed over to the outbox, the next one slides in again.
+  useEffect(() => { if (!uploading) { seenRows.current?.delete('uploading'); slid.current.delete('uploading'); } }, [uploading]);
   // The order voice notes play on in (one ends, the next voice note right after it starts). A view-once note never plays on.
   useEffect(() => { setVoiceOrder(shown.map(m => ({ id: m.id, voice: m.kind === 'voice' && !m.viewOnce }))); }, [shown]);
   useEffect(() => () => setVoiceOrder([]), []);
@@ -448,6 +530,18 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // A link being written gets its preview from the server (not while editing, and not in an encrypted chat, as on the web).
   const linkPreview = useLinkPreview(editing || enc ? null : firstLink(text), previewsOn(), chat.id);
 
+  async function postCard(o: CardOut) {
+    try {
+      const r = await api<{ id: number }>(`/circles/${chat.id}/cards`, { body: { ...o.card, client_msg_id: o.cid, reply_to: o.quote?.id ?? null } });
+      setCardsOut(l => l.map(x => (x.cid === o.cid ? { ...x, sentId: r.id, failed: false } : x)));
+      void reload();
+    } catch (e) {
+      // No connection: it waits with its clock and tries again (the same id, so it is never stored twice). Refused: Retry.
+      if (e instanceof ApiError && e.status === 0) { setTimeout(() => { if (mounted.current) void postCard(o); }, 4000); return; }
+      setCardsOut(l => l.map(x => (x.cid === o.cid ? { ...x, failed: true } : x)));
+    }
+  }
+
   /** A sticker or a GIF: a card message (the server's /cards; in an encrypted chat, inside the encrypted message). */
   async function sendCard(card: { type: 'sticker'; pack: string; id: string } | { type: 'gif'; id: string } | { type: 'contact'; name: string; phones: string[] }
     | { type: 'location'; lat: number; lng: number; accuracy: number | null; label: string | null }) {
@@ -471,6 +565,14 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
           return;
         }
+      } else if (card.type !== 'gif') {
+        // A sticker, contact or place in a plain chat: in the chat at once with its clock, then the real one in its place,
+        // as WhatsApp does, instead of appearing only once the server has answered.
+        const o: CardOut = { cid: newCid(), card, quote, at: Date.now() };
+        setCardsOut(l => [...l, o]);
+        setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
+        void postCard(o);
+        return;
       } else await api(`/circles/${chat.id}/cards`, { body: { ...card, client_msg_id: newCid(), reply_to: quote?.id ?? null } });
       await reload();
       setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60);
@@ -635,17 +737,20 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           <Avatar name={detail?.name ?? chat.name} kind={kind} round size={38} photo={other ? avatarSource(other.id, other.avatarAt) : (detail?.photo ?? chat.photo) ? mediaSource(`/api/media/${detail?.photo ?? chat.photo}`) : undefined} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Txt weight="bold" numberOfLines={1} style={{ flexShrink: 1, fontSize: 17, lineHeight: 22 }}>{detail?.name ?? chat.name}</Txt>
+              <Txt weight="bold" numberOfLines={1} style={{ flexShrink: 1, fontSize: Math.round(17 * hk), lineHeight: Math.round(22 * hk) }}>{detail?.name ?? chat.name}</Txt>
               {/* The memory keeper is on in this family chat: one small gold spark, so the name keeps its room. */}
               {kind === 'circle' && !!detail?.agentActive && <Icon name="sparkle" size={14} color={p.gold} label={t.agentDocumenting} />}
             </View>
-            {typingNow ? (
-              <Txt color="green" numberOfLines={1} accessibilityLiveRegion="polite" style={{ fontSize: 12.5, lineHeight: 16 }}>{typingNow}</Txt>
+            {failed ? (
+              // No connection: said quietly under the name, as WhatsApp's "Connecting…" (QA #11), not over the messages.
+              <Txt color="muted" numberOfLines={1} accessibilityLiveRegion="polite" style={{ alignSelf: 'stretch', fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{t.connecting}</Txt>
+            ) : typingNow ? (
+              <Txt color="green" numberOfLines={1} accessibilityLiveRegion="polite" style={{ fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{typingNow}</Txt>
             ) : other ? (!!presenceLine && (
               // The column's full width, not the text's measured one: Android measures mixed Arabic and digits ("2:49 م") a
               // little short and cut the line although the space was there.
-              <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: 12.5, lineHeight: 16 }}>{presenceLine}</Txt>))
-              : !!subtitle && <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: 12.5, lineHeight: 16 }}>{subtitle}</Txt>}
+              <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{presenceLine}</Txt>))
+              : !!subtitle && <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{subtitle}</Txt>}
             {!!detail?.disappearSeconds && !typingNow && (
               // Disappearing messages are on: said under the name, as the web's badge does.
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -734,13 +839,18 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             </View>
           )}
 
-          <View style={{ flex: 1, backgroundColor: p.wall }}>
+          {/* A touch on the conversation puts the + panel and the sticker panel away, as the keyboard goes (QA #33). */}
+          <View style={{ flex: 1, backgroundColor: p.wall }}
+            onTouchStart={e => { tapAt.current = { y: e.nativeEvent.pageY, at: Date.now() }; if ((ios && attachOpen) || sharing) { setAttachOpen(false); setSharing(false); } }}
+            // A tap on the messages puts the keyboard away, as in WhatsApp; a scroll does not (it is dragged down instead).
+            onTouchEnd={e => { const t0 = tapAt.current; if (t0 && Math.abs(e.nativeEvent.pageY - t0.y) < 8 && Date.now() - t0.at < 350 && Keyboard.isVisible()) Keyboard.dismiss(); }}>
             <Wallpaper value={detail?.wallpaper} mine={me.wallpaper} />
+            <MessageBanner current={chat.id} onOpen={onOpenChat} />
             {/* Not loaded and nothing kept: the plain wall for the moment it takes (no placeholder bars), never "no messages". */}
             {!loaded && shown.length === 0 ? <View style={{ flex: 1 }} /> : (
               <FlatList
-                ref={list} data={rev} keyExtractor={m => m.cid ?? String(m.id)} inverted style={aiming ? { opacity: 0 } : undefined}
-                onScroll={e => { const away = e.nativeEvent.contentOffset.y > 600; if (away !== awayFromLatest) setAwayFromLatest(away); }} scrollEventThrottle={100}
+                ref={list} data={rev} keyExtractor={rowKey} inverted style={aiming ? { opacity: 0 } : undefined}
+                onScroll={e => { const away = e.nativeEvent.contentOffset.y > 250; if (away !== awayFromLatest) setAwayFromLatest(away); }} scrollEventThrottle={100}
                 onScrollToIndexFailed={missed} extraData={flash}
                 contentContainerStyle={{ padding: space.md, paddingTop: space.lg, flexGrow: 1 }}
                 keyboardDismissMode="interactive"
@@ -764,11 +874,11 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                     {kind === 'circle' && !failed && <Muted style={{ textAlign: 'center', fontSize: 12 }}>{t.chatEmptyCircle}</Muted>}
                   </View>
                 }
-                renderItem={({ item: m, index }) => {
+                renderItem={({ item: m, index }) => slideIn(m, index, (() => {
                   // The list is newest-first: the message before this one in time is the next item.
                   const prev = rev[index + 1], next = rev[index - 1];
                   const newDay = dayKey(prev) !== dayKey(m);
-                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}{/* A notice this version has no words for is left out rather than drawn as an empty bubble. */}{!!systemText(m.body) && <SystemNote text={systemText(m.body)} p={p} />}</View>;
+                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}{/* A notice this version has no words for is left out rather than drawn as an empty bubble. */}{!!systemText(m.body, me.id) && <SystemNote text={systemText(m.body, me.id)} p={p} />}</View>;
                   if (m.deleted) {
                     const mineDel = m.userId === me.id;
                     return (
@@ -777,7 +887,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         <View style={{ alignSelf: mineDel ? 'flex-end' : 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
                           paddingHorizontal: 10, paddingVertical: 7, borderRadius: ios ? 16 : 12, maxWidth: '80%', backgroundColor: mineDel ? p.mine : p.other }}>
                           <Icon name="ban" size={15} color={mineDel ? p.mineMuted : p.muted} />
-                                                    <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: 'italic' }}>{m.deletedBy === m.userId ? t.deletedMsg : t.deletedByManager}</Txt>
+                                                    <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: 'italic' }}>{m.deletedBy === m.userId ? (mineDel ? t.deletedByYou : t.deletedMsg) : t.deletedByManager}</Txt>
+                          {/* Its time stays, as in WhatsApp (QA #34). */}
+                          <Txt style={{ fontSize: 11, color: mineDel ? p.mineMuted : p.muted, marginStart: 4, alignSelf: 'flex-end' }}>{hhmm(m.createdAt)}</Txt>
                         </View>
                       </View>
                     );
@@ -788,7 +900,14 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                     <View>
                       {newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}
                       {/* The glow of a message jumped to sits on the message only, not on the day label above it. */}
-                      <View>
+                      {/* In a group, other people's messages have their picture beside the last of each run, as WhatsApp on the iPhone (QA #38). */}
+                      <View style={kind !== 'direct' && m.userId !== me.id ? { flexDirection: 'row', alignItems: 'flex-end' } : undefined}>
+                      {kind !== 'direct' && m.userId !== me.id && (
+                        <View style={{ width: 30, marginEnd: 6, marginBottom: space.sm }}>
+                          {(!sameBlock(m, next) || dayKey(next) !== dayKey(m)) && (() => { const who = members.find(x => x.id === m.userId); return <Avatar name={m.author ?? ''} size={30} photo={who ? avatarSource(who.id, who.avatarAt) : undefined} />; })()}
+                        </View>
+                      )}
+                      <View style={kind !== 'direct' && m.userId !== me.id ? { flex: 1 } : undefined}>
                       <Bubble glow={m.id === flash}
                         msg={m} mine={m.userId === me.id} dark={dark} p={p} meId={me.id} members={members}
                         showAuthor={newDay || !sameBlock(prev, m)} lastOfBlock={!sameBlock(m, next) || dayKey(next) !== dayKey(m)}
@@ -797,14 +916,15 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={toggleChosen}
                         onOpenPhoto={a => setViewing(photos.findIndex(x => x.att.id === a.id))} onOpenVideo={setPlaying} onChanged={() => { void reload(); }} circleId={chat.id}
                         onMention={openMentioned}
-                        onRetry={x => { if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid && enc) retryWaiting(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
+                        onRetry={x => { const co = cardsOut.find(o => o.cid === x.cid); if (co) { setCardsOut(l => l.map(o => (o.cid === co.cid ? { ...o, failed: false } : o))); void postCard(co); } else if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid && enc) retryWaiting(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
                         upload={m.cid === 'uploading' ? uploading ?? undefined : queuedState(m.cid)}
                         onOpenArchive={kind === 'circle' ? () => setTab('archive') : undefined}
                       />
                       </View>
+                      </View>
                     </View>
                   );
-                }}
+                })())}
               />
             )}
             {awayFromLatest && (
@@ -812,12 +932,6 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 style={[{ position: 'absolute', bottom: space.md, end: space.md, width: 42, height: 42, borderRadius: 21, backgroundColor: p.card, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, alignItems: 'center', justifyContent: 'center' }, elevation(p, 2)]}>
                 <Icon name="down" size={20} color={p.green} />
               </Pressable>
-            )}
-            {failed && (
-              // A pill of its own over the conversation, so it never runs into a notice under it.
-              <View accessibilityLiveRegion="polite" style={[{ position: 'absolute', top: 8, alignSelf: 'center', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: p.dangerSoft, borderWidth: 1, borderColor: p.line }, elevation(p, 1)]}>
-                <Txt size="small" color="danger">{t.offline}</Txt>
-              </View>
             )}
             {/* Android (WhatsApp for Android): the attach choices float in a card over the chat, just above the box. */}
             {!ios && attachOpen && !recording && (
@@ -904,7 +1018,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 <View style={s.pill}>
                   {/* While the emoji panel is open the button shows the keyboard, and brings it back (WhatsApp for Android). */}
                   {!ios && <IconButton name={sharing ? 'keyboard' : 'smile'} label={sharing ? t.keyboardWord : t.stickersAndGifs} size={44} onPress={openStickers} />}
-                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round((ios ? 17 : 16) * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed}
+                  <TextInput ref={composer} style={[s.input, { fontSize: Math.round((ios ? 17 : 16) * textScale(prefsNow.textSize)), lineHeight: Math.round(22 * textScale(prefsNow.textSize)) },
+                      // Emptied (sent): back to one line at once. A multi-line box kept its old height after the text was cleared (QA #13).
+                      !text && { height: (ios ? 18 : 22) + Math.round(22 * textScale(prefsNow.textSize)) }]} value={text} onChangeText={typed}
                     placeholder={ios ? '' : t.write} accessibilityLabel={t.write} placeholderTextColor={p.muted} selectionColor={p.brand} multiline maxLength={4000} onFocus={() => { setAttachOpen(false); setSharing(false); }}
                     selection={place} onSelectionChange={e => { setCaret(e.nativeEvent.selection.end); if (place) setPlace(undefined); }} />
                   {ios ? (
@@ -1084,3 +1200,18 @@ function UnreadLine({ count, p }: { count: number; p: Palette }) {
     </View>
   );
 }
+
+/** A sticker, contact or place on its way in a plain chat. */
+/** A steady number for an upload job, from its id: 1 to 9,999,999 (the bubble's ids are made from it). */
+/** A message this phone has just sent with photos: each picture gets the phone's own copy to show while the server's loads. */
+function withLocalPictures(m: Msg): Msg {
+  const local = m.attachments?.length ? sentPictures(m.id) : undefined;
+  return local ? { ...m, attachments: m.attachments!.map((a, i) => (local[i] ? { ...a, localPreview: local[i] } : a)) } : m;
+}
+function jobNumber(cid: string): number {
+  let h = 0;
+  for (let i = 0; i < cid.length; i++) h = (h * 31 + cid.charCodeAt(i)) % 9_999_991;
+  return h + 1;
+}
+
+interface CardOut { cid: string; card: Record<string, unknown> & { type: string }; quote: Msg | null; at: number; sentId?: number; failed?: boolean }

@@ -9,11 +9,11 @@ import { plainText } from '../../core/format';
 import { forget, presets, remind, useReminders } from './reminders';
 import { api, type Chat, type Msg } from './api';
 import { getE2ee } from './e2ee';
-import { askConfirm, toast } from './feedback';
+import { toast } from './feedback';
 import { Icon, type IconName } from './icons';
 import { t, locale } from './i18n';
 import { Avatar, Button, DropMenu, PageBar, Sheet, type DropItem } from './ui';
-import { cardEdge, dur, font, move, NATIVE_DRIVER, radius, space, usePalette } from './theme';
+import { cardEdge, dur, font, move, NATIVE_DRIVER, radius, space, useIsDark, usePalette } from './theme';
 
 /**
  * What a long press on a message offers.
@@ -29,6 +29,8 @@ export function MessageActions(
     onForward: (m: Msg) => void; onPinsChanged: () => void },
 ) {
   const p = usePalette();
+  // The reaction you already chose sits on a grey round, as in WhatsApp (QA #35); `pressed` was the menu's own colour in dark mode.
+  const chosenBg = useIsDark() ? p.mutedFill : p.line;
   const [busy, setBusy] = useState(false);
   // The same sheet, second page: how long to pin for (the web's three choices).
   // The sheet's second page: how long to pin for, when to be reminded, or every reaction.
@@ -69,11 +71,8 @@ export function MessageActions(
   const forAll = canDeleteAll && (!enc || !!e2ee);
   const deleteForAll = () => {
     if (!m) return;
-    // Asked first, as on the web; the question comes once this menu has gone (iOS shows one window at a time).
-    later.current = async () => {
-      if (!(await askConfirm({ title: t.deleteForEveryone, body: t.deleteForEveryoneNote, ok: t.deleteForEveryone, danger: true }))) return;
-      try { await removeForAll(m.id); onChanged(); } catch { toast(t.failed); }
-    };
+    // The Delete page (for everyone / for me / cancel) is already the question, as in WhatsApp: no second one (QA #21).
+    later.current = async () => { try { await removeForAll(m.id); onChanged(); } catch { toast(t.failed); } };
     onClose();
   };
   const rows: ReactNode = !m ? null : page === 'pin' ? (
@@ -152,7 +151,7 @@ export function MessageActions(
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1, paddingHorizontal: 7, height: 54, borderRadius: 27, backgroundColor: p.menu }}>
             {QUICK_REACTIONS.map(e => (
               <Pressable key={e} accessibilityRole="button" accessibilityLabel={e} onPress={() => run(() => react(m.id, e === mineReaction && enc ? null : e))}
-                style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }, mineReaction === e && { backgroundColor: p.pressed }, pressed && { transform: [{ scale: 1.2 }] }]}>
+                style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }, mineReaction === e && { backgroundColor: chosenBg }, pressed && { transform: [{ scale: 1.2 }] }]}>
                 <Text style={{ fontSize: 28 }}>{e}</Text>
               </Pressable>
             ))}
@@ -170,7 +169,7 @@ export function MessageActions(
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 2, padding: space.sm, borderRadius: 24, backgroundColor: p.menu }}>
           {ALL_REACTIONS.map(e => (
             <Pressable key={e} accessibilityRole="button" accessibilityLabel={e} onPress={() => run(() => react(m.id, e === mineReaction && enc ? null : e))}
-              style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, (pressed || mineReaction === e) && { backgroundColor: p.pressed }]}>
+              style={({ pressed }) => [{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, mineReaction === e ? { backgroundColor: chosenBg } : pressed && { backgroundColor: p.pressed }]}>
               <Text style={{ fontSize: 25 }}>{e}</Text>
             </Pressable>
           ))}
@@ -180,7 +179,7 @@ export function MessageActions(
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1, paddingHorizontal: 7, height: 54, borderRadius: 27, backgroundColor: p.menu }}>
           {QUICK_REACTIONS.map(e => (
             <Pressable key={e} accessibilityRole="button" accessibilityLabel={e} onPress={() => run(() => react(m.id, e === mineReaction && enc ? null : e))}
-              style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }, mineReaction === e && { backgroundColor: p.pressed }, pressed && { transform: [{ scale: 1.2 }] }]}>
+              style={({ pressed }) => [{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' }, mineReaction === e && { backgroundColor: chosenBg }, pressed && { transform: [{ scale: 1.2 }] }]}>
               <Text style={{ fontSize: 28 }}>{e}</Text>
             </Pressable>
           ))}
@@ -253,13 +252,17 @@ function Lifted({ open, onClose, onClosed, mine, top, message, menu }: { open: b
   const inset = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const v = useRef(new Animated.Value(0)).current;
+  // The lifted message and its menu: gone in a blink when closing, before the blur goes, so no half-faded copy of the
+  // menu is left over the chat (QA #20).
+  const solid = useRef(new Animated.Value(1)).current;
   const [shown, setShown] = useState(open);
   // What was last shown stays drawn while it fades out (the message is already gone from the screen's state by then).
   const last = useRef({ mine, top, message, menu }); if (open) last.current = { mine, top, message, menu };
   const slideIn = () => { move(v, 1, { damping: 20, stiffness: 260, mass: 0.8 }).start(); };
   useEffect(() => {
-    if (open) { setShown(true); return; }
+    if (open) { solid.setValue(1); setShown(true); return; }
     if (!shown) return;
+    Animated.timing(solid, { toValue: 0, duration: 80, useNativeDriver: NATIVE_DRIVER }).start();
     Animated.timing(v, { toValue: 0, duration: dur.instant, useNativeDriver: NATIVE_DRIVER }).start(({ finished }) => {
       if (!finished) return;
       setShown(false);
@@ -276,7 +279,7 @@ function Lifted({ open, onClose, onClosed, mine, top, message, menu }: { open: b
       </Animated.View>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: inset.top + space.lg, paddingBottom: inset.bottom + space.lg, paddingHorizontal: space.md }}>
         <Pressable accessibilityLabel={t.close} onPress={onClose} style={StyleSheet.absoluteFill} />
-        <Animated.View style={{ gap: space.sm, opacity: v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }} pointerEvents="box-none">
+        <Animated.View style={{ gap: space.sm, opacity: Animated.multiply(solid, v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] })), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }} pointerEvents="box-none">
           {!!x.top && <View style={{ alignSelf: side, maxWidth: '100%' }}>{x.top}</View>}
           <View pointerEvents="none" style={{ maxHeight: height * 0.34, overflow: 'hidden', paddingHorizontal: 4 }}>{x.message}</View>
           {!!x.menu && <View style={{ alignSelf: side, width: 252, borderRadius: 14, overflow: 'hidden', backgroundColor: p.menu }}>{x.menu}</View>}

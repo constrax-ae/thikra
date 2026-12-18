@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import { Image } from 'expo-image';
 // Who is signed in on this phone, shared by every screen (it used to live in App.tsx's state).
 // undefined = still reading the saved session; null = signed out.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -26,7 +27,10 @@ interface Session {
   setUnread: (n: number) => void;
 }
 
-const Ctx = createContext<Session | null>(null);
+// One context for the life of the app: if this file is evaluated again (a reload of the code while the app runs), a new
+// context would leave every screen outside the provider and show "useSession outside SessionProvider" (QA #3).
+const g = globalThis as { __tamtimSessionCtx?: React.Context<Session | null> };
+const Ctx = (g.__tamtimSessionCtx ??= createContext<Session | null>(null));
 
 // The last /me the server gave, kept on this phone: with no connection at start the app opens signed in with it (as
 // WhatsApp does) instead of showing the sign-in screen to someone who is still signed in. Only a refused session
@@ -49,6 +53,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signedOut = useCallback(async () => {
     const unpush = disablePush().catch(() => {});
     stopE2ee(); endSending(); await chatLock.clear();
+    await Image.clearDiskCache().catch(() => false);   // the pictures kept for offline (NetImage) leave with the account
     Storage.removeItem(ME_KEY).catch(() => {}); Storage.removeItem('thekra.chats').catch(() => {}); Storage.removeItem('thekra.memory').catch(() => {}); Storage.removeItem('thekra.msgs').catch(() => {});
     // The messages read this session, in memory, go too (required here, not imported: the chat screen depends on this file).
     try { (require('./ChatScreen') as typeof import('./ChatScreen')).clearChatCaches(); } catch { /* not loaded yet */ }

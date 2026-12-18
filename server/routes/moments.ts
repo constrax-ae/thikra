@@ -35,7 +35,7 @@ app.post('/api/circles/:id/messages', async c => {
   const cmid = typeof b.client_msg_id === 'string' && b.client_msg_id.length <= 64 ? b.client_msg_id : null;
   const replyTo = Number.isInteger(b.reply_to) ? b.reply_to as number : null;
   try {
-    const sent = sendText(a.circleId, a.user.id, body, cmid, replyTo, 0, b.mentions, b.preview);
+    const sent = sendText(a.circleId, a.user.id, body, cmid, replyTo, 0, b.mentions, b.preview, undefined, b.written_ago);
     return c.json({ id: sent.id, seq: sent.seq }, sent.duplicate ? 200 : 201);
   } catch (e: any) {
     if (e?.code === 'blocked') return c.json({ error: 'blocked' }, 403);

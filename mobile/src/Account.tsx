@@ -229,7 +229,8 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
       {page !== 'home' ? <PageBar title={title} onBack={back} /> : onBack && <PageBar title={title} onBack={onBack} />}
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
         <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
-          {page === 'home' && !onBack && Platform.OS === 'android' && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
+          {/* The big page title on both phones, as WhatsApp's tab pages have (QA #40). */}
+          {page === 'home' && !onBack && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
           {page === 'home' && <Notices />}
           {draw()}
         </ScrollView>

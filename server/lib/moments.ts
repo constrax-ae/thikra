@@ -86,7 +86,7 @@ export function blockedInDirect(circleId: number, userId: number): boolean {
 }
 /** Shared by the HTTP route and the WebSocket gateway, so both behave identically. */
 export function sendText(circleId: number, userId: number, body: string, clientMsgId: string | null, replyTo: number | null = null, forwardCount = 0, mentions?: unknown, preview?: unknown,
-  card?: { type: CardType; data: Record<string, unknown> }) {
+  card?: { type: CardType; data: Record<string, unknown> }, writtenAgo?: unknown) {
   if (isEncrypted(circleId)) throw new EncryptedChat();   // an encrypted chat takes only ciphertext (POST /api/circles/:id/e2ee/messages)
   if (blockedInDirect(circleId, userId)) throw Object.assign(new Error('blocked'), { code: 'blocked' });
   // A reply must quote a message of this same circle; anything else is silently sent as a plain message.
@@ -95,6 +95,7 @@ export function sendText(circleId: number, userId: number, body: string, clientM
   const sent = stored.value;
   if (sent.duplicate) { count('send_duplicate'); return sent; }
   count('send_ok');
+  backdate(sent.id, writtenAgo);   // before it is announced, so every device shows the same time
   storeMentions(circleId, sent.id, userId, mentions);
   if (card) storeCard(sent.id, card.type, card.data);   // before the message is announced, so the live frame and the push carry it
   if (preview !== undefined && preview !== null) attachLinkPreview(circleId, sent.id, userId, body, preview);   // the link card the sender's device asked for   // before the message is announced, so the push and the live frame carry them
@@ -106,6 +107,16 @@ export function sendText(circleId: number, userId: number, body: string, clientM
   if (forwardCount === 0) { analyze(circleId, sent.id, body); afterMessage(circleId, userId, body, sent.id); }
   log('msg', { circle: circleId, seq: sent.seq, store_ms: Math.round(stored.ms * 10) / 10, fanout_ms: Math.round(fan.ms * 10) / 10, delivered_to: fan.value });
   return sent;
+}
+/**
+ * A message written without a connection keeps the time it was written, as in WhatsApp (QA #10): the sender's device says
+ * how long ago that was (a span, so a phone clock set wrong changes nothing) and the server moves it back by as much. Under
+ * 30 seconds is the ordinary trip; more than a week is not believed.
+ */
+function backdate(id: number, writtenAgo: unknown) {
+  const ago = Math.floor(Number(writtenAgo) / 1000);
+  if (!Number.isFinite(ago) || ago < 30 || ago > 7 * 24 * 3600) return;
+  run(`UPDATE messages SET created_at = datetime('now', ?) WHERE id = ?`, `-${ago} seconds`, id);
 }
 /**
  * The seq below which this person sees nothing in this chat:

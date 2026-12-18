@@ -4,6 +4,7 @@ import { alignOwn, startsRtl } from './textDir';
 import Svg, { Path } from 'react-native-svg';
 import { ActivityIndicator, Alert, Animated, I18nManager, Image, PanResponder, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from './Text';
+import { NetImage } from './NetImage';
 import * as Haptics from 'expo-haptics';
 import { mediaSource, openFile, type Member, type Msg } from './api';
 import { ltr, locale, t, cardWord, isRtl } from './i18n';
@@ -57,7 +58,7 @@ function SwipeToReply({ children, onSwipe, color }: { children: React.ReactNode;
 }
 
 export const toDate = (iso: string) => new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
-const hhmm = (iso: string) => { const d = toDate(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
+export const hhmm = (iso: string) => { const d = toDate(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
 
 /** Under a send on its way: "Sending 45% · Cancel", or after a failure "Not sent · Retry · Discard" (the photos stay until one is chosen). */
 function UploadLine({ upload, p }: { upload: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void }; p: Palette }) {
@@ -141,6 +142,8 @@ export const Bubble = memo(function Bubble(
   const ios = Platform.OS !== 'android';
   // The little tail: at the foot of the last bubble of a run on the iPhone, at the head of the first one on Android.
   const tailed = ios ? lastOfBlock : !!showAuthor;
+  // One to three emoji and nothing else: drawn large with no bubble behind them, as WhatsApp does (QA #18).
+  const bigEmoji = !msg.deleted && !msg.replyTo && !msg.card && !msg.poll && !(msg.attachments?.length) && msg.kind !== 'voice' && emojiCount(msg.body) > 0;
   const corner = !tailed ? null : ios ? (mine ? { borderBottomEndRadius: 3 } : { borderBottomStartRadius: 3 }) : (mine ? { borderTopEndRadius: 0 } : { borderTopStartRadius: 0 });
   // A voice note's audio travels as its attachment (in an encrypted chat): the player is all it shows, never a file box too.
   // View once: the dashed box is all it shows (no picture, no player) until it is opened.
@@ -175,16 +178,16 @@ export const Bubble = memo(function Bubble(
   // an English layout (or the other way round) ends under it, so there the time takes a line of its own.
   const plainText = !!msg.body && !isVoice && !msg.viewOnce && !msg.undecryptable && !msg.waiting && !msg.poll && (!msg.card || msg.card.type === 'link' || msg.card.type === 'status');
   const side = (x: string | undefined) => startsRtl(x) ?? I18nManager.isRTL;
-  const inline = plainText && !upload && !(msg.card?.type === 'link' && previewsOn()) && side(msg.body) === I18nManager.isRTL && side(msg.body.split('\n').filter(x => x.trim()).pop()) === I18nManager.isRTL;
+  const inline = !bigEmoji && plainText && !upload && !(msg.card?.type === 'link' && previewsOn()) && side(msg.body) === I18nManager.isRTL && side(msg.body.split('\n').filter(x => x.trim()).pop()) === I18nManager.isRTL;
   const gap = '\u00a0';
   const room = ` ${gap.repeat(2 + (msg.archiveStatus === 'archived' ? 6 : 0) + (msg.starred ? 5 : 0))}${msg.editedAt ? `${t.edited}${gap}` : ''}${time}${mine ? gap.repeat(7) : ''}`.replace(/[\u202f ](?=\S)/g, (c, i) => (i === 0 ? ' ' : gap));
   const tiles = images.length > 4 ? images.slice(0, 4) : images;
   const flush = images.length > 0 && !msg.replyTo && !(showAuthor && !mine && isGroup);
   // A sticker stands on its own (no bubble behind it), unless it answers something.
   const sticker = msg.card?.type === 'sticker' && !msg.deleted ? msg.card : null;
-  const bare = !!sticker && !msg.replyTo;
+  const bare = (!!sticker && !msg.replyTo) || bigEmoji;
   // A picture with no words carries its time on itself.
-  const onPicture = images.length > 0 && !msg.body && !files.length && !msg.card && !msg.poll && !upload;
+  const onPicture = images.length > 0 && !msg.body && !files.length && !msg.card && !msg.poll && !upload?.failed;
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -233,18 +236,23 @@ export const Bubble = memo(function Bubble(
             {/* Every picture fills its tile, its edges trimmed if need be; past four, the fourth says how many more there are. The
                 viewer shows each one whole. */}
             {tiles.map((a, i) => { const r = tileRatio(a, i, tiles), full = isFullTile(i, tiles), more = i === 3 ? images.length - 4 : 0; return (
-              <Pressable key={a.id} disabled={selecting || !!a.localUri} onPress={() => (a.kind === 'video' ? onOpenVideo?.(a) : onOpenPhoto?.(a))} onLongPress={() => { if (!msg.pending) onLongPress(msg); }} delayLongPress={280}
+              // Keyed by place, not id: when a photo being sent becomes the real message its id changes, and a new tile
+              // would be drawn from nothing (a grey frame).
+              <Pressable key={i} disabled={selecting || !!a.localUri} onPress={() => (a.kind === 'video' ? onOpenVideo?.(a) : onOpenPhoto?.(a))} onLongPress={() => { if (!msg.pending) onLongPress(msg); }} delayLongPress={280}
                 accessibilityRole="imagebutton" accessibilityLabel={`${a.kind === 'video' ? t.attachVideo : t.photo}${images.length > 1 ? ` ${i + 1}/${images.length}` : ''}`}
                 style={{ width: full ? maxW - 6 : (maxW - 9) / 2, borderRadius: ios ? 13 : 10, overflow: 'hidden', backgroundColor: p.line }}>
-                {a.localUri ? (
-                  // On its way: the picture from this phone, dimmed, with a spinner until the server has it.
+                {a.localUri || a.localPreview ? (
+                  // On its way: the picture from this phone, dimmed, with a spinner until the server has it. Just sent: the same
+                  // picture, drawn the same way, so nothing is redrawn when it becomes the real message.
                   <View>
-                    <Image source={{ uri: a.localUri }} style={{ width: '100%', aspectRatio: r, opacity: 0.6 }} resizeMode="cover" />
-                    {!msg.failed ? (
-                      <View style={{ position: 'absolute', alignSelf: 'center', top: '34%', alignItems: 'center', gap: 4 }}>
-                        <ActivityIndicator color="#fff" size="large" accessibilityLabel={t.tick.sending} />
-                        {!!upload && <Text style={{ color: '#fff', fontSize: 13, ...font.bold, fontVariant: ['tabular-nums'], textShadowColor: '#0008', textShadowRadius: 4 }}>{Math.round(upload.progress * 100)}%</Text>}
-                      </View>
+                    <Image source={{ uri: (a.localUri ?? a.localPreview)! }} style={{ width: '100%', aspectRatio: r, opacity: msg.pending || msg.failed ? 0.6 : 1 }} resizeMode="cover" />
+                    {!msg.pending && !msg.failed ? null : !msg.failed ? (
+                      // WhatsApp's look: a dark round button with the spinner around a ✕ that cancels; no words in the bubble (QA #36).
+                      <Pressable onPress={upload?.cancel} disabled={!upload} accessibilityRole="button" accessibilityLabel={`${t.tick.sending}${upload && !upload.waiting ? ` ${Math.round(upload.progress * 100)}%` : ''}, ${t.upl.cancel}`} hitSlop={8}
+                        style={{ position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -26, width: 52, height: 52, borderRadius: 26, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
+                        <ActivityIndicator color="#fff" size="large" style={{ position: 'absolute' }} />
+                        {!!upload && <Icon name="x" size={18} color="#fff" />}
+                      </Pressable>
                     ) : (
                       <View style={{ position: 'absolute', alignSelf: 'center', top: '38%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                         <Icon name="refresh" size={20} color="#fff" />
@@ -252,8 +260,8 @@ export const Bubble = memo(function Bubble(
                     )}
                   </View>
                 ) : a.enc ? <EncImage att={a} ratio={r} /> : (
-                <Image source={mediaSource(`/api/media/${a.kind === 'video' ? (a.thumb ?? a.id) : a.id}`)} accessibilityLabel={a.kind === 'video' ? t.attachVideo : t.photo}
-                  style={{ width: '100%', aspectRatio: r }} resizeMode="cover" />)}
+                <NetImage source={mediaSource(`/api/media/${a.kind === 'video' ? (a.thumb ?? a.id) : a.id}`)} label={a.kind === 'video' ? t.attachVideo : t.photo}
+                  style={{ width: '100%', aspectRatio: r }} />)}
                 {a.kind === 'video' && !a.localUri && (
                   <View style={{ position: 'absolute', alignSelf: 'center', top: '42%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                     <Icon name="play" size={20} color="#fff" />
@@ -303,6 +311,8 @@ export const Bubble = memo(function Bubble(
             ? <PollBubble msg={msg} mine={mine} meId={meId} circleId={circleId} p={p} onChanged={() => onChanged?.()} />
             : msg.kind === 'voice'
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
+            : bigEmoji
+            ? <Text style={{ fontSize: Math.round((emojiCount(msg.body) === 1 ? 52 : 40) * k), lineHeight: Math.round((emojiCount(msg.body) === 1 ? 62 : 50) * k), alignSelf: mine ? 'flex-end' : 'flex-start' }}>{msg.body!.trim()}</Text>
             : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
                 style={{ fontSize: Math.round(16 * k), ...font.regular, color: mine ? p.mineInk : p.ink, lineHeight: Math.round((startsRtl(msg.body) ? 24 : 21) * k), ...alignOwn(msg.body) }} />}
 
@@ -311,7 +321,8 @@ export const Bubble = memo(function Bubble(
               image={msg.card.image && !msg.encrypted ? `/api/media/${msg.card.image}` : null} mine={mine} p={p}
               onLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} />
           )}
-          {!!upload && <UploadLine upload={upload} p={p} />}
+          {/* Photos and videos on their way say it on the picture; the line stays for files, and for Retry / Discard after a failure. */}
+          {!!upload && (upload.failed || !images.length) && <UploadLine upload={upload} p={p} />}
           {isVoice ? (msg.archiveStatus === 'archived' && (
             <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={10} style={{ alignSelf: 'flex-end' }}><Icon name="sparkle" size={13} color={p.gold} /></Pressable>
           )) : bare ? (
@@ -418,4 +429,14 @@ function Glow({ dark }: { dark: boolean }) {
   const o = useRef(new Animated.Value(1)).current;
   useEffect(() => { Animated.timing(o, { toValue: 0, duration: 1100, delay: 450, useNativeDriver: true }).start(); }, [o]);
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: 5, opacity: o, backgroundColor: dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.09)' }]} />;
+}
+
+// One emoji: a pictograph with what may follow it (skin tone, variation, keycap, joined parts), or a flag.
+const EMOJI = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*)/u;
+/** How many emoji the text is made of, if it is only 1 to 3 emoji (spaces allowed between); otherwise 0. */
+export function emojiCount(body?: string | null): number {
+  let rest = (body ?? '').replace(/\s+/g, '');
+  let n = 0;
+  while (rest) { const m = EMOJI.exec(rest); if (!m) return 0; rest = rest.slice(m[0].length); if (++n > 3) return 0; }
+  return n;
 }

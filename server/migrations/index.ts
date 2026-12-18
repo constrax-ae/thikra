@@ -41,6 +41,7 @@ import { statusLikes } from './0039_status_likes.ts';
 import { statusReplyCards } from './0040_status_reply_cards.ts';
 import { directRequestsThrough } from './0041_direct_requests_through.ts';
 import { e2eeGroupInfo } from './0042_e2ee_group_info.ts';
+import { chatDeleted } from './0043_chat_deleted.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -91,6 +92,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 40, name: 'status_reply_cards', up: statusReplyCards },
   { version: 41, name: 'direct_requests_through', up: directRequestsThrough },
   { version: 42, name: 'e2ee_group_info', up: e2eeGroupInfo },
+  { version: 43, name: 'chat_deleted', up: chatDeleted },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

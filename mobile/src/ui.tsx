@@ -1,6 +1,7 @@
 import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { NetImage } from './NetImage';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -271,7 +272,7 @@ export function Avatar({ name, size = 48, kind = 'direct', photo, round: _round 
   return (
     <View accessibilityLabel={name || undefined} style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden' }}>
       <Silhouette size={size} many={kind !== 'direct'} />
-      {photo && <Image source={photo} style={[StyleSheet.absoluteFill, { width: size, height: size }]} resizeMode="cover" accessibilityIgnoresInvertColors />}
+      {photo && <NetImage source={photo} style={[StyleSheet.absoluteFill, { width: size, height: size }]} />}
     </View>
   );
 }
@@ -332,8 +333,10 @@ export function Group({ children, title, note, style }: { children: ReactNode; t
   }
   return (
     <View style={style}>
-      {!!title && <Txt style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: ios ? space.lg : space.xs, paddingBottom: 7 }}>{title}</Txt>}
+      {!!title && ios && <Txt style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: space.lg, paddingBottom: 7 }}>{title}</Txt>}
       <View style={{ backgroundColor: p.card, borderRadius: ios ? 14 : 0, overflow: 'hidden', marginHorizontal: ios ? 0 : -space.lg }}>
+        {/* Android (WhatsApp): a section's title sits inside its white block, in small grey type. */}
+        {!!title && !ios && <Txt style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg + 2, paddingTop: space.md, paddingBottom: 2, ...font.medium }}>{title}</Txt>}
         {rows.map((r, i) => <View key={i}>{r}{ios && i < rows.length - 1 && <View style={{ height: StyleSheet.hairlineWidth, marginStart: isValidElement<{ icon?: unknown }>(r) && r.props.icon ? 54 : space.lg, backgroundColor: p.line }} />}</View>)}
       </View>
       {!!note && <Muted style={{ fontSize: 13, lineHeight: 18, paddingHorizontal: ios ? space.lg : 0, paddingTop: 7 }}>{note}</Muted>}
@@ -931,3 +934,4 @@ export function DropMenu({ open, onClose, items, top = 8 }: { open: boolean; onC
     </Modal>
   );
 }
+

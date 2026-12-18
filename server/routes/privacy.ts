@@ -25,7 +25,7 @@ app.put('/api/circles/:id/disappearing', async c => {
   if (seconds === undefined) return c.json({ error: 'invalid_value' }, 400);
   if (seconds === (chat.secs ?? null)) return c.json({ ok: true });
   run('UPDATE circles SET disappear_seconds = ? WHERE id = ?', seconds, a.circleId);
-  systemMessage(a.circleId, seconds ? 'disappearOn' : 'disappearOff', seconds ? { name: a.user.name, secs: seconds } : { name: a.user.name });
+  systemMessage(a.circleId, seconds ? 'disappearOn' : 'disappearOff', seconds ? { by: a.user.id, name: a.user.name, secs: seconds } : { by: a.user.id, name: a.user.name });
   circleChanged(a.circleId);
   return c.json({ ok: true });
 });

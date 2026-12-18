@@ -39,7 +39,7 @@ app.put('/api/circles/:id/photo', async c => {
     run('DELETE FROM media WHERE id = ? AND circle_id = ? AND message_id IS NULL', old.id, a.circleId);
     await dropBlobIfUnused(old.hash as string);
   }
-  systemMessage(a.circleId, 'photoChanged', { name: a.user.name });
+  systemMessage(a.circleId, 'photoChanged', { by: a.user.id, name: a.user.name });
   circleChanged(a.circleId);
   return c.json({ photo });
 });
@@ -52,7 +52,7 @@ app.delete('/api/circles/:id/photo', async c => {
     run('UPDATE circles SET photo_media_id = NULL WHERE id = ?', a.circleId);
     run('DELETE FROM media WHERE id = ? AND circle_id = ? AND message_id IS NULL', old.id, a.circleId);
     await dropBlobIfUnused(old.hash as string);
-    systemMessage(a.circleId, 'photoRemoved', { name: a.user.name });
+    systemMessage(a.circleId, 'photoRemoved', { by: a.user.id, name: a.user.name });
     circleChanged(a.circleId);
   }
   return c.json({ ok: true });

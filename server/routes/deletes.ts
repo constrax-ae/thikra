@@ -68,8 +68,22 @@ app.post('/api/circles/:id/clear', async c => {
   if (!a) return c.json({ error: 'not_found' }, 404);
   const top = Number(one('SELECT COALESCE(MAX(seq), 0) AS s FROM messages WHERE circle_id = ?', a.circleId)!.s) || 0;
   run('INSERT OR IGNORE INTO chat_prefs (user_id, circle_id) VALUES (?, ?)', a.user.id, a.circleId);
-  run('UPDATE chat_prefs SET clear_through = MAX(COALESCE(clear_through, 0), ?) WHERE user_id = ? AND circle_id = ?', top, a.user.id, a.circleId);
+  run('UPDATE chat_prefs SET clear_through = MAX(COALESCE(clear_through, 0), ?), deleted_chat = 0 WHERE user_id = ? AND circle_id = ?', top, a.user.id, a.circleId);
   // The marks move with it: what I have chosen not to see cannot count as unread.
   run('UPDATE circle_members SET read_seq = MAX(read_seq, ?), delivered_seq = MAX(delivered_seq, ?) WHERE circle_id = ? AND user_id = ?', top, top, a.circleId, a.user.id);
   return c.json({ clearedThrough: top });
+});
+/**
+ * "Delete chat" (QA #30): a one-to-one chat is cleared for me and leaves my list until the next message, as in WhatsApp.
+ * Only mine: the other person keeps everything. A group is left first (WhatsApp asks the same), so it is refused here.
+ */
+app.post('/api/circles/:id/delete-chat', async c => {
+  const a = circleAccess(c);
+  if (!a) return c.json({ error: 'not_found' }, 404);
+  if (one('SELECT kind FROM circles WHERE id = ?', a.circleId)?.kind !== 'direct') return c.json({ error: 'not_direct' }, 409);
+  const top = Number(one('SELECT COALESCE(MAX(seq), 0) AS s FROM messages WHERE circle_id = ?', a.circleId)!.s) || 0;
+  run('INSERT OR IGNORE INTO chat_prefs (user_id, circle_id) VALUES (?, ?)', a.user.id, a.circleId);
+  run('UPDATE chat_prefs SET clear_through = MAX(COALESCE(clear_through, 0), ?), deleted_chat = 1, pinned_at = NULL, archived = 0, favourite = 0, marked_unread = 0 WHERE user_id = ? AND circle_id = ?', top, a.user.id, a.circleId);
+  run('UPDATE circle_members SET read_seq = MAX(read_seq, ?), delivered_seq = MAX(delivered_seq, ?) WHERE circle_id = ? AND user_id = ?', top, top, a.circleId, a.user.id);
+  return c.json({ deleted: true });
 });

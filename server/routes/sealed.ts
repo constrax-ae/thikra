@@ -130,7 +130,7 @@ app.post('/api/sealed/:id/stop', c => {
   if (s.author_id !== c.get('user').id && !isManager(m.role)) return c.json({ error: 'forbidden' }, 403);
   run("UPDATE sealed_messages SET status = 'sealed', release_at = NULL WHERE id = ?", s.id);
   run("DELETE FROM sealed_evidence WHERE scope = 'event' AND ref_id = ?", s.id);
-  systemMessage(s.circle_id, 'eventStopped', { name: c.get('user').name, occasion: s.occasion });
+  systemMessage(s.circle_id, 'eventStopped', { by: c.get('user').id, name: c.get('user').name, occasion: s.occasion });
   return c.json({ ok: true });
 });
 // Death: the agent concludes from the family's messages (see collectSealedEvidence). Nothing here confirms it by hand.
@@ -144,6 +144,6 @@ app.post('/api/circles/:id/sealed/death/:uid/stop', c => {
   if (!Number(r.changes)) return c.json({ error: 'not_found' }, 404);
   run("DELETE FROM sealed_evidence WHERE scope = 'death' AND ref_id = ? AND circle_id = ?", subject, a.circleId);
   const who = one('SELECT name FROM users WHERE id = ?', subject)?.name ?? '';
-  if (a.user.id === subject) systemMessage(a.circleId, 'imFine', { who }); else systemMessage(a.circleId, 'deathStopped', { name: a.user.name, who });
+  if (a.user.id === subject) systemMessage(a.circleId, 'imFine', { who }); else systemMessage(a.circleId, 'deathStopped', { by: a.user.id, name: a.user.name, who });
   return c.json({ ok: true });
 });

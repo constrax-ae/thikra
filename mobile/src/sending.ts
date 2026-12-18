@@ -26,9 +26,9 @@ export function startSending(userId: number): Sending {
   const box = createOutbox(store, userId);
   const sender = createSender(box, {
     connected: () => live.connected,
-    socketSend: i => live.send({ t: 'send', circle: i.circle, client_msg_id: i.cid, body: i.body, reply_to: i.replyTo, mentions: i.mentions ?? [], ...(i.preview ? { preview: i.preview } : {}) }),
+    socketSend: i => live.send({ t: 'send', circle: i.circle, client_msg_id: i.cid, body: i.body, reply_to: i.replyTo, mentions: i.mentions ?? [], written_ago: Date.now() - i.at, ...(i.preview ? { preview: i.preview } : {}) }),
     httpSend: async i => {
-      try { await api(`/circles/${i.circle}/messages`, { body: { body: i.body, client_msg_id: i.cid, reply_to: i.replyTo, mentions: i.mentions ?? [], ...(i.preview ? { preview: i.preview } : {}) } }); }
+      try { await api(`/circles/${i.circle}/messages`, { body: { body: i.body, client_msg_id: i.cid, reply_to: i.replyTo, mentions: i.mentions ?? [], written_ago: Date.now() - i.at, ...(i.preview ? { preview: i.preview } : {}) } }); }
       catch (e) { throw { code: e instanceof ApiError ? (e.status === 0 ? 'network' : e.code) : 'generic' }; }
     },
   });

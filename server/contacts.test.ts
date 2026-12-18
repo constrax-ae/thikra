@@ -325,7 +325,8 @@ test('a group says who removed whom and who left, naming them by id; an invitati
   assert.equal((await call(b.cookie, `/api/circles/${id}/members/${b.id}`, 'DELETE')).status, 200);
   assert.equal((await call(owner.cookie, `/api/circles/${id}/members/${c.id}`, 'DELETE')).status, 200);   // c never accepted
   const said = (await notices(owner.cookie, id)).filter(x => /"k":"(removed|left)"/.test(x)).map(x => JSON.parse(x.slice(4)));
-  assert.deepEqual(said, [{ k: 'removed', a: { name: 'ناصر', who: 'هالة', uid: a.id } }, { k: 'left', a: { name: 'مازن', uid: b.id } }]);
+  // `by`: who did it, so the person who did it reads "You" (the notes name the doer by id as well as by name).
+  assert.deepEqual(said, [{ k: 'removed', a: { by: owner.id, name: 'ناصر', who: 'هالة', uid: a.id } }, { k: 'left', a: { by: b.id, name: 'مازن', uid: b.id } }]);
 });
 
 test('a stranger who only wrote to me cannot pull me into a group; once I reply, I know them', async () => {

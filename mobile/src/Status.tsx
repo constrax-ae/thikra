@@ -4,7 +4,7 @@
 // The viewer is full screen: bars along the top, tap right for the next, left for the one before, hold to pause,
 // pull down to close. My own statuses show who saw them. Server: server/routes/status.ts.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -366,6 +366,9 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const [text, setText] = useState('');
+  // The keyboard comes up for a text status (autoFocus alone did not, inside the opening sheet: QA #41).
+  const statusBox = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => { if (start.kind !== 'text') return; const tm = setTimeout(() => statusBox.current?.focus(), 400); return () => clearTimeout(tm); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [bg, setBg] = useState(() => BG_KEYS[Math.floor(Math.random() * BG_KEYS.length)]);
   const [audience, setAudience] = useState<Audience>(savedAudience);
   const [choosing, setChoosing] = useState(false);
@@ -426,9 +429,14 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
           </Pressable>
         ) : (
           <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.xl }}>
-            <TextInput value={text} onChangeText={setText} placeholder={t.stType} placeholderTextColor="#ffffffa0" multiline autoFocus maxLength={700}
-              selectionColor="#ffffff" accessibilityLabel={t.stType}
-              style={{ color: '#fff', fontSize: size, lineHeight: Math.round(size * 1.25), textAlign: 'center', ...font.bold }} />
+            {/* Empty: the caret stands just before the words "Type a status", as in WhatsApp, instead of in the middle of
+                them (QA #41). The box is the same element throughout, so it keeps the keyboard when the first letter comes. */}
+            <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
+              <TextInput ref={statusBox} value={text} onChangeText={setText} multiline autoFocus maxLength={700}
+                selectionColor="#ffffff" accessibilityLabel={t.stType}
+                style={[{ color: '#fff', fontSize: size, lineHeight: Math.round(size * 1.25), textAlign: 'center', ...font.bold, padding: 0 }, text ? { flex: 1 } : { minWidth: 3 }]} />
+              {!text && <Text pointerEvents="none" style={{ color: '#ffffffa0', fontSize: size, lineHeight: Math.round(size * 1.25), ...font.bold }}>{t.stType}</Text>}
+            </View>
           </View>
         )}
 

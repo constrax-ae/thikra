@@ -101,6 +101,8 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
 
   const home = () => (
     <>
+      {/* Android (WhatsApp): the picture, name and quick buttons are one white block at the top, the sections below it. */}
+      <View style={ios ? { gap: space.xl } : { gap: space.lg, backgroundColor: p.card, marginHorizontal: -space.lg, marginTop: -space.lg, paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.lg }}>
       <View style={{ alignItems: 'center' }}>
         {direct ? (
           <>
@@ -113,11 +115,12 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {quick.map(([ic, label, go]) => (
           <Pressable key={ic} onPress={go} accessibilityRole="button" accessibilityLabel={label}
-            style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 5, paddingVertical: 11, paddingHorizontal: 4, borderRadius: 14, backgroundColor: pressed ? p.pressed : p.card, borderWidth: ios ? 0 : StyleSheet.hairlineWidth, borderColor: p.line })}>
+            style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 5, paddingVertical: 11, paddingHorizontal: 4, borderRadius: 14, backgroundColor: pressed ? p.pressed : ios ? p.card : 'transparent', borderWidth: ios ? 0 : 1, borderColor: p.line })}>
             <Icon name={ic} size={24} color={p.green} />
             <Txt numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 13, color: ios ? p.green : p.ink }}>{label}</Txt>
           </Pressable>
         ))}
+      </View>
       </View>
 
       {!!other?.about && (

@@ -20,9 +20,9 @@ export function startSending(userId: number): Sending {
   const box = createOutbox(storage, userId);
   const sender = createSender(box, {
     connected: () => live.connected,
-    socketSend: i => { try { guardPlain('POST', `/circles/${i.circle}/messages`); } catch { return false; } return live.send({ t: 'send', circle: i.circle, client_msg_id: i.cid, body: i.body, reply_to: i.replyTo, mentions: i.mentions ?? [], ...(i.preview ? { preview: i.preview } : {}) }); },
+    socketSend: i => { try { guardPlain('POST', `/circles/${i.circle}/messages`); } catch { return false; } return live.send({ t: 'send', circle: i.circle, client_msg_id: i.cid, body: i.body, reply_to: i.replyTo, mentions: i.mentions ?? [], written_ago: Date.now() - i.at, ...(i.preview ? { preview: i.preview } : {}) }); },
     httpSend: async i => {
-      try { await api(`/circles/${i.circle}/messages`, { body: { body: i.body, client_msg_id: i.cid, reply_to: i.replyTo, mentions: i.mentions ?? [], ...(i.preview ? { preview: i.preview } : {}) } }); }
+      try { await api(`/circles/${i.circle}/messages`, { body: { body: i.body, client_msg_id: i.cid, reply_to: i.replyTo, mentions: i.mentions ?? [], written_ago: Date.now() - i.at, ...(i.preview ? { preview: i.preview } : {}) } }); }
       catch (e) { throw { code: e instanceof ApiError ? e.code : 'generic' }; }
     },
   });

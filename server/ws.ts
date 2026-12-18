@@ -19,7 +19,7 @@ import { count } from './metrics.ts';
 import { MAX_TEXT } from '../core/format.ts';
 import { originAllowed, requestHosts } from './lib/origin.ts';
 export interface GatewayDeps {
-  sendText(circleId: number, userId: number, body: string, clientMsgId: string | null, replyTo?: number | null, mentions?: unknown, preview?: unknown): { id: number; seq: number; duplicate: boolean };
+  sendText(circleId: number, userId: number, body: string, clientMsgId: string | null, replyTo?: number | null, mentions?: unknown, preview?: unknown, writtenAgo?: unknown): { id: number; seq: number; duplicate: boolean };
   membership(circleId: number, userId: number): Row | undefined;
   limited(key: string, max: number, windowMs: number): Promise<boolean>;
   /** Has this exact send already been stored? (a retry after a lost ack) */
@@ -110,7 +110,7 @@ export function attachGateway(server: Server, deps: GatewayDeps) {
           if (!retry && await deps.limited(`ws-send:${userId}`, 120, 60_000)) { count('ws_rate_limited'); return fail('rate_limited'); }
           subscribe(circle);
           try {
-            const r = deps.sendText(circle, userId, body, cmid, Number.isInteger(f.reply_to) ? f.reply_to : null, f.mentions, f.preview);
+            const r = deps.sendText(circle, userId, body, cmid, Number.isInteger(f.reply_to) ? f.reply_to : null, f.mentions, f.preview, f.written_ago);
             return send({ t: 'ack', client_msg_id: cmid, id: r.id, seq: r.seq, duplicate: r.duplicate });
           } catch (e: any) {
             if (e?.code === 'blocked' || e?.code === 'maintenance' || e?.code === 'circle_frozen' || e?.code === 'admins_only' || e?.code === 'encrypted_chat') return fail(e.code);

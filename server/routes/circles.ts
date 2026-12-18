@@ -34,13 +34,14 @@ app.get('/api/circles', c => {
           AND m.seq > MAX(COALESCE(p.clear_through, 0), CASE WHEN c.history_policy = 'since_join' THEN COALESCE(cm.joined_seq, 0) ELSE 0 END)
           AND (m.user_id IS NULL OR m.user_id != cm.user_id)) AS unread,
        p.pinned_at AS pinnedAt, CASE WHEN p.muted = 1 AND (p.muted_until IS NULL OR p.muted_until > datetime('now')) THEN 1 ELSE 0 END AS muted, p.muted_until AS mutedUntil, COALESCE(p.archived, 0) AS archived,
-       cm.request AS request, COALESCE(p.favourite, 0) AS favourite, COALESCE(p.marked_unread, 0) AS markedUnread, COALESCE(p.locked, 0) AS locked, p.wallpaper, c.disappear_seconds AS disappearSeconds,
+       cm.request AS request, COALESCE(p.favourite, 0) AS favourite, COALESCE(p.marked_unread, 0) AS markedUnread, COALESCE(p.locked, 0) AS locked, COALESCE(p.deleted_chat, 0) AS deletedChat, p.wallpaper, c.disappear_seconds AS disappearSeconds,
        EXISTS (SELECT 1 FROM message_mentions mm JOIN messages m ON m.id = mm.message_id
                 WHERE mm.user_id = cm.user_id AND m.circle_id = c.id AND m.seq > cm.read_seq AND m.deleted_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = cm.user_id)) AS mentioned
      FROM circles c JOIN circle_members cm ON cm.circle_id = c.id AND cm.user_id = ? AND c.deleted_at IS NULL AND cm.request != 2   -- a declined request stays out of the list
      LEFT JOIN chat_prefs p ON p.circle_id = c.id AND p.user_id = cm.user_id`, u.id);
-  const out: Row[] = rows.map(r => {
+  // A chat I deleted stays out of my list until something new is said in it (then it is back, as in WhatsApp).
+  const out: Row[] = rows.filter(r => !(r.deletedChat && !r.lastId)).map(({ deletedChat: _d, ...r }) => {
     const msg = (id: number) => one(
       `SELECT m.seq, m.body, m.transcript, m.kind, m.enc_kind, m.user_id, m.created_at, m.deleted_at IS NOT NULL AS deleted, us.name AS author,
               (SELECT a.kind FROM media a WHERE a.message_id = m.id AND a.kind IN ('image','video','file') ORDER BY a.id LIMIT 1) AS attachment,
@@ -179,7 +180,7 @@ app.post('/api/circles/:id/convert', c => {
   const k = one('SELECT kind FROM circles WHERE id = ?', a.circleId)!.kind;
   if (k !== 'group') return c.json({ error: 'not_a_group' }, 409);
   run("UPDATE circles SET kind = 'circle', disappear_seconds = NULL WHERE id = ?", a.circleId);   // the family circle keeps what the family writes
-  systemMessage(a.circleId, 'groupToCircle', { name: a.user.name });
+  systemMessage(a.circleId, 'groupToCircle', { by: a.user.id, name: a.user.name });
   return c.json({ ok: true });
 });
 app.post('/api/circles/join', async c => {
@@ -264,14 +265,14 @@ app.patch('/api/circles/:id', async c => {
     name, sensitivity, agent, invitePolicy, inviteEnabled, storyTitle, description, sendPolicy, editPolicy, joinApproval, history, a.circleId);
   // Members must be told when the agent starts/stops reading new messages (report §3.2).
   if (agent !== cur.agent_active) {
-    const noticeId = systemMessage(a.circleId, agent ? 'agentOn' : 'agentOff', { name: a.user.name });
+    const noticeId = systemMessage(a.circleId, agent ? 'agentOn' : 'agentOff', { by: a.user.id, name: a.user.name });
     // Nothing from before this notice is ever analysed, however recent it is.
     if (agent) run('UPDATE circles SET agent_from_id = ? WHERE id = ?', noticeId, a.circleId);
   }
   // The chat says who changed what, as in WhatsApp.
-  if (name !== cur.name) systemMessage(a.circleId, 'nameChanged', { name: a.user.name, to: name });
-  if (description !== (cur.description ?? null)) systemMessage(a.circleId, 'descChanged', { name: a.user.name });
-  if (sendPolicy !== cur.send_policy) systemMessage(a.circleId, sendPolicy === 'admins' ? 'sendAdmins' : 'sendAll', { name: a.user.name });
+  if (name !== cur.name) systemMessage(a.circleId, 'nameChanged', { by: a.user.id, name: a.user.name, to: name });
+  if (description !== (cur.description ?? null)) systemMessage(a.circleId, 'descChanged', { by: a.user.id, name: a.user.name });
+  if (sendPolicy !== cur.send_policy) systemMessage(a.circleId, sendPolicy === 'admins' ? 'sendAdmins' : 'sendAll', { by: a.user.id, name: a.user.name });
   // Approval switched off: the link works by itself again, so nobody is left waiting for an answer that will not come.
   if (!joinApproval && cur.join_approval) run('DELETE FROM join_requests WHERE circle_id = ?', a.circleId);
   circleChanged(a.circleId);
@@ -320,7 +321,7 @@ app.delete('/api/circles/:id/members/:uid', c => {
   // A group says who left or who removed whom, as it says who joined; an invitation nobody answered was never a member, so it goes quietly.
   const gone = one("SELECT u.name, cm.request, c.kind FROM circle_members cm JOIN users u ON u.id = cm.user_id JOIN circles c ON c.id = cm.circle_id WHERE cm.circle_id = ? AND cm.user_id = ?", a.circleId, uid);
   if (gone && gone.kind !== 'direct' && !gone.request) {
-    if (uid === a.user.id) systemMessage(a.circleId, 'left', { name: gone.name, uid }); else systemMessage(a.circleId, 'removed', { name: a.user.name, who: gone.name, uid });   // uid: so later notes about them can still name them
+    if (uid === a.user.id) systemMessage(a.circleId, 'left', { by: uid, name: gone.name, uid }); else systemMessage(a.circleId, 'removed', { by: a.user.id, name: a.user.name, who: gone.name, uid });   // uid: so later notes about them can still name them
   }
   circleChanged(a.circleId);   // told BEFORE the row goes, so the person leaving hears it too and their screen closes the chat
   run('DELETE FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, uid);

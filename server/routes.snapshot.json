@@ -178,6 +178,7 @@
  "GET /api/circles/:id/deletions",
  "POST /api/messages/:mid/archive",
  "POST /api/circles/:id/clear",
+ "POST /api/circles/:id/delete-chat",
  "GET /api/circles/:id/archive",
  "GET /api/me/memory",
  "POST /api/circles/:id/import",

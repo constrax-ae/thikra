@@ -86,7 +86,7 @@ export interface Attachment { id: number; kind: 'image' | 'video' | 'file'; name
   /** An encrypted chat: the server holds ciphertext; `k` is the file's key, `hash` what the server must hand back, `thumb` the preview made on the sender's phone. */
   enc?: { k: string; hash: string; thumb?: string };
   /** Still on its way: the picture on this phone, drawn until the server has the real one. */
-  localUri?: string }
+  localUri?: string; /** A photo this phone has just sent: its own copy, shown while the server's loads. */ localPreview?: string }
 export interface Msg {
   id: number; seq?: number; rev?: number; userId: number | null; author: string | null;
   kind: 'text' | 'voice' | 'system'; body: string; transcript?: string | null;

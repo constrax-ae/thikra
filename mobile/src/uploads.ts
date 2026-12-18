@@ -18,7 +18,7 @@ import { videoThumb } from './media';
 import { sha256 } from '@noble/hashes/sha2.js';
 
 export interface UpFile { path: string; name: string; type: string; size: number; w: number | null; h: number | null; isVideo: boolean; isFile: boolean; uploadId?: string; checksum?: string | null; thumbPath?: string; thumbTried?: boolean }
-export interface UpJob { cid: string; circle: number; at: number; caption: string; replyTo: number | null; viewOnce: boolean; files: UpFile[]; failed?: string }
+export interface UpJob { cid: string; circle: number; at: number; caption: string; replyTo: number | null; viewOnce: boolean; files: UpFile[]; failed?: string; sentId?: number }
 export interface UpView { job: UpJob; progress: number; waiting: boolean }
 
 const TRANSIENT = new Set(['server', 'generic', 'too_many_requests', 'rate_limited']);
@@ -26,6 +26,7 @@ const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b78
 const PIECE = 1024 * 1024;               // 1 MB a request: small enough to resume cheaply on a phone network
 
 let userId: number | null = null;
+const sentLocal = new Map<number, string[]>();
 let jobs: UpJob[] = [];
 const progress = new Map<string, number>();
 const waiting = new Set<string>();
@@ -35,7 +36,8 @@ let pause: AbortController | null = null;   // cuts a wait short (the connection
 let looping = false;
 
 const key = () => `tamtim_uploads_${userId}`;
-const save = () => { if (userId === null) return; try { Storage.setItemSync(key(), JSON.stringify(jobs)); } catch { /* kept in memory */ } };
+// A sent job is not saved: it only stays in memory until the chat shows the real message (handOver).
+const save = () => { if (userId === null) return; try { Storage.setItemSync(key(), JSON.stringify(jobs.filter(j => !j.sentId))); } catch { /* kept in memory */ } };
 const changed = () => listeners.forEach(l => l());
 const folder = () => new Directory(Paths.document, 'outbox');
 
@@ -84,6 +86,7 @@ export async function enqueue(circle: number, files: Array<{ uri: string; name: 
 export async function discard(cid: string) {
   const job = jobs.find(j => j.cid === cid);
   if (!job) return;
+  if (job.sentId) { handOver(cid); return; }
   if (running?.cid === cid) running.stop.abort();
   jobs = jobs.filter(j => j.cid !== cid);
   progress.delete(cid); waiting.delete(cid);
@@ -93,6 +96,25 @@ export async function discard(cid: string) {
     for (const p of [f.path, f.thumbPath]) { if (p) { try { new File(p).delete(); } catch { /* already gone */ } } }
   }
 }
+/**
+ * The chat now shows the real message of a sent job: its sending bubble is let go. Until then the job stays on screen,
+ * as sent, so the photo never vanishes between the upload finishing and the chat reloading (QA #2).
+ */
+export function handOver(cid: string) {
+  const job = jobs.find(j => j.cid === cid && j.sentId);
+  if (!job) return;
+  jobs = jobs.filter(j => j !== job);
+  progress.delete(cid); waiting.delete(cid);
+  const id = job.sentId!;
+  changed();
+  setTimeout(() => { sentLocal.delete(id); cleanup(job); }, 10 * 60_000);
+}
+/** The photos of a message this phone has just sent, as they are on the phone (one per attachment, '' for none). */
+export function sentPictures(messageId: number): string[] | undefined { return sentLocal.get(messageId); }
+const sentListeners = new Set<(circle: number) => void>();
+/** A job reached the server: the chat that shows it reloads to fetch the real message. */
+export function onUploaded(l: (circle: number) => void) { sentListeners.add(l); return () => { sentListeners.delete(l); }; }
+
 export function retry(cid: string) {
   const job = jobs.find(j => j.cid === cid);
   if (!job) return;
@@ -100,6 +122,11 @@ export function retry(cid: string) {
   save(); changed();
   kickUploads();
 }
+
+/** Unsent jobs of one chat (not those already sent), for the chat list's last line. */
+export const uploadsIn = (circle: number): UpJob[] => jobs.filter(j => j.circle === circle && !j.sentId);
+/** Told whenever a job is added, moves or goes. */
+export function onUploadsChange(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
 /** The sends of one chat, oldest first, as the chat shows them. */
 export function useUploads(circle: number): UpView[] {
@@ -133,13 +160,23 @@ async function loop() {
   looping = true;
   try {
     for (;;) {
-      const job = jobs.find(j => !j.failed);
+      const job = jobs.find(j => !j.failed && !j.sentId);
       if (!job || userId === null) return;
       let delay = 2000, tries = 0;
       for (;;) {
         const stop = new AbortController();
         running = { cid: job.cid, stop };
-        try { await send(job, stop.signal); jobs = jobs.filter(j => j.cid !== job.cid); progress.delete(job.cid); waiting.delete(job.cid); cleanup(job); break; }
+        try {
+          job.sentId = await send(job, stop.signal);
+          // The photos stay on the phone a while: the real message shows them while the server's copy downloads (no grey flash).
+          sentLocal.set(job.sentId, job.files.map(f => (f.isFile || f.isVideo ? '' : f.path)));
+          waiting.delete(job.cid); progress.set(job.cid, 1);
+          // Kept (in memory) until the chat has the real message; let go after a minute anyway if no chat claims it.
+          const cid = job.cid;
+          setTimeout(() => handOver(cid), 60_000);
+          sentListeners.forEach(l => l(job.circle));
+          break;
+        }
         catch (e) {
           const code = e instanceof ApiError ? e.code : 'generic';
           if (code !== 'cancelled') console.warn('[uploads]', job.cid, code, e instanceof ApiError ? e.status : (e as Error)?.message, job.files.map(f => `${f.name} ${f.size}`).join(', '));
@@ -226,7 +263,7 @@ async function previews(job: UpJob) {
   }
 }
 
-async function send(job: UpJob, signal: AbortSignal) {
+async function send(job: UpJob, signal: AbortSignal): Promise<number> {
   await previews(job);
   for (const f of job.files) if (!f.size) { try { f.size = new File(f.path).size || 0; } catch { /* missing: refused below */ } }
   const total = job.files.reduce((n, f) => n + f.size, 0) || 1;
@@ -278,6 +315,7 @@ async function send(job: UpJob, signal: AbortSignal) {
     if (thumbOk) fd.append('thumb', new File(f.thumbPath!) as unknown as Blob, 'thumb.jpg');
     else fd.append('thumb', '');
   }
-  await call('POST', `/circles/${job.circle}/attachments`, fd as unknown as BodyInit, false, signal);
+  const made = await call<{ id: number }>('POST', `/circles/${job.circle}/attachments`, fd as unknown as BodyInit, false, signal);
   progress.set(job.cid, 1);
+  return made.id;
 }
