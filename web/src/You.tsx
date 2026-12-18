@@ -267,6 +267,7 @@ function MiniChat({ wall, bubble, selected }: { wall: string; bubble: string; se
 }
 
 import { EncryptionPanel } from './E2eeUi';
+import { useE2ee } from './e2ee';
 /** The keyboard shortcuts of the chat list, written down where they can be found (they are useless if nobody knows them). */
 function Shortcuts() {
   const { t } = useI18n();
@@ -393,6 +394,7 @@ export function You({ me, start, onLogout, onDeleteAccount, onAdmin, onSealed, o
   onBack?: () => void;
 }) {
   const { t, lang, setLang } = useI18n();
+  const { on: e2eeOn } = useE2ee();
   const [open, setOpen] = useState<Row>(start ?? null);
   useEffect(() => { if (start) setOpen(start); }, [start]);
   const [size, setSize] = useTextSize();
@@ -588,7 +590,7 @@ export function You({ me, start, onLogout, onDeleteAccount, onAdmin, onSealed, o
           </>
         ))}
         {row('devices', 'laptop', t.sess.title, <Sessions />)}
-        {row('encryption', 'shield', t.e2ee.devicesTitle, <EncryptionPanel page me={me} />)}
+        {e2eeOn && row('encryption', 'shield', t.e2ee.devicesTitle, <EncryptionPanel page me={me} />)}   {/* encryption switched off: nothing to show */}
         {row('storage', 'storage', t.rowStorage, <StorageByChat />)}
         {row('install', 'phone', t.rowInstall, <InstallHelp />)}
         {row('rights', 'doc', t.rowRights, <DataRights />)}

@@ -5,7 +5,7 @@ import { useI18n, intlLocale } from './i18n';
 import { Dialog, SheetHead } from './Dialog';
 import { deviceLock } from './lock';
 import { Icon } from './icons';
-import { getE2ee } from './e2ee';
+import { getE2ee, keptReader } from './e2ee';
 
 // ---- chat lock: the device's PIN ---------------------------------------------------------------
 
@@ -328,7 +328,7 @@ export function ViewOnceBubble({ m, mine, meId }: { m: Message; mine: boolean; m
       await api(`/messages/${m.id}/open`, { method: 'POST', body: {} });
       setFailed(false); setStep('viewing');
       if (sealed) {
-        const e2ee = getE2ee();
+        const e2ee = getE2ee() ?? keptReader();   // keptReader: encryption switched off, an old view-once file opened with the key this browser kept
         if (!e2ee) { setFailed(true); return; }
         try { setPlain(URL.createObjectURL(new Blob([await e2ee.openAttachment(sealed) as BlobPart], { type: sealed.mime || 'application/octet-stream' }))); }
         catch { setFailed(true); }
