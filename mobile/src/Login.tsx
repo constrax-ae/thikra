@@ -143,6 +143,14 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
   }, [error, shake]);
 
   const errorLine = !!error && <Txt size="small" color="danger" accessibilityRole="alert" style={{ textAlign: 'center' }}>{error}</Txt>;
+  // Each step opens with its own picture, as WhatsApp's do, so a step is never a bare line of text on an empty page.
+  const art = (icon: 'phone' | 'chats' | 'lock') => (
+    <View style={{ alignItems: 'center', paddingTop: space.md }}>
+      <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={icon} size={36} color={p.green} />
+      </View>
+    </View>
+  );
   const heading = (title: string, body: ReactNode) => (
     <View style={{ gap: 10, paddingHorizontal: space.sm }}>
       <Txt weight="bold" style={{ fontSize: 24, lineHeight: 31, letterSpacing: -0.2, textAlign: 'center' }} accessibilityRole="header">{title}</Txt>
@@ -179,6 +187,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
 
             {step === 'phone' && (
               <>
+                {art('phone')}
                 {heading(t.loginTitle, t.loginSubtitle)}
                 {/* The country, then the number, in one rounded box. */}
                 <View style={{ borderRadius: 14, overflow: 'hidden', backgroundColor: p.fill, borderWidth: 1, borderColor: invalid ? p.danger : p.fill }}>
@@ -207,14 +216,22 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
 
             {step === 'code' && (
               <>
+                {art('chats')}
                 {heading(t.codeTitle, <>{t.codeBody} <Text style={{ ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(pretty)}</Text>. {link(t.wrongNumber, back)}</>)}
                 <Animated.View style={{ transform: [{ translateX: shake }] }}>
                   <CodeBoxes value={code} onChange={onCode} disabled={busy} invalid={!!error} label={t.code} />
                 </Animated.View>
                 {busy ? <ActivityIndicator color={p.brand} /> : errorLine}
-                <View style={{ alignItems: 'center', minHeight: 28 }}>
-                  {left > 0 ? <Muted style={{ fontSize: 15, fontVariant: ['tabular-nums'] }}>{t.resendIn} {mmss}</Muted>
-                    : <Pressable onPress={requestCode} disabled={busy} accessibilityRole="button" hitSlop={10}><Txt weight="medium" color="green">{t.resend}</Txt></Pressable>}
+                {/* WhatsApp's "Didn't receive the code?": the way to ask again, with the time left before it can. */}
+                <View style={{ gap: space.xs }}>
+                  <Muted style={{ fontSize: 14, textAlign: 'center' }}>{t.didntGetCode}</Muted>
+                  <Pressable onPress={requestCode} disabled={busy || left > 0} accessibilityRole="button" accessibilityState={{ disabled: busy || left > 0 }}
+                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg, borderRadius: 14,
+                      backgroundColor: pressed ? p.pressed : p.fill, opacity: left > 0 ? 0.7 : 1 })}>
+                    <Icon name="chats" size={20} color={left > 0 ? p.muted : p.green} />
+                    <Txt weight="medium" color={left > 0 ? 'muted' : 'green'} style={{ flex: 1, fontSize: 16 }}>{t.resend}</Txt>
+                    {left > 0 && <Muted style={{ fontSize: 15, fontVariant: ['tabular-nums'] }}>{mmss}</Muted>}
+                  </Pressable>
                 </View>
                 {/* No SMS provider yet outside production: the server hands the code back. */}
                 {!!devCode && (
@@ -250,12 +267,21 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
 
             {step === 'pin' && (
               <>
-                {heading(t.loginPinTitle, <>{t.loginPinBody}{resetAt ? null : <>{' '}{link(t.pinForgot, () => { void forgotPin(); })}</>}</>)}
+                {/* As WhatsApp's two-step verification: what this is and why, the PIN, and the way out if it is forgotten. */}
+                {art('lock')}
+                {heading(t.twoStepTitle, <>{t.twoStepBody} <Text style={{ ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(pretty)}</Text>.</>)}
                 <Animated.View style={{ transform: [{ translateX: shake }] }}>
-                  <CodeBoxes secure value={pin} onChange={v => { setPin(v); setError(''); if (v.length === CODE_LENGTH) void submitPin(v); }} disabled={busy} invalid={!!error} label={t.loginPinTitle} />
+                  <CodeBoxes secure value={pin} onChange={v => { setPin(v); setError(''); if (v.length === CODE_LENGTH) void submitPin(v); }} disabled={busy} invalid={!!error} label={t.twoStepTitle} />
                 </Animated.View>
-                {busy ? <ActivityIndicator color={p.brand} /> : errorLine}
+                {busy ? <ActivityIndicator color={p.brand} /> : error ? errorLine : <Muted style={{ textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{t.twoStepHint}</Muted>}
                 {!!resetAt && <Muted style={{ textAlign: 'center' }}>{t.pinResetScheduled} {new Date(resetAt).toLocaleDateString(locale(), { dateStyle: 'long' })}</Muted>}
+                {!resetAt && (
+                  <Pressable onPress={() => { void forgotPin(); }} disabled={busy} accessibilityRole="button"
+                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg, borderRadius: 14, backgroundColor: pressed ? p.pressed : p.fill })}>
+                    <Icon name="key" size={20} color={p.green} />
+                    <Txt weight="medium" color="green" style={{ flex: 1, fontSize: 16 }}>{t.pinForgot}</Txt>
+                  </Pressable>
+                )}
               </>
             )}
           </FadeIn>
