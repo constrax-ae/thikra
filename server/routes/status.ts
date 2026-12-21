@@ -318,7 +318,7 @@ app.post('/api/status/:id/like', async c => {
 function statusCard(s: Row, thumb: string | null) {
   const name = String(one('SELECT name FROM users WHERE id = ?', s.owner)?.name ?? '');
   const words = String(s.body ?? '').replace(/\s+/g, ' ').trim();
-  return { owner: s.owner as number, name, kind: s.kind as string, text: words.length > 300 ? `${words.slice(0, 299)}…` : words, bg: s.kind === 'text' ? (s.bg as string | null) ?? null : null, thumb };
+  return { owner: s.owner as number, name, kind: s.kind as string, text: words.length > 300 ? `${words.slice(0, 299)}…` : words, bg: s.kind === 'text' || s.kind === 'voice' ? (s.bg as string | null) ?? null : null, thumb };
 }
 
 app.post('/api/status/:id/reply', async c => {

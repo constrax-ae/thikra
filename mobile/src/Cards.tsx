@@ -428,7 +428,7 @@ export function useLinkPreview(link: string | null, on: boolean, circleId: numbe
  */
 export function StatusQuote({ card, mine, meId, p, k = 1 }: { card: Extract<Card, { type: 'status' }>; mine: boolean; meId: number; p: Palette; k?: number }) {
   const who = card.owner === meId ? t.you : card.name;
-  const words = card.text || (card.kind === 'video' ? t.attachVideo : card.kind === 'image' ? t.photo : '');
+  const words = card.text || (card.kind === 'video' ? t.attachVideo : card.kind === 'image' ? t.photo : card.kind === 'voice' ? t.stVoice : '');
   const side = 52;
   return (
     <View accessible accessibilityLabel={`${who} · ${t.stTitle}: ${words}`}
@@ -438,12 +438,16 @@ export function StatusQuote({ card, mine, meId, p, k = 1 }: { card: Extract<Card
       <View style={{ flex: 1, paddingHorizontal: space.sm, paddingVertical: 5, justifyContent: 'center', gap: 1 }}>
         <Text numberOfLines={1} style={{ fontSize: Math.round(13 * k), ...font.heavy, color: p.green }}>{who} · {t.stTitle}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {card.kind !== 'text' && <Icon name={card.kind === 'video' ? 'video' : 'camera'} size={Math.round(14 * k)} color={p.muted} />}
+          {card.kind !== 'text' && <Icon name={card.kind === 'video' ? 'video' : card.kind === 'voice' ? 'mic' : 'camera'} size={Math.round(14 * k)} color={p.muted} />}
           <Text numberOfLines={2} style={[{ flexShrink: 1, fontSize: Math.round(13.5 * k), lineHeight: Math.round(18 * k), ...font.regular, color: p.muted }, alignOwn(words)]}>{words}</Text>
         </View>
       </View>
       {card.thumb ? (
         <Image source={{ uri: card.thumb }} style={{ width: side, alignSelf: 'stretch' }} resizeMode="cover" accessibilityIgnoresInvertColors />
+      ) : card.kind === 'voice' ? (
+        <View style={{ width: side, alignSelf: 'stretch', backgroundColor: BACKGROUNDS[card.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="mic-fill" size={20} color="#fff" />
+        </View>
       ) : card.kind === 'text' ? (
         <View style={{ width: side, alignSelf: 'stretch', backgroundColor: BACKGROUNDS[card.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', padding: 4 }}>
           <Text numberOfLines={3} style={{ color: '#fff', fontSize: 7.5, lineHeight: 9, textAlign: 'center', ...font.bold }}>{card.text}</Text>

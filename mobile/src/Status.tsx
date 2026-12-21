@@ -27,7 +27,8 @@ import { isRtl, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
-import { Avatar, Chip, DropMenu, Muted, Sheet, Txt } from './ui';
+import { Avatar, Chip, DropMenu, Muted, Sheet, SheetRow, Txt } from './ui';
+import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceStatusView } from './StatusExtras';
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
@@ -36,11 +37,11 @@ import { TAB_SPACE } from './Tabs';
 
 export type Audience = 'family' | 'friends' | 'all';
 export interface StatusItem {
-  id: number; kind: 'text' | 'image' | 'video'; body: string | null; bg: string | null; width: number | null; height: number | null;
+  id: number; kind: 'text' | 'image' | 'video' | 'voice'; body: string | null; bg: string | null; width: number | null; height: number | null;
   durationMs: number | null; createdAt: string; expiresAt: string; audience: Audience; viewed?: boolean; views?: number;
   /** Mine: how many liked it. Someone else's: whether I did. */ likes?: number; liked?: boolean;
 }
-export interface StatusPerson { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; items: StatusItem[]; unseen: number; lastAt: string }
+export interface StatusPerson { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; /** Their updates are muted ("Muted updates"). */ muted?: boolean; items: StatusItem[]; unseen: number; lastAt: string }
 interface Feed { mine: StatusItem[]; feed: StatusPerson[] }
 type Filter = 'all' | 'family' | 'friends';
 
@@ -112,7 +113,11 @@ export function Updates() {
   const [feed, setFeed] = useState<Feed | null>(() => savedFeed(me?.id));
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
-  const [compose, setCompose] = useState<null | { kind: 'text' } | { kind: 'media'; media: Media }>(null);
+  const [compose, setCompose] = useState<null | { kind: 'text' } | { kind: 'media'; media: Media; more?: Media[] }>(null);
+  const [privacy, setPrivacy] = useState(false);
+  const [muteFor, setMuteFor] = useState<StatusPerson | null>(null);
+  const [mutedOpen, setMutedOpen] = useState(false);
+  const [iosMenu, setIosMenu] = useState(false);
   const [watching, setWatching] = useState<null | { people: StatusPerson[]; at: number; mine?: boolean }>(null);
   const [menu, setMenu] = useState(false);
 
@@ -128,23 +133,27 @@ export function Updates() {
   useEffect(() => live.on(f => { if ((f as { t?: string }).t === 'status' || (f as { t?: string }).t === 'status_view') void load(); }), [load]);
 
   const shown = useMemo(() => (feed?.feed ?? []).filter(x => filter === 'all' || (filter === 'family' ? x.family : x.friend)), [feed, filter]);
-  const recent = shown.filter(x => x.unseen > 0);
-  const viewed = shown.filter(x => x.unseen === 0);
-  const everyone = [...recent, ...viewed];   // Android's row of cards: new ones first
+  // Muted people stay out of Recent and Viewed: their updates wait under "Muted updates", folded, as in WhatsApp.
+  const recent = shown.filter(x => x.unseen > 0 && !x.muted);
+  const viewed = shown.filter(x => x.unseen === 0 && !x.muted);
+  const muted = shown.filter(x => x.muted);
+  const everyone = [...recent, ...viewed];   // Android's row of cards: new ones first (muted people under "Muted updates")
   const mine = feed?.mine ?? [];
 
   const after = useRef<null | (() => void)>(null);
   async function pick(from: 'camera' | 'library', fromMenu = false) {
     if (!fromMenu) await new Promise(r => setTimeout(r, 50));
-    const m = await pickMedia(from);
-    if (m) setCompose({ kind: 'media', media: m });
+    // From the library several at once (as WhatsApp's), each with its own caption; from the camera one.
+    const list = from === 'library' ? await pickMany() : await pickMedia(from).then(m => (m ? [m] : []));
+    if (list.length) setCompose({ kind: 'media', media: list[0], more: list.slice(1) });
   }
   const meAsPerson: StatusPerson | null = me && mine.length
     ? { user: { id: me.id, name: me.name, avatarAt: me.avatar_at ?? null }, family: false, friend: false, items: mine, unseen: 0, lastAt: mine[mine.length - 1].createdAt }
     : null;
 
   const row = (x: StatusPerson, i: number, list: StatusPerson[]) => (
-    <Pressable key={x.user.id} onPress={() => setWatching({ people: list, at: i })} accessibilityRole="button" accessibilityLabel={`${x.user.name}, ${ago(x.lastAt)}`}
+    <Pressable key={x.user.id} onPress={() => setWatching({ people: list, at: i })} onLongPress={() => setMuteFor(x)} accessibilityRole="button" accessibilityLabel={`${x.user.name}, ${ago(x.lastAt)}`}
+      accessibilityHint={x.muted ? t.stUnmute : t.stMute}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 7, paddingHorizontal: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
       <StatusRing size={52} seen={x.items.map(it => !!it.viewed)}>
         <Avatar name={x.user.name} size={52} photo={avatarSource(x.user.id, x.user.avatarAt)} />
@@ -181,9 +190,19 @@ export function Updates() {
                 seen onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} onAdd={() => setAdding(true)} />
               {everyone.map((x, i) => (
                 <StatusCard key={x.user.id} item={x.items.find(it => !it.viewed) ?? x.items[x.items.length - 1]} name={x.user.name} user={x.user} seen={x.unseen === 0}
-                  onPress={() => setWatching({ people: everyone, at: i })} />
+                  onPress={() => setWatching({ people: everyone, at: i })} onLongPress={() => setMuteFor(x)} />
               ))}
             </ScrollView>
+            {muted.length > 0 && (
+              <>
+                <Pressable onPress={() => setMutedOpen(o => !o)} accessibilityRole="button" accessibilityState={{ expanded: mutedOpen }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xs }}>
+                  <Muted style={{ flex: 1, fontSize: 14, ...font.medium }}>{t.stMutedUpdates}</Muted>
+                  <Icon name="chevron" size={14} color={p.muted} rotate={mutedOpen ? 180 : 0} />
+                </Pressable>
+                {mutedOpen && muted.map((x, i) => <View key={x.user.id} style={{ opacity: 0.6 }}>{row(x, i, muted)}</View>)}
+              </>
+            )}
             {feed === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />
               : shown.length === 0 && <Muted style={{ fontSize: 15, lineHeight: 21, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.stNoneBody}</Muted>}
           </ScrollView>
@@ -199,6 +218,7 @@ export function Updates() {
           </View>
           <DropMenu open={menu} onClose={() => setMenu(false)} items={[
             { label: t.stPhoto, onPress: () => { setMenu(false); void pick('library'); } },
+            { label: t.stPrivacy, onPress: () => { setMenu(false); setPrivacy(true); } },
             { label: t.settingsTab, onPress: () => { setMenu(false); router.push('/you'); } },
           ]} />
         </>
@@ -206,6 +226,7 @@ export function Updates() {
       <ScrollView contentContainerStyle={{ paddingTop: inset.top + space.sm, paddingBottom: TAB_SPACE + space.xl }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg }}>
             <Txt weight="heavy" accessibilityRole="header" style={{ flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{t.tabUpdates}</Txt>
+            <RoundBtn icon="more" label={t.stMore} onPress={() => setIosMenu(true)} />
             <RoundBtn icon="camera" label={t.stCamera} onPress={() => { void pick(hasCamera() ? 'camera' : 'library'); }} />
             <RoundBtn icon="pen" label={t.stText} onPress={() => setCompose({ kind: 'text' })} brand />
           </View>
@@ -250,6 +271,14 @@ export function Updates() {
               {recent.map((x, i) => row(x, i, recent))}
               {viewed.length > 0 && <Muted style={{ fontSize: 14, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: 2, ...font.medium }}>{t.stViewed}</Muted>}
               {viewed.map((x, i) => row(x, i, viewed))}
+              {muted.length > 0 && (
+                <Pressable onPress={() => setMutedOpen(o => !o)} accessibilityRole="button" accessibilityState={{ expanded: mutedOpen }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xs }}>
+                  <Muted style={{ flex: 1, fontSize: 14, ...font.medium }}>{t.stMutedUpdates}</Muted>
+                  <Icon name="chevron" size={14} color={p.muted} rotate={mutedOpen ? 180 : 0} />
+                </Pressable>
+              )}
+              {mutedOpen && muted.map((x, i) => <View key={x.user.id} style={{ opacity: 0.6 }}>{row(x, i, muted)}</View>)}
             </>
           )}
         </ScrollView>
@@ -272,6 +301,11 @@ export function Updates() {
       </Sheet>
 
       {compose && <Composer start={compose} onClose={() => setCompose(null)} onPosted={() => { setCompose(null); toast(t.stPosted); void load(); }} />}
+      {privacy && <StatusPrivacy onClose={() => setPrivacy(false)} />}
+      <MuteSheet person={muteFor ? { id: muteFor.user.id, name: muteFor.user.name, muted: !!muteFor.muted } : null} onClose={() => setMuteFor(null)} onChanged={() => { void load(); }} />
+      <Sheet open={iosMenu} onClose={() => { after.current = null; setIosMenu(false); }} onClosed={() => { const go = after.current; after.current = null; go?.(); }}>
+        <SheetRow icon="shield" label={t.stPrivacy} onPress={() => { after.current = () => setPrivacy(true); setIosMenu(false); }} />
+      </Sheet>
       {watching && <Viewer people={watching.people} start={watching.at} mine={!!watching.mine} meId={me?.id}
         onClose={() => { setWatching(null); void load(); }} onChanged={() => { void load(); }} />}
     </View>
@@ -283,13 +317,13 @@ export function Updates() {
  * picture (the photo, or the colour with its words), the person's picture in a ring at the top and their name at the
  * foot. Mine comes first: "Add status" with a green + until I have one.
  */
-function StatusCard({ item, name, user, seen, me, onPress, onAdd }: { item?: StatusItem; name: string; user: { id: number; name: string; avatarAt: string | null } | null;
-  seen: boolean; me?: boolean; onPress: () => void; onAdd?: () => void }) {
+function StatusCard({ item, name, user, seen, me, onPress, onAdd, onLongPress }: { item?: StatusItem; name: string; user: { id: number; name: string; avatarAt: string | null } | null;
+  seen: boolean; me?: boolean; onPress: () => void; onAdd?: () => void; onLongPress?: () => void }) {
   const p = usePalette();
   const headers = sessionHeaders() ?? {};
   const W = 96, H = 160;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={item ? `${name}, ${ago(item.createdAt)}` : name}
+    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={item ? `${name}, ${ago(item.createdAt)}` : name}
       style={({ pressed }) => ({ width: W, height: H, borderRadius: 14, overflow: 'hidden', backgroundColor: item ? '#000' : p.fill, opacity: pressed ? 0.85 : 1 })}>
       {item?.kind === 'image' && <Image source={{ uri: `${API_URL}/api/status/${item.id}/media`, headers }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
       {item?.kind === 'text' && (
@@ -298,6 +332,7 @@ function StatusCard({ item, name, user, seen, me, onPress, onAdd }: { item?: Sta
         </View>
       )}
       {item?.kind === 'video' && <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Icon name="play" size={26} color="#ffffffcc" /></View>}
+      {item?.kind === 'voice' && <View style={[StyleSheet.absoluteFill, { backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center' }]}><Icon name="mic-fill" size={30} color="#ffffffe6" /></View>}
       {/* Their picture, ringed: green while there is something new, grey once seen. */}
       <View style={{ position: 'absolute', top: 8, start: 8 }}>
         {item ? (
@@ -354,6 +389,19 @@ async function pickMedia(from: 'camera' | 'library'): Promise<Media | null> {
   } catch { toast(t.failed); return null; }
 }
 
+/** Several photos and videos from the library at once (WhatsApp takes up to 30; ten keep the upload quick). */
+async function pickMany(): Promise<Media[]> {
+  try {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.85, videoMaxDuration: 90, allowsMultipleSelection: true, selectionLimit: 10, orderedSelection: true,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible });
+    if (r.canceled) return [];
+    return r.assets.map(a => {
+      const isVideo = a.type === 'video';
+      return { uri: a.uri, isVideo, type: a.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg'), name: a.fileName ?? (isVideo ? 'status.mp4' : 'status.jpg'), w: a.width, h: a.height, durationMs: a.duration ?? undefined };
+    });
+  } catch { toast(t.failed); return []; }
+}
+
 const savedAudience = (): Audience => { try { const v = Storage.getItemSync(AUD_KEY); return v === 'family' || v === 'friends' ? v : 'all'; } catch { return 'all'; } };
 
 /** The chat list's camera, then "My status" (as in WhatsApp): the photo or video goes on to the status caption screen. */
@@ -362,7 +410,7 @@ export function StatusFromCamera({ media, onClose, onPosted }: { media: Media; o
 }
 
 /** Words on a colour, or a photo / video with a caption; then who sees it, and send. */
-function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { kind: 'media'; media: Media }; onClose: () => void; onPosted: () => void }) {
+function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { kind: 'media'; media: Media; more?: Media[] }; onClose: () => void; onPosted: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const [text, setText] = useState('');
@@ -373,7 +421,12 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const [audience, setAudience] = useState<Audience>(savedAudience);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const media = start.kind === 'media' ? start.media : null;
+  // Several photos or videos: one at a time on screen, each with its own caption, all posted together.
+  const [items, setItems] = useState<Media[]>(() => (start.kind === 'media' ? [start.media, ...(start.more ?? [])] : []));
+  const [cur, setCur] = useState(0);
+  const [captions, setCaptions] = useState<string[]>([]);
+  const media = items[cur] ?? null;
+  const [recording, setRecording] = useState(false);   // a voice status, from the mic on the text screen
   const [kb, setKb] = useState(false);
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKb(true));
@@ -381,20 +434,32 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
     return () => { show.remove(); hide.remove(); };
   }, []);
   const ready = media ? true : text.trim().length > 0;
+  // The caption box shows the caption of the one on screen.
+  const caption = media ? (captions[cur] ?? '') : '';
+  const setCaption = (v: string) => setCaptions(c => { const n = [...c]; n[cur] = v; return n; });
+  const removeItem = (i: number) => {
+    if (items.length <= 1) { onClose(); return; }
+    setItems(l => l.filter((_, k) => k !== i)); setCaptions(c => c.filter((_, k) => k !== i)); setCur(c => Math.max(0, Math.min(c, items.length - 2)));
+  };
 
   async function send() {
     if (!ready || busy) return;
     setBusy(true);
     try {
-      if (media) {
-        const form = new FormData();
-        form.append('file', { uri: media.uri, name: media.name, type: media.type } as unknown as Blob);
-        if (text.trim()) form.append('caption', text.trim());
-        form.append('audience', audience);
-        if (media.w) form.append('width', String(media.w));
-        if (media.h) form.append('height', String(media.h));
-        if (media.durationMs) form.append('duration_ms', String(Math.round(media.durationMs)));
-        await apiForm('/status/media', form);
+      if (items.length) {
+        // One after another, in the order chosen, so they show in that order.
+        for (let i = 0; i < items.length; i++) {
+          const m = items[i];
+          const form = new FormData();
+          form.append('file', { uri: m.uri, name: m.name, type: m.type } as unknown as Blob);
+          const cap = (captions[i] ?? '').trim();
+          if (cap) form.append('caption', cap);
+          form.append('audience', audience);
+          if (m.w) form.append('width', String(m.w));
+          if (m.h) form.append('height', String(m.h));
+          if (m.durationMs) form.append('duration_ms', String(Math.round(m.durationMs)));
+          await apiForm('/status/media', form);
+        }
       } else {
         await api('/status', { body: { kind: 'text', body: text.trim(), bg, audience } });
       }
@@ -419,14 +484,16 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + space.sm, paddingHorizontal: space.lg }}>
           <TopBtn icon="x" label={t.close} onPress={onClose} />
           <View style={{ flex: 1 }} />
-          {!media && <TopBtn icon="palette" label={t.stBg} onPress={() => setBg(BG_KEYS[(BG_KEYS.indexOf(bg) + 1) % BG_KEYS.length])} />}
+          {!media && !recording && <TopBtn icon="palette" label={t.stBg} onPress={() => setBg(BG_KEYS[(BG_KEYS.indexOf(bg) + 1) % BG_KEYS.length])} />}
         </View>
 
         {media ? (
           // A tap on the picture puts the keyboard away, as in WhatsApp's caption screen.
           <Pressable onPress={Keyboard.dismiss} accessible={false} style={{ flex: 1, justifyContent: 'center' }}>
-            {media.isVideo ? <PreviewVideo uri={media.uri} /> : <Image source={{ uri: media.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />}
+            {media.isVideo ? <PreviewVideo key={media.uri} uri={media.uri} /> : <Image source={{ uri: media.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />}
           </Pressable>
+        ) : recording ? (
+          <VoiceStatusRecorder bg={bg} audience={audience} onCancel={() => setRecording(false)} onPosted={onPosted} />
         ) : (
           <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.xl }}>
             {/* Empty: the caret stands just before the words "Type a status", as in WhatsApp, instead of in the middle of
@@ -451,14 +518,38 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
               <Icon name="chevron" size={13} color="#fff" />
             </Pressable>
             <View style={{ flex: 1 }} />
-            {!media && sendBtn}
+            {/* Words on a colour: with nothing typed the button is the mic, for a voice status (as WhatsApp's). */}
+            {!media && !recording && (text.trim() ? sendBtn : (
+              <Pressable onPress={() => { Keyboard.dismiss(); setRecording(true); }} accessibilityRole="button" accessibilityLabel={t.stVoice}
+                style={({ pressed }) => ({ width: 50, height: 50, borderRadius: 25, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}>
+                <Icon name="mic-fill" size={22} color={p.onBrand} />
+              </Pressable>
+            ))}
           </View>
+          {/* Several chosen: a strip of them, the one on screen ringed; each can be taken out. */}
+          {items.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
+              {items.map((m, i) => (
+                <Pressable key={m.uri} onPress={() => setCur(i)} accessibilityRole="button" accessibilityState={{ selected: i === cur }} accessibilityLabel={t.stItemOf.replace('{i}', String(i + 1)).replace('{n}', String(items.length))}
+                  style={{ width: 52, height: 52, borderRadius: 10, overflow: 'hidden', borderWidth: 2, borderColor: i === cur ? '#fff' : 'transparent' }}>
+                  <Image source={{ uri: m.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  {m.isVideo && <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Icon name="play" size={16} color="#fff" /></View>}
+                  {i === cur && (
+                    <Pressable onPress={() => removeItem(i)} accessibilityRole="button" accessibilityLabel={t.deleteWord} hitSlop={6}
+                      style={{ position: 'absolute', top: 2, end: 2, width: 18, height: 18, borderRadius: 9, backgroundColor: '#000000aa', alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="x" size={11} color="#fff" />
+                    </Pressable>
+                  )}
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           {media && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
               {/* The pill centres the field, so the placeholder and the words sit in its middle alike (a fixed-height field
                   put its placeholder low on iOS). */}
               <View style={{ flex: 1, height: 50, borderRadius: 25, paddingHorizontal: space.lg, backgroundColor: '#ffffff22', justifyContent: 'center' }}>
-                <TextInput value={text} onChangeText={setText} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
+                <TextInput value={caption} onChangeText={setCaption} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
                   selectionColor="#ffffff" style={{ height: 50, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
               </View>
               {sendBtn}
@@ -543,7 +634,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
     if (who > 0) { setWho(who - 1); setAt(0); return; }
     progress.setValue(0); run(0);
   };
-  const length = item ? (item.kind === 'video' ? Math.min(90_000, item.durationMs || 15_000) : item.kind === 'image' ? IMAGE_MS : TEXT_MS) : TEXT_MS;
+  const length = item ? (item.kind === 'video' ? Math.min(90_000, item.durationMs || 15_000) : item.kind === 'voice' ? Math.min(61_000, (item.durationMs || 10_000) + 400) : item.kind === 'image' ? IMAGE_MS : TEXT_MS) : TEXT_MS;
   const run = (from: number) => {
     anim.current?.stop();
     if (holding.current) return;
@@ -605,6 +696,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   // and the app's confirm sheet cannot open over it.
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [ownMenu, setOwnMenu] = useState(false);   // my status's ⋯: forward, share, delete
   function remove() { if (!item) return; hold(true); setAsking(true); }
   function confirmRemove() {
     if (!item || deleting) return;
@@ -618,7 +710,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   return (
     <Modal visible animationType="fade" presentationStyle="overFullScreen" transparent statusBarTranslucent navigationBarTranslucent
       // Android's back: the "Viewed by" panel or the delete question goes first, then the viewer.
-      onRequestClose={() => { if (viewers) { setViewers(null); hold(false); } else if (asking && !deleting) { setAsking(false); hold(false); } else onClose(); }}>
+      onRequestClose={() => { if (ownMenu) { setOwnMenu(false); hold(false); } else if (viewers) { setViewers(null); hold(false); } else if (asking && !deleting) { setAsking(false); hold(false); } else onClose(); }}>
       <StatusBar style="light" />
       <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: '#000', transform: [{ translateY: drop }] }}>
         {/* What the status is. */}
@@ -627,6 +719,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             <View style={{ flex: 1, backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl }}>
               <Text style={{ color: '#fff', fontSize: (item.body?.length ?? 0) < 40 ? 34 : (item.body?.length ?? 0) < 120 ? 27 : 21, lineHeight: (item.body?.length ?? 0) < 40 ? 42 : 34, textAlign: 'center', ...font.bold }}>{item.body}</Text>
             </View>
+          ) : item.kind === 'voice' ? (
+            <VoiceStatusView key={item.id} id={item.id} bg={BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green} paused={paused} />
           ) : item.kind === 'image' ? (
             <Image source={{ uri: `${API_URL}/api/status/${item.id}/media`, headers }} style={{ flex: 1 }} resizeMode="contain" />
           ) : (
@@ -668,8 +762,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
               </View>
             </Pressable>
             {mine && (
-              <Pressable onPress={remove} accessibilityRole="button" accessibilityLabel={t.stDelete} hitSlop={10} style={{ padding: 6 }}>
-                <Icon name="trash" size={21} color="#fff" />
+              <Pressable onPress={() => { hold(true); setOwnMenu(true); }} accessibilityRole="button" accessibilityLabel={t.stMore} hitSlop={10} style={{ padding: 6 }}>
+                <Icon name="more-v" size={22} color="#fff" />
               </Pressable>
             )}
           </View>
@@ -726,6 +820,12 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
             onCancel={() => { setAsking(false); hold(false); }} onOk={confirmRemove} />
         </View>
       )}
+      {ownMenu && (
+        <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
+          <Backdrop onPress={() => { setOwnMenu(false); hold(false); }} />
+          <OwnStatusPanel status={item} onClose={() => { setOwnMenu(false); hold(false); }} onDelete={() => { setOwnMenu(false); remove(); }} />
+        </View>
+      )}
       {/* Who saw it: a panel inside the viewer (a sheet of its own would have to open over this full-screen window). */}
       {viewers !== null && (
         <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end' }]}>
@@ -769,7 +869,7 @@ function ReplyBar({ status, ownerId, ownerName, meId, liked: likedAtFirst, botto
     // In the chat the reply is the words with the status quoted above them (who, "Status", the caption, the picture).
     const said = (status.body ?? '').replace(/\s+/g, ' ').trim();
     const card = { type: 'status' as const, owner: ownerId, name: ownerName, kind: status.kind, text: said.length > 300 ? `${said.slice(0, 299)}…` : said,
-      bg: status.kind === 'text' ? status.bg ?? null : null, thumb: pic };
+      bg: status.kind === 'text' || status.kind === 'voice' ? status.bg ?? null : null, thumb: pic };
     // Into an end-to-end encrypted chat the phone seals the reply itself (the server cannot write there). The chat list
     // on this phone already says which kind the chat with them is, so an encrypted one does not wait on the server's
     // refusal first; the server chooses the same way (their plain chat if there is one).
