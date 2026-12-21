@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardAvoidingView, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -32,7 +33,12 @@ import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceSta
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
-const BottomBar = droid ? KeyboardStickyView : View;
+// The reply bar under someone's status rides on the keyboard frame by frame (on the native side), on both platforms.
+const BottomBar = KeyboardStickyView;
+/** The composer's window. Its caption bar slides on the keyboard (KeyboardStickyView), so nothing above it has to resize. */
+function Shell({ style, children }: { style: React.ComponentProps<typeof View>['style']; children: React.ReactNode }) {
+  return <View style={style}>{children}</View>;
+}
 import { TAB_SPACE } from './Tabs';
 
 export type Audience = 'family' | 'friends' | 'all';
@@ -428,6 +434,12 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const media = items[cur] ?? null;
   const [recording, setRecording] = useState(false);   // a voice status, from the mic on the text screen
   const [kb, setKb] = useState(false);
+  // The caption bar slides up and down glued to the keyboard (a transform moved on the native side, every frame), as
+  // WhatsApp's: resizing the whole screen instead made it trail the keyboard on the way down, then creep the last bit.
+  const restPad = Math.max(inset.bottom, space.md) + space.xs;
+  // Words on a colour stay centred in the room ABOVE the keyboard: the space under them grows by as much as the bar rises.
+  const kbAnim = useReanimatedKeyboardAnimation();
+  const wordsRoom = useAnimatedStyle(() => ({ height: Math.max(0, Math.abs(kbAnim.height.value) - restPad + space.sm) }));
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKb(true));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(false));
@@ -480,7 +492,7 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (choosing ? setChoosing(false) : onClose())} statusBarTranslucent navigationBarTranslucent>
       {/* White clock and battery over the photo or the colour. */}
       <StatusBar style="light" />
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
+      <Shell style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + space.sm, paddingHorizontal: space.lg }}>
           <TopBtn icon="x" label={t.close} onPress={onClose} />
           <View style={{ flex: 1 }} />
@@ -506,8 +518,9 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
             </View>
           </View>
         )}
+        {!media && !recording && <Reanimated.View style={wordsRoom} />}
 
-        <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: kb ? space.sm : Math.max(inset.bottom, space.md) + space.xs, gap: space.sm }}>
+        <KeyboardStickyView offset={{ closed: 0, opened: restPad - space.sm }} style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: restPad, gap: space.sm }}>
           {/* Who sees it, then (as WhatsApp's caption bar) the caption with the send button beside it. On words on a
               colour there is no caption: the pill and the send button share the row. */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -555,8 +568,8 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
               {sendBtn}
             </View>
           )}
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardStickyView>
+      </Shell>
 
       <Sheet open={choosing} onClose={() => setChoosing(false)} title={t.stShareWith}>
         {([['all', 'group', t.stAudAll, t.stAudAllNote], ['family', 'home', t.stAudFamily, t.stAudFamilyNote], ['friends', 'you', t.stAudFriends, t.stAudFriendsNote]] as Array<[Audience, IconName, string, string]>).map(([a, ic, label, note]) => (
@@ -600,6 +613,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>>(null);
   // The reply bar rides on the keyboard.
   const [kbGap, setKbGap] = useState(0);
+  const replyRest = Math.max(inset.bottom - 10, space.md);   // under the reply bar with no keyboard; with it, the bar rests space.sm above it
   const [reply, setReply] = useState<ReplyState | null>(null);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The pill fades in, and out before it goes (a layout-animation fade never ran inside this full-screen modal).
@@ -784,7 +798,8 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         {/* On Android the bar rides on the keyboard through the keyboard library (which also handles this pop-up screen's
             own window), so it is never lifted twice when the system also resizes the screen; the iPhone places it by the
             keyboard's height. */}
-        <BottomBar style={{ position: 'absolute', left: 0, right: 0, bottom: droid ? 0 : kbGap, paddingBottom: kbGap ? space.sm : Math.max(inset.bottom - 10, space.md), paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
+        <BottomBar offset={{ closed: 0, opened: replyRest - space.sm }}
+          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: replyRest, paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
