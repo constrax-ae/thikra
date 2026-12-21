@@ -8,7 +8,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Modal, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+/**
+ * The phone's own safe area, for a full-screen window opened from a tab (status composer, viewer, their panels). Inside a
+ * tab the safe area counts the floating tab bar too (49 points more at the foot), which these windows cover: the caption
+ * box and the reply bar sat that far above the bottom. The window's own, measured at start, is what they need.
+ */
+export function useScreenInsets() {
+  const inTab = useSafeAreaInsets();
+  const w = initialWindowMetrics?.insets;
+  return w ? { ...inTab, top: w.top, bottom: w.bottom } : inTab;
+}
 import { Text, TextInput } from './Text';
 import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
 import { API_URL } from './config';
@@ -27,7 +38,7 @@ interface Privacy { mode: Mode; except: PrivPerson[]; only: PrivPerson[] }
 /** WhatsApp's "Status privacy": who sees my next status updates. Full screen, as the app's other settings pages. */
 export function StatusPrivacy({ onClose }: { onClose: () => void }) {
   const p = usePalette();
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   const [priv, setPriv] = useState<Privacy | null>(null);
   const [picking, setPicking] = useState<null | 'except' | 'only'>(null);
   useEffect(() => { api<Privacy>('/status/privacy').then(setPriv).catch(() => setPriv({ mode: 'audience', except: [], only: [] })); }, []);
@@ -93,7 +104,7 @@ export function StatusPrivacy({ onClose }: { onClose: () => void }) {
 /** The people I could share a status with (the people Tamtim knows I know), a search box, and a tick each. */
 function PeoplePicker({ title, chosen, onCancel, onDone }: { title: string; chosen: PrivPerson[]; onCancel: () => void; onDone: (people: PrivPerson[]) => void }) {
   const p = usePalette();
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   const [people, setPeople] = useState<PrivPerson[] | null>(null);
   const [picked, setPicked] = useState<Map<number, PrivPerson>>(() => new Map(chosen.map(x => [x.id, x])));
   const [q, setQ] = useState('');
@@ -285,7 +296,7 @@ export function VoiceStatusView({ id, bg, paused }: { id: number; bg: string; pa
  */
 export function OwnStatusPanel({ status, onClose, onDelete }: { status: { id: number; kind: string; body: string | null }; onClose: () => void; onDelete: () => void }) {
   const p = usePalette();
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   const [step, setStep] = useState<'menu' | 'forward'>('menu');
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [pick, setPick] = useState<number[]>([]);

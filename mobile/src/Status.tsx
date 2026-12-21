@@ -28,7 +28,7 @@ import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
 import { Avatar, Chip, DropMenu, Muted, Sheet, SheetRow, Txt } from './ui';
-import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceStatusView } from './StatusExtras';
+import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceStatusView, useScreenInsets } from './StatusExtras';
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
@@ -412,7 +412,7 @@ export function StatusFromCamera({ media, onClose, onPosted }: { media: Media; o
 /** Words on a colour, or a photo / video with a caption; then who sees it, and send. */
 function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { kind: 'media'; media: Media; more?: Media[] }; onClose: () => void; onPosted: () => void }) {
   const p = usePalette();
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   const [text, setText] = useState('');
   // The keyboard comes up for a text status (autoFocus alone did not, inside the opening sheet: QA #41).
   const statusBox = useRef<ComponentRef<typeof TextInput>>(null);
@@ -591,7 +591,7 @@ const TEXT_MS = 5000, IMAGE_MS = 6000;
 
 /** Full screen, one person after another, each status in turn. */
 function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: StatusPerson[]; start: number; mine: boolean; meId?: number; onClose: () => void; onChanged: () => void }) {
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   const [who, setWho] = useState(start);
   // Open each person on their first unseen status, as WhatsApp does.
   const firstUnseen = (i: number) => Math.max(0, people[i]?.items.findIndex(x => !x.viewed) ?? 0);
@@ -975,7 +975,7 @@ function ConfirmCard({ title, body, ok, busy, onCancel, onOk }: { title: string;
 
 function ViewersPanel({ viewers, onClose }: { viewers: Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>; onClose: () => void }) {
   const p = usePalette();
-  const inset = useSafeAreaInsets();
+  const inset = useScreenInsets();
   // Slides up from the foot, as the app's sheets do.
   const y = useRef(new Animated.Value(500)).current;
   useEffect(() => { Animated.spring(y, { toValue: 0, damping: 24, stiffness: 260, mass: 0.9, useNativeDriver: true }).start(); }, [y]);
