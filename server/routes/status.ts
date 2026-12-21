@@ -12,6 +12,10 @@ import { textLang } from '../lib/lang.ts';
 import { photoSql } from '../lib/audience.ts';
 import { serveMedia, MAX_IMAGE, MAX_THUMB } from '../lib/attachments.ts';
 import { removeStatuses, sweepStatuses } from '../lib/status.ts';
+import { AUDIO_ALIAS, AUDIO_MIME, MAX_AUDIO, blockedInDirect } from '../lib/moments.ts';
+import { isAdts } from '../../core/aac-join.ts';
+import { announce, insertMessage, isFrozen, mayPost, membership } from '../lib/helpers.ts';
+import { isEncrypted } from '../lib/e2ee.ts';
 
 // Status (WhatsApp's "Updates"): a photo, a short video or a few words on a colour, shown for 24 hours.
 // Who sees one is chosen when it is posted:
@@ -21,6 +25,9 @@ import { removeStatuses, sweepStatuses } from '../lib/status.ts';
 //   all     — both.
 // Someone who blocked the viewer, or whom the viewer blocked, never sees it, either way round. Who saw a status is
 // kept for its poster alone. Statuses are not end-to-end encrypted (as with family circles, the server holds them).
+// On top of the audience, WhatsApp's "Status privacy" (the poster's setting, copied onto each status as it is posted):
+//   audience — everyone the audience allows; except — all of them but the people listed; only — just the people listed
+//   (who must still be allowed by the audience). A viewer can also mute a person: their updates move to "Muted updates".
 
 const DAY_MS = 24 * 3600_000;
 const MAX_TEXT = 700;
@@ -47,12 +54,34 @@ const sharesSql = (viewer: number, kind: 'circle' | 'direct', who = 's.user_id')
 const unblockedSql = (viewer: number, who = 's.user_id') => `NOT EXISTS (SELECT 1 FROM blocks bl WHERE
   (bl.user_id = ${who} AND bl.blocked_id = ${uid(viewer)}) OR (bl.user_id = ${uid(viewer)} AND bl.blocked_id = ${who}))`;
 /** SQL: `viewer` may see status `s` (not their own: the poster always sees theirs). */
-const visibleSql = (viewer: number) => `(${unblockedSql(viewer)} AND (
+/** SQL: status `s`'s own privacy list lets `viewer` see it. */
+const privacySql = (viewer: number) => `(s.privacy = 'audience'
+  OR (s.privacy = 'except' AND NOT EXISTS (SELECT 1 FROM status_people sp WHERE sp.status_id = s.id AND sp.user_id = ${uid(viewer)}))
+  OR (s.privacy = 'only' AND EXISTS (SELECT 1 FROM status_people sp WHERE sp.status_id = s.id AND sp.user_id = ${uid(viewer)})))`;
+const visibleSql = (viewer: number) => `(${unblockedSql(viewer)} AND ${privacySql(viewer)} AND (
   (s.audience = 'family' AND ${sharesSql(viewer, 'circle')}) OR (s.audience = 'friends' AND ${sharesSql(viewer, 'direct')})
   OR (s.audience = 'all' AND (${sharesSql(viewer, 'circle')} OR ${sharesSql(viewer, 'direct')}))))`;
 const LIVE = "s.expires_at > datetime('now')";
 const expiry = () => new Date(Date.now() + DAY_MS).toISOString().slice(0, 19).replace('T', ' ');
 const audienceOf = (v: unknown): Aud => (AUDIENCES as readonly string[]).includes(String(v)) ? v as Aud : 'all';
+
+const PRIVACY = ['audience', 'except', 'only'] as const;
+type Privacy = (typeof PRIVACY)[number];
+/** The poster's privacy setting, copied onto a status as it is posted (a later change does not reach back, as in WhatsApp). */
+function stampPrivacy(statusId: number, poster: number): { mode: Privacy; people: Set<number> } {
+  const mode = (one('SELECT mode FROM status_privacy WHERE user_id = ?', poster)?.mode as Privacy | undefined) ?? 'audience';
+  if (mode === 'audience') return { mode, people: new Set() };
+  const people = all('SELECT person_id FROM status_privacy_people WHERE user_id = ? AND list = ?', poster, mode).map(r => r.person_id as number);
+  run('UPDATE statuses SET privacy = ? WHERE id = ?', mode, statusId);
+  for (const id of people) run('INSERT OR IGNORE INTO status_people (status_id, user_id) VALUES (?, ?)', statusId, id);
+  return { mode, people: new Set(people) };
+}
+/** A new status is in: its privacy is stamped on it, and the people who may see it are told, so their Updates list refreshes. */
+function posted(statusId: number, poster: number, aud: Aud) {
+  const { mode, people } = stampPrivacy(statusId, poster);
+  const ids = audienceIds(poster, aud).filter(id => mode === 'audience' || (mode === 'except' ? !people.has(id) : people.has(id)));
+  live.publishTo(ids, { t: 'status' });
+}
 
 /** The people who may see a new status of `poster` for this audience: told at once, so their Updates list refreshes. */
 function audienceIds(poster: number, aud: Aud): number[] {
@@ -86,21 +115,22 @@ app.get('/api/status', c => {
         EXISTS (SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ${uid(me)}) AS viewed,
         EXISTS (SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ${uid(me)} AND v.liked_at IS NOT NULL) AS liked,
         ${sharesSql(me, 'circle')} AS family, ${sharesSql(me, 'direct')} AS friend,
+        EXISTS (SELECT 1 FROM status_mutes mu WHERE mu.user_id = ${uid(me)} AND mu.muted_id = s.user_id) AS muted,
         u.name AS name, ${photoSql(me, 'u')} AS avatarAt
       FROM statuses s JOIN users u ON u.id = s.user_id
      WHERE s.user_id != ? AND ${LIVE} AND ${visibleSql(me)}
      ORDER BY s.created_at, s.id`, me);
-  const people = new Map<number, { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; items: Array<ReturnType<typeof item> & { viewed: boolean; liked: boolean }>; unseen: number; lastAt: string }>();
+  const people = new Map<number, { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; muted: boolean; items: Array<ReturnType<typeof item> & { viewed: boolean; liked: boolean }>; unseen: number; lastAt: string }>();
   for (const r of rows) {
     const id = r.user_id as number;
-    const p = people.get(id) ?? { user: { id, name: String(r.name ?? ''), avatarAt: (r.avatarAt as string | null) ?? null }, family: !!r.family, friend: !!r.friend, items: [], unseen: 0, lastAt: '' };
+    const p = people.get(id) ?? { user: { id, name: String(r.name ?? ''), avatarAt: (r.avatarAt as string | null) ?? null }, family: !!r.family, friend: !!r.friend, muted: !!r.muted, items: [], unseen: 0, lastAt: '' };
     p.items.push({ ...item(r), viewed: !!r.viewed, liked: !!r.liked });
     if (!r.viewed) p.unseen++;
     p.lastAt = r.created_at as string;
     people.set(id, p);
   }
-  // Unseen first (newest first), then the ones seen (newest first), as WhatsApp lists "Recent" and "Viewed".
-  const feed = [...people.values()].sort((a, b) => (a.unseen ? 0 : 1) - (b.unseen ? 0 : 1) || b.lastAt.localeCompare(a.lastAt));
+  // Unseen first (newest first), then the ones seen (newest first), as WhatsApp lists "Recent" and "Viewed"; muted people last ("Muted updates").
+  const feed = [...people.values()].sort((a, b) => Number(a.muted) - Number(b.muted) || (a.unseen ? 0 : 1) - (b.unseen ? 0 : 1) || b.lastAt.localeCompare(a.lastAt));
   return c.json({ mine, feed });
 });
 
@@ -116,7 +146,7 @@ app.post('/api/status', async c => {
   if (await limited(`status:${u.id}`, PER_DAY, DAY_MS)) return c.json({ error: 'too_many_requests' }, 429);
   const aud = audienceOf(b.audience);
   const r = run('INSERT INTO statuses (user_id, kind, body, bg, audience, expires_at) VALUES (?, ?, ?, ?, ?, ?)', u.id, 'text', body, bg, aud, expiry());
-  live.publishTo(audienceIds(u.id, aud), { t: 'status' });
+  posted(Number(r.lastInsertRowid), u.id, aud);
   return c.json({ id: Number(r.lastInsertRowid) }, 201);
 });
 
@@ -154,8 +184,68 @@ app.post('/api/status/media', async c => {
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     u.id, sn.family, caption || null, hash, sn.mime, size, dim(form?.width), dim(form?.height),
     sn.family === 'video' && Number.isFinite(ms) && ms > 0 ? Math.round(ms) : null, thumb, aud, expiry());
-  live.publishTo(audienceIds(u.id, aud), { t: 'status' });
+  posted(Number(r.lastInsertRowid), u.id, aud);
   return c.json({ id: Number(r.lastInsertRowid) }, 201);
+});
+
+/** A voice status (WhatsApp's): a recording of up to a minute, shown on one of the status colours. Accepted as chat voice notes are. */
+const MAX_VOICE_STATUS_MS = 60_000;
+app.post('/api/status/voice', async c => {
+  const u = c.get('user');
+  const form = await c.req.parseBody().catch(() => null);
+  const file = form?.audio;
+  if (!isFile(file) || file.size === 0 || file.size > MAX_AUDIO) return c.json({ error: 'invalid_audio' }, 400);
+  const raw = file.type.split(';')[0].trim().toLowerCase();
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const mime = isAdts(bytes) ? 'audio/aac' : AUDIO_ALIAS[raw] ?? raw;
+  if (!AUDIO_MIME.has(mime)) return c.json({ error: 'invalid_audio' }, 400);
+  const ms = Math.round(Number(form?.duration_ms));
+  if (!Number.isFinite(ms) || ms <= 0) return c.json({ error: 'invalid_audio' }, 400);
+  if (ms > MAX_VOICE_STATUS_MS + 1500) return c.json({ error: 'voice_too_long', max: MAX_VOICE_STATUS_MS }, 413);   // a little room for how the recorder rounds
+  if (await limited(`status:${u.id}`, PER_DAY, DAY_MS)) return c.json({ error: 'too_many_requests' }, 429);
+  const bg = (STATUS_BACKGROUNDS as readonly string[]).includes(String(form?.bg)) ? String(form?.bg) : 'green';
+  const { hash, size } = await blobs.put(bytes);
+  run('INSERT OR IGNORE INTO blobs (hash, size) VALUES (?, ?)', hash, size);
+  const aud = audienceOf(form?.audience);
+  const r = run(`INSERT INTO statuses (user_id, kind, bg, blob_hash, mime, size, duration_ms, audience, expires_at) VALUES (?, 'voice', ?, ?, ?, ?, ?, ?, ?)`,
+    u.id, bg, hash, mime, size, Math.min(ms, MAX_VOICE_STATUS_MS), aud, expiry());
+  posted(Number(r.lastInsertRowid), u.id, aud);
+  return c.json({ id: Number(r.lastInsertRowid) }, 201);
+});
+
+/** My status privacy (WhatsApp's): the mode, and the people on each list, with their names and pictures for the screen. */
+app.get('/api/status/privacy', c => {
+  const me = c.get('user').id as number;
+  const mode = (one('SELECT mode FROM status_privacy WHERE user_id = ?', me)?.mode as Privacy | undefined) ?? 'audience';
+  const list = (which: 'except' | 'only') => all(`SELECT u.id, u.name, ${photoSql(me, 'u')} AS avatarAt FROM status_privacy_people p JOIN users u ON u.id = p.person_id
+      WHERE p.user_id = ? AND p.list = ? ORDER BY u.name`, me, which);
+  return c.json({ mode, except: list('except'), only: list('only') });
+});
+app.put('/api/status/privacy', async c => {
+  const me = c.get('user').id as number;
+  const b = await c.req.json().catch(() => ({}));
+  if (!(PRIVACY as readonly string[]).includes(String(b.mode))) return c.json({ error: 'invalid_request' }, 400);
+  const ids = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0 && n !== me))];
+  const lists = { except: ids(b.except), only: ids(b.only) };
+  if (lists.except.length > 2000 || lists.only.length > 2000) return c.json({ error: 'too_many' }, 413);
+  for (const which of ['except', 'only'] as const) {
+    if (!Array.isArray((b as Record<string, unknown>)[which])) continue;   // a list not sent stays as it was
+    run('DELETE FROM status_privacy_people WHERE user_id = ? AND list = ?', me, which);
+    for (const id of lists[which]) run('INSERT OR IGNORE INTO status_privacy_people (user_id, list, person_id) SELECT ?, ?, id FROM users WHERE id = ?', me, which, id);
+  }
+  run('INSERT INTO status_privacy (user_id, mode) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode', me, b.mode);
+  return c.json({ ok: true });
+});
+
+/** Mute or unmute a person's updates (theirs move to "Muted updates" on my Updates screen; they are not told). */
+app.post('/api/status/mute', async c => {
+  const me = c.get('user').id as number;
+  const b = await c.req.json().catch(() => ({}));
+  const who = Math.trunc(Number(b.userId));
+  if (!Number.isSafeInteger(who) || who <= 0 || who === me) return c.json({ error: 'invalid_request' }, 400);
+  if (b.muted === false) run('DELETE FROM status_mutes WHERE user_id = ? AND muted_id = ?', me, who);
+  else run('INSERT OR IGNORE INTO status_mutes (user_id, muted_id) SELECT ?, id FROM users WHERE id = ?', me, who);
+  return c.json({ ok: true, muted: b.muted !== false });
 });
 
 /** A status the caller may open: their own, or one shared with them. Null otherwise (the same "not found" either way). */
@@ -167,7 +257,7 @@ function reachable(id: number, me: number) {
 app.get('/api/status/:id/media', async c => {
   const s = reachable(Number(c.req.param('id')), c.get('user').id);
   if (!s?.blob_hash) return c.json({ error: 'not_found' }, 404);
-  return serveMedia(c, { blob_hash: s.blob_hash, kind: s.kind, mime: s.mime, name: null });
+  return serveMedia(c, { blob_hash: s.blob_hash, kind: s.kind === 'voice' ? 'audio' : s.kind, mime: s.mime, name: null });
 });
 app.get('/api/status/:id/thumb', async c => {
   const s = reachable(Number(c.req.param('id')), c.get('user').id);
@@ -261,6 +351,39 @@ app.post('/api/status/:id/reply', async c => {
     if (e?.code === 'blocked') return c.json({ error: 'blocked' }, 403);
     throw e;
   }
+});
+
+/**
+ * Forward one of MY statuses into chats (WhatsApp's "Forward" on your own status): words go as a message, a photo, video
+ * or voice status as that file. Up to five chats at a time, as a message forward.
+ */
+app.post('/api/status/:id/forward', async c => {
+  const u = c.get('user');
+  const s = one(`SELECT * FROM statuses s WHERE id = ? AND user_id = ? AND ${LIVE}`, Number(c.req.param('id')), u.id);
+  if (!s) return c.json({ error: 'not_found' }, 404);
+  const b = await c.req.json().catch(() => ({}));
+  const targets = [...new Set((Array.isArray(b.circles) ? b.circles : []).map(Number).filter(Number.isInteger))] as number[];
+  if (!targets.length || targets.length > 5) return c.json({ error: 'invalid_targets' }, 400);
+  if (targets.some(t => !membership(t, u.id))) return c.json({ error: 'not_found' }, 404);
+  if (targets.some(t => isEncrypted(t))) return c.json({ error: 'encrypted_chat' }, 409);
+  if (targets.some(t => isFrozen(t))) return c.json({ error: 'circle_frozen' }, 423);
+  if (targets.some(t => blockedInDirect(t, u.id))) return c.json({ error: 'blocked' }, 403);
+  if (targets.some(t => !mayPost(t, u.id))) return c.json({ error: 'admins_only' }, 403);
+  if (await limited(`fwd:${u.id}`, 30, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const sent = targets.map(t => {
+    if (s.kind === 'text') return sendText(t, u.id, String(s.body ?? ''), null, null, 1).id;
+    const msg = s.kind === 'voice'
+      ? insertMessage({ circleId: t, userId: u.id, kind: 'voice', body: '', audioPath: s.blob_hash, forwardCount: 1 })
+      : insertMessage({ circleId: t, userId: u.id, kind: 'text', body: String(s.body ?? ''), forwardCount: 1 });
+    const fileKind = s.kind === 'voice' ? 'audio' : s.kind;
+    const copy = Number(run('INSERT INTO media (circle_id, message_id, uploader_id, blob_hash, kind, mime, size, width, height, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      t, msg.id, u.id, s.blob_hash, fileKind, s.mime, s.size, s.width, s.height, s.duration_ms).lastInsertRowid);
+    if (s.thumb_hash) run("INSERT INTO media (circle_id, message_id, uploader_id, blob_hash, kind, mime, size, thumb_of) VALUES (?, ?, ?, ?, 'thumb', 'image/jpeg', 0, ?)", t, msg.id, u.id, s.thumb_hash, copy);
+    run('UPDATE circle_members SET read_seq = MAX(read_seq, ?), delivered_seq = MAX(delivered_seq, ?) WHERE circle_id = ? AND user_id = ?', msg.seq, msg.seq, t, u.id);
+    announce(t, msg.id);
+    return msg.id;
+  });
+  return c.json({ ids: sent }, 201);
 });
 
 /** Take one of my statuses down before its 24 hours are up. */
