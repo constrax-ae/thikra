@@ -43,6 +43,8 @@ export function StarredAll({ onOpen }: { onOpen: (m: StarHit) => void }) {
         const d = when(m.createdAt);
         const own = m.userId === me.id;   // your own message in your green bubble, as in the chat
         const photo = !!m.preview && !text;
+        // Nothing the server could read (an old encrypted message): said in grey, not an empty bubble.
+        const blank = !text && !what && !m.preview;
         const time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
         return (
           // WhatsApp's starred list: plain rows on the page, who › where and the date on top, the message in its bubble under it.
@@ -57,7 +59,8 @@ export function StarredAll({ onOpen }: { onOpen: (m: StarHit) => void }) {
               <Muted style={{ fontSize: 13 }}>{d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })}</Muted>
               <Icon name="chevron" size={14} color={p.muted} rotate={FORWARD} />
             </View>
-            <View style={{ alignSelf: 'flex-start', maxWidth: '86%', marginStart: 34, borderRadius: 12, overflow: 'hidden', backgroundColor: own ? p.mine : p.other,
+            {/* Someone else's bubble is white; on Android's white page it takes the light grey, or it would not show. */}
+            <View style={{ alignSelf: 'flex-start', maxWidth: '86%', marginStart: 34, borderRadius: 12, overflow: 'hidden', backgroundColor: own ? p.mine : p.other === p.inset ? p.fill : p.other,
               ...(photo ? { padding: 3 } : { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 5 }) }}>
               {/* A photo or video shows itself, with its time on the picture, as in the chat. */}
               {m.preview ? (
@@ -72,6 +75,7 @@ export function StarredAll({ onOpen }: { onOpen: (m: StarHit) => void }) {
                   )}
                 </View>
               ) : !!what && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Icon name={icon} size={16} color={own ? p.mineMuted : p.muted} /><Txt style={{ fontSize: 15, color: own ? p.mineMuted : p.muted }}>{what}</Txt></View>}
+              {blank && <Txt style={{ fontSize: 15, fontStyle: 'italic', color: own ? p.mineMuted : p.muted }}>{t.starredUnreadable}</Txt>}
               {!!text && <Txt numberOfLines={6} style={{ fontSize: 16, lineHeight: 21, color: own ? p.mineInk : p.ink }}>{text}</Txt>}
               {!photo && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3, marginTop: 1 }}>

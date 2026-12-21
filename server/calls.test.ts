@@ -106,7 +106,7 @@ test('the call record is an ordinary message: it syncs with a seq and shows in t
   ca.send({ t: 'call_end', call });   // the caller gives up
   assert.equal((await cb.next(f => f.t === 'call_end')).reason, 'cancelled');
   const msg = await cb.next(f => f.t === 'msg' && f.m.kind === 'system');
-  assert.deepEqual(JSON.parse(msg.m.body.slice(4)), { k: 'callMissed', a: { name: a.name } });
+  assert.deepEqual(JSON.parse(msg.m.body.slice(4)), { k: 'callMissed', a: { name: a.name, caller: a.id } });
   const hist = await api(`/api/circles/${circle}/messages`, b.cookie);
   assert.ok(hist.json.some((m: any) => m.kind === 'system' && m.body.includes('callMissed')));
   ca.ws.close(); cb.ws.close();
@@ -121,7 +121,7 @@ test('declining tells the caller and leaves a "declined" line', async () => {
   cb.send({ t: 'call_end', call, reason: 'decline' });
   assert.equal((await ca.next(f => f.t === 'call_end')).reason, 'declined');
   await ca.next(f => f.t === 'msg' && f.m.kind === 'system');
-  assert.deepEqual(notices(circle).at(-1), { k: 'callDeclined', a: { name: b.name } });
+  assert.deepEqual(notices(circle).at(-1), { k: 'callDeclined', a: { name: b.name, caller: a.id } });
   ca.ws.close(); cb.ws.close();
 });
 

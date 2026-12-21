@@ -22,6 +22,7 @@ import { Notices } from './Notices';
 import { CallProvider } from './CallUi';
 import { Icon, Wordmark, type IconName } from './icons';
 import { ReminderAlarm } from './RemindersUi';
+import { startReminders } from './reminderSync';
 import { FindContacts } from './FindContacts';
 import { resumeShares, stopWatching } from './livelocation';
 // After an update, a browser that still holds the OLD app asks for a screen file the server no longer has ("Failed to fetch dynamically
@@ -42,13 +43,22 @@ const Memory = lazy(() => import('./Memory').then(m => ({ default: m.Memory })))
 const Plans = lazy(() => import('./Plans').then(m => ({ default: m.Plans })));
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })));
 const SealedPage = lazy(() => import('./Sealed').then(m => ({ default: m.SealedPage })));
+const Updates = lazy(() => import('./Status').then(m => ({ default: m.Updates })));
+const StatusWelcome = lazy(() => import('./Status').then(m => ({ default: m.StatusWelcome })));
+const CallsPane = lazy(() => import('./CallsPage').then(m => ({ default: m.CallsPane })));
+const CallsWelcome = lazy(() => import('./CallsPage').then(m => ({ default: m.CallsWelcome })));
+const RemindersPane = lazy(() => import('./RemindersPage').then(m => ({ default: m.RemindersPane })));
+const RemindersWelcome = lazy(() => import('./RemindersPage').then(m => ({ default: m.RemindersWelcome })));
 
-type Route = { name: 'circles' } | { name: 'sealed' } | { name: 'memory' } | { name: 'you'; page?: 'account' } | { name: 'circle'; id: number; tab?: 'archive' | 'settings' } | { name: 'admin' } | { name: 'plans'; id: number } | { name: 'join'; code: string };
+type Route = { name: 'circles' } | { name: 'sealed' } | { name: 'memory' } | { name: 'updates' } | { name: 'reminders' } | { name: 'calls' } | { name: 'you'; page?: 'account' } | { name: 'circle'; id: number; tab?: 'archive' | 'settings' } | { name: 'admin' } | { name: 'plans'; id: number } | { name: 'join'; code: string };
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
   if (h === 'admin') return { name: 'admin' };
   if (h === 'memory') return { name: 'memory' };
+  if (h === 'updates') return { name: 'updates' };
+  if (h === 'reminders') return { name: 'reminders' };
+  if (h === 'calls') return { name: 'calls' };
   if (h === 'sealed') return { name: 'sealed' };
   if (h === 'you') return { name: 'you' };
   if (h === 'you/account') return { name: 'you', page: 'account' };   // the admin's "turn on your PIN" opens Account straight away
@@ -115,6 +125,8 @@ function App() {
 
   const loadMe = useCallback(() => api<Me>('/me').then(setMe).catch(() => setMe(null)), []);
   useEffect(() => { loadMe(); }, [loadMe]);
+  // Reminders live on the server now (TAM-03..05): it needs this browser's time zone, and gets the reminders kept here until now.
+  useEffect(() => { if (me?.id) void startReminders(me.id); }, [me?.id]);
   useEffect(() => {
     const on = () => setRoute(parseHash());
     window.addEventListener('hashchange', on);
@@ -161,7 +173,7 @@ function App() {
 
   // The bottom tab bar is WhatsApp's: always there on the main screens, out of the way inside a chat.
   const tabs: Array<[Route['name'], string, IconName, string]> = [
-    ['circles', t.tabChats, 'chats', '/'], ['memory', t.tabMemory, 'memory', '/memory'], ['you', t.tabYou, 'you', '/you'],
+    ['circles', t.tabChats, 'chats', '/'], ['updates', t.st.tab, 'status', '/updates'], ['calls', t.cl.title, 'call', '/calls'], ['memory', t.tabMemory, 'memory', '/memory'], ['you', t.tabYou, 'you', '/you'],
   ];
   // The bottom bar is the phone's way back to the chat list. A route that falls outside
   // the desktop shell (admin) used to render it on a 1680px screen, under a page with no
@@ -172,7 +184,7 @@ function App() {
   // (or a welcome) fills the rest, so opening a chat never throws the list away.
   // Memory, You and Sealed open in the same shell, in the right-hand pane, so moving between
   // them never drops you out of the desktop layout.
-  if (wide && (['circles', 'circle', 'memory', 'you', 'sealed', 'plans'].includes(route.name) || (route.name === 'admin' && me.is_admin))) {
+  if (wide && (['circles', 'circle', 'memory', 'updates', 'reminders', 'calls', 'you', 'sealed', 'plans'].includes(route.name) || (route.name === 'admin' && me.is_admin))) {
     const isAdminRoute = route.name === 'admin';
     const page = (node: React.ReactNode) => (
       <div key={route.name} className="h-full overflow-y-auto animate-fade-in bg-paper">
@@ -197,7 +209,7 @@ function App() {
             focus:px-5 focus:py-2.5 focus:rounded-full focus:bg-brand focus:text-white focus:font-bold focus:shadow-e3
             focus:ring-2 focus:ring-white/70 focus:whitespace-nowrap"
           onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
-        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'admin' ? 'admin' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
+        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'updates' ? 'updates' : route.name === 'reminders' ? 'reminders' : route.name === 'calls' ? 'calls' : route.name === 'admin' ? 'admin' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
           go={(to: Parameters<typeof go>[0]) => { setPanel(null); go(to); }} me={me} isAdmin={!!me.is_admin} onAdmin={() => go('/admin')}
           onArchived={() => { setPanel(null); toCircles(); sessionStorage.setItem('thikra:filter', 'archived'); window.dispatchEvent(new CustomEvent('thikra:filter', { detail: 'archived' })); }}
           onStarred={() => setPanel('starred')} onBroadcast={() => setPanel('broadcast')} />
@@ -209,6 +221,12 @@ function App() {
             <StarredPane meId={me.id} onBack={() => setPanel(null)} />
           ) : panel === 'broadcast' ? (
             <BroadcastLists pane onClose={() => setPanel(null)} />
+          ) : route.name === 'calls' ? (
+            <Suspense fallback={null}><CallsPane /></Suspense>
+          ) : route.name === 'reminders' ? (
+            <Suspense fallback={null}><RemindersPane meId={me.id} /></Suspense>
+          ) : route.name === 'updates' ? (
+            <Suspense fallback={null}><Updates meId={me.id} meName={me.name} meAvatar={me.avatar_at} /></Suspense>
           ) : inPane ? (
             <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 animate-slide-in [--slide-from:-0.75rem]">
               <Suspense fallback={null}>
@@ -229,6 +247,9 @@ function App() {
           <Suspense fallback={null}>
             {isAdminRoute ? <div key="admin" className="h-full">{adminSlot ? <Admin navSlot={adminSlot} onBack={() => go('/you')} onHome={toCircles} /> : null}</div>
               : route.name === 'circle' ? <div key={route.id} className="h-full animate-fade-in"><ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView docked id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash((route as { id: number }).id, t))} /></ScreenGuard></div>
+              : route.name === 'updates' ? <StatusWelcome />
+              : route.name === 'reminders' ? <RemindersWelcome />
+              : route.name === 'calls' ? <CallsWelcome />
               : route.name === 'memory' ? <div key="memory" className="h-full overflow-y-auto animate-fade-in bg-paper"><Memory docked onOpenArchive={id => go(`/circle/${id}/archive`)} /></div>
               : route.name === 'sealed' ? (
                 <div key="sealed" className="h-full overflow-y-auto animate-fade-in bg-paper">
@@ -277,6 +298,9 @@ function App() {
       <main className={showTabs ? 'pb-24' : ''}>
         <Suspense fallback={null}>
         {route.name === 'circles' && <ChatList onOpen={id => go(`/circle/${id}`)} />}
+        {route.name === 'calls' && <div className="-mx-4 h-[calc(100dvh-4rem-6rem)] flex flex-col"><CallsPane /></div>}
+        {route.name === 'reminders' && <div className="-mx-4 h-[calc(100dvh-4rem-6rem)] flex flex-col"><RemindersPane meId={me.id} /></div>}
+        {route.name === 'updates' && <div className="-mx-4 h-[calc(100dvh-4rem-6rem)] flex flex-col"><Updates meId={me.id} meName={me.name} meAvatar={me.avatar_at} /></div>}
         {route.name === 'memory' && <Memory onOpenArchive={id => go(`/circle/${id}/archive`)} />}
         {route.name === 'sealed' && <SealedPage meId={me.id} onBack={() => go('/you')} />}
         {route.name === 'plans' && <Plans circleId={route.id} onBack={() => go(circleHash(route.id, 'settings'))} />}
@@ -291,7 +315,7 @@ function App() {
       </main>
       {showTabs && (
         <nav aria-label={t.appName} className="fixed bottom-0 inset-x-0 z-20 bg-paper/95 backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
-          <ul className="max-w-2xl mx-auto grid grid-cols-3">
+          <ul className="max-w-2xl mx-auto grid grid-cols-5">
             {tabs.map(([name, label, icon, hash]) => (
               <li key={name}>
                 <button onClick={() => go(hash)} aria-current={route.name === name ? 'page' : undefined}

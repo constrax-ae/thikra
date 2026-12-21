@@ -83,6 +83,7 @@ export interface Chat { id: number; kind: 'circle' | 'group' | 'direct'; name: s
   /** Open on the chat's info page (the Family tab's "See all"). */ openInfo?: boolean }
 export interface Attachment { id: number; kind: 'image' | 'video' | 'file'; name: string | null; w: number | null; h: number | null; thumb: number | null;
   mime?: string; size?: number;
+  /** A video's length in milliseconds, as the sender's phone read it. */ ms?: number;
   /** An encrypted chat: the server holds ciphertext; `k` is the file's key, `hash` what the server must hand back, `thumb` the preview made on the sender's phone. */
   enc?: { k: string; hash: string; thumb?: string };
   /** Still on its way: the picture on this phone, drawn until the server has the real one. */
@@ -140,6 +141,8 @@ export interface Me {
   id: number; name: string; phone?: string; lang?: string;
   /** Preferences that belong to the account, because they change what others see. */
   read_receipts?: number; push_preview?: number;
+  /** 0 when this person turned off reminder suggestions from their chats (TAM-03); on by default. */
+  reminder_suggestions?: number;
   /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
   link_previews?: number;
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's own. */

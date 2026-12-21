@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useReminderBadge } from './reminderSync';
 import { Icon, type IconName } from './icons';
 import { PersonAvatar } from './Groups';
 import { useI18n } from './i18n';
@@ -13,7 +14,7 @@ import { useI18n } from './i18n';
  */
 export interface RailProps {
   /** Which place is open now. */
-  at: 'chats' | 'memory' | 'you' | 'admin';
+  at: 'chats' | 'updates' | 'calls' | 'reminders' | 'memory' | 'you' | 'admin';
   go: (hash: string) => void;
   /** The three lists that are not routes of their own: they open over the chat list. */
   onArchived?: () => void;
@@ -27,15 +28,17 @@ export interface RailProps {
 export function NavRail({ at, go, onArchived, onStarred, onBroadcast, me, isAdmin, onAdmin }: RailProps) {
   const { t } = useI18n();
   /** One rail button: the icon alone, its name on hover and to a screen reader. */
-  const item = (key: string, icon: IconName, label: string, onClick: () => void, on = false) => (
+  const remindersDue = useReminderBadge();
+  const item = (key: string, icon: IconName, label: string, onClick: () => void, on = false, badge = 0) => (
     <li key={key}>
       <Tip label={label}>
         <button
           onClick={onClick} aria-label={label} aria-current={on ? 'page' : undefined}
-          className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)]
+          className={`relative w-10 h-10 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)]
             focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-rail)]
             ${on ? 'bg-[var(--color-selected)] text-ink' : 'text-muted hover:bg-[var(--color-selected)] hover:text-ink'}`}>
           <Icon name={icon} className="w-[22px] h-[22px]" />
+          {badge > 0 && <span className="absolute -top-0.5 -end-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-green text-white text-[11px] font-bold leading-[18px] text-center tabular-nums">{badge > 99 ? '99+' : badge}</span>}
         </button>
       </Tip>
     </li>
@@ -44,11 +47,14 @@ export function NavRail({ at, go, onArchived, onStarred, onBroadcast, me, isAdmi
     <nav aria-label={t.appName} className="w-16 shrink-0 flex flex-col items-center gap-1 py-3 border-e border-line bg-[var(--color-rail)]">
       <ul className="flex flex-col items-center gap-1">
         {item('chats', 'chats', t.tabChats, () => go('/'), at === 'chats')}
+        {item('updates', 'status', t.st.tab, () => go('/updates'), at === 'updates')}
+        {item('calls', 'call', t.cl.title, () => go('/calls'), at === 'calls')}
         {item('memory', 'memory', t.tabMemory, () => go('/memory'), at === 'memory')}
       </ul>
       {/* The lists people open often, a line below the places (owner, 14 Dec: keep them in the rail as well as the menus). */}
       <span aria-hidden className="my-1.5 w-8 h-px bg-line" />
       <ul className="flex flex-col items-center gap-1">
+        {item('reminders', 'bell', t.rm.title, () => go('/reminders'), at === 'reminders', remindersDue)}
         {onArchived && item('archived', 'archive', t.archivedChats, onArchived)}
         {onStarred && item('starred', 'star', t.rowStarred, onStarred)}
         {onBroadcast && item('broadcast', 'megaphone', t.priv.broadcast, onBroadcast)}

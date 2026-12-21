@@ -15,6 +15,7 @@ import { disablePush, refreshPush, setBadge, watchBadge } from './push';
 import { resyncReminders } from './reminders';
 import { resumeShares, stopWatching } from './livelocation';
 import { setOwnNumber } from './addressBook';
+import { startCallListener } from './calls';
 
 interface Session {
   me: Me | null | undefined;
@@ -92,6 +93,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const userId = me?.id;
   // So are the outbox and its sender: a message written in one chat goes out even after moving to another screen.
   useEffect(() => { if (userId) { startE2ee(userId); startSending(userId); void refreshPush(); void resyncReminders(userId); } }, [userId]);
+  // Voice calls: while signed in (and the app is in front) this phone listens, so it can be rung (TAM-08).
+  useEffect(() => (userId ? startCallListener() : undefined), [userId]);
+  // My time zone, so a time named in a chat ("tomorrow at 5") becomes a reminder at 5 where I am (TAM-03).
+  useEffect(() => {
+    if (!userId) return;
+    let tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''; } catch { tz = ''; }
+    if (tz) void api('/me/timezone', { body: { tz } }).catch(() => {});
+  }, [userId]);
   // The number on the app icon follows the notifications while the app runs, and goes when the app is opened.
   useEffect(() => { if (!userId) { void setBadge(0); return; } return watchBadge(); }, [userId]);
   useEffect(() => { sweepViewOnce(); void playbackMode(); }, []);   // voice notes keep playing with the screen locked

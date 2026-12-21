@@ -121,7 +121,7 @@ export function decorate(circleId: number, rows: Row[]): Row[] {
   const marks = ids.map(() => '?').join(',');
   const rx = all(`SELECT message_id, user_id, emoji FROM reactions WHERE message_id IN (${marks})`, ...ids);
   const files = all(
-    `SELECT m.id, m.message_id, m.kind, m.mime, m.name, m.size, m.width, m.height, (SELECT t.id FROM media t WHERE t.thumb_of = m.id) AS thumbId
+    `SELECT m.id, m.message_id, m.kind, m.mime, m.name, m.size, m.width, m.height, m.duration_ms, (SELECT t.id FROM media t WHERE t.thumb_of = m.id) AS thumbId
        FROM media m WHERE m.message_id IN (${marks}) AND m.kind IN ('image','video','file') ORDER BY m.id`, ...ids);
   const audio = all(`SELECT message_id, duration_ms, waveform FROM media WHERE kind = 'audio' AND message_id IN (${marks})`, ...ids);
   const plays = audio.length ? all(`SELECT message_id, user_id FROM voice_plays WHERE message_id IN (${marks}) ORDER BY played_at, user_id`, ...ids) : [];
@@ -154,7 +154,7 @@ export function decorate(circleId: number, rows: Row[]): Row[] {
       card: r.deleted ? null : cards.get(r.id as number) ?? null,
       mentions: mentions.get(r.id as number) ?? [],
       poll: r.deleted ? null : polls.get(r.id as number) ?? null,
-      attachments: files.filter(f => f.message_id === r.id).map(f => r.viewOnce ? { id: f.id, kind: f.kind, mime: f.mime, name: null, size: f.size, w: f.width, h: f.height, thumb: null } : { id: f.id, kind: f.kind, mime: f.mime, name: f.name, size: f.size, w: f.width, h: f.height, thumb: f.thumbId }),
+      attachments: files.filter(f => f.message_id === r.id).map(f => r.viewOnce ? { id: f.id, kind: f.kind, mime: f.mime, name: null, size: f.size, w: f.width, h: f.height, thumb: null } : { id: f.id, kind: f.kind, mime: f.mime, name: f.name, size: f.size, w: f.width, h: f.height, thumb: f.thumbId, ...(f.kind === 'video' && f.duration_ms ? { ms: f.duration_ms } : {}) }),
       replyTo: r.replyToId
         ? q ? { id: q.id, author: q.author, kind: q.kind, deleted: !!q.deleted, card: q.deleted ? null : q.card ?? null, text: q.deleted ? '' : String((q.kind === 'voice' ? q.transcript : q.body) ?? '').slice(0, 120) }
             : { id: r.replyToId, author: null, kind: 'text', deleted: true, text: '' }
@@ -228,7 +228,7 @@ export const requireAuth = async (c: Context<Env>, next: () => Promise<void>) =>
   const live = (t: string | undefined) => (t ? one('SELECT rowid AS sid, user_id, last_seen_at FROM sessions WHERE token = ? AND expires_at > ?', sha(t), Date.now()) : undefined);
   const token = getCookie(c, 'thikra_session') || c.req.header('x-thikra-session');
   const s = live(getCookie(c, 'thikra_session')) ?? live(c.req.header('x-thikra-session'));
-  const user = s && one('SELECT id, phone, name, lang, is_admin, admin_role, read_receipts, push_preview, last_seen_privacy, photo_privacy, about_privacy, group_add_privacy, keep_archived, link_previews, wallpaper, email, about, (pin_hash IS NOT NULL) AS has_pin, avatar_at, created_at FROM users WHERE id = ?', s.user_id);
+  const user = s && one('SELECT id, phone, name, lang, is_admin, admin_role, read_receipts, push_preview, last_seen_privacy, photo_privacy, about_privacy, group_add_privacy, keep_archived, link_previews, wallpaper, email, about, (pin_hash IS NOT NULL) AS has_pin, avatar_at, reminder_suggestions, tz, created_at FROM users WHERE id = ?', s.user_id);
   if (!user) {
     // Uploads from the phone app carry the session by hand; say what arrived when they are refused.
     if (/\/(voice|attachments|sealed|audio|file)$|^\/api\/media\//.test(c.req.path)) console.warn(`[auth] ${c.req.method} ${c.req.path} refused: ${c.req.header('cookie') ? (token ? 'session cookie unknown or expired' : 'a Cookie header without the session') : 'no Cookie header'}`);

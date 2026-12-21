@@ -1,0 +1,70 @@
+// Voice calls without the live socket (TAM-08): tamtim.com's host refuses WebSocket upgrades, so the call signalling
+// (lib/calls.ts) also runs over plain HTTP. A device that wants to call or be rung keeps one "events" request waiting
+// (a long poll): it returns the moment a call event arrives, or empty after a while, and the device asks again at once.
+// What the device sends (offer, answer, ICE candidates, hang up) goes in an ordinary POST. To lib/calls.ts such a device
+// is a socket like any other: it is attached once and detached when it stops asking, so ringing, busy, "offline" and
+// the end of a call it was in behave exactly as with a socket.
+import { attachCalls, callFrame, type Sink } from './calls.ts';
+
+const WAIT_MS = () => Math.max(50, Number(process.env.THIKRA_CALL_POLL_MS) || 25_000);   // how long one events request waits
+const GONE_MS = () => Math.max(100, Number(process.env.THIKRA_CALL_GONE_MS) || 45_000);  // no request for this long: the device has gone
+const MAX_QUEUE = 300;
+export const CLIENT = /^[A-Za-z0-9_-]{8,64}$/;
+
+interface Client { userId: number; sink: Sink; queue: unknown[]; wake?: () => void; detach: () => void; lastSeen: number; waiting: number }
+const clients = new Map<string, Client>();
+const key = (userId: number, client: string) => `${userId}:${client}`;
+
+/** The device's place in the call relay, attached on its first request. */
+function clientOf(userId: number, client: string): Client {
+  const k = key(userId, client);
+  let c = clients.get(k);
+  if (!c) {
+    const queue: unknown[] = [];
+    const me: Client = {
+      userId, queue, lastSeen: Date.now(), waiting: 0, detach: () => {},
+      sink: e => { if (queue.length < MAX_QUEUE) queue.push(e); me.wake?.(); },
+    };
+    me.detach = attachCalls(userId, me.sink);
+    clients.set(k, (c = me));
+  }
+  c.lastSeen = Date.now();
+  return c;
+}
+
+/** A frame from the device (call_offer, call_answer, call_ice, call_end), handled as if it came over its socket. */
+export async function pollFrame(userId: number, client: string, frame: unknown): Promise<void> {
+  await callFrame(userId, clientOf(userId, client).sink, frame);
+}
+
+/** The call events waiting for this device: at once if there are some, else when the next arrives, else [] after a while. */
+export async function pollEvents(userId: number, client: string, signal?: AbortSignal): Promise<unknown[]> {
+  const c = clientOf(userId, client);
+  if (!c.queue.length) {
+    c.waiting++;
+    try {
+      await new Promise<void>(resolve => {
+        const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); if (c.wake === done) c.wake = undefined; resolve(); };
+        const timer = setTimeout(done, WAIT_MS());
+        c.wake?.();   // only the newest request waits: an older one (a retry after a dropped connection) answers now
+        c.wake = done;
+        signal?.addEventListener('abort', done);
+      });
+    } finally { c.waiting--; c.lastSeen = Date.now(); }
+  }
+  return c.queue.splice(0);
+}
+
+/** Devices that stopped asking are detached, as a closed socket is: a call they were in ends, nobody rings them. */
+export function sweepPollClients(now = Date.now()): number {
+  let n = 0;
+  for (const [k, c] of clients) {
+    if (c.waiting || now - c.lastSeen < GONE_MS()) continue;
+    clients.delete(k); c.detach(); n++;
+  }
+  return n;
+}
+setInterval(() => sweepPollClients(), 5_000).unref();
+
+/** For tests: forget every device. */
+export function resetPollClients() { for (const c of clients.values()) c.detach(); clients.clear(); }

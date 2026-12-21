@@ -17,9 +17,20 @@ export type IconName =
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'call'
   | 'chart' | 'location' | 'once' | 'eye' | 'qr' | 'megaphone' | 'mic-off' | 'sticker'
   | 'info' | 'reply' | 'camera' | 'headphones' | 'chat-plus' | 'chevron-end' | 'filter' | 'doc'
-  | 'rotate' | 'crop' | 'arrow-start' | 'arrow-end' | 'undo' | 'mosaic' | 'scissors' | 'list' | 'wave';
+  | 'rotate' | 'crop' | 'arrow-start' | 'arrow-end' | 'undo' | 'mosaic' | 'scissors' | 'list' | 'wave' | 'status' | 'heart-fill'
+  | 'call-end' | 'video-off' | 'caret' | 'expand' | 'shrink' | 'arrow-up-left';
 
 const paths: Record<IconName, ReactElement> = {
+  // Call window: the hang-up handset lying flat, the camera crossed out, a small filled caret, the full-screen and back corners.
+  'call-end': <path d="M3.2 14.6c-.5-.5-.5-1.3 0-1.8C5.6 10.6 8.7 9.5 12 9.5s6.4 1.1 8.8 3.3c.5.5.5 1.3 0 1.8l-1.6 1.6c-.4.4-1.1.5-1.6.2l-2-1.2c-.4-.3-.6-.7-.6-1.2v-1.6a12 12 0 0 0-6 0V14c0 .5-.2.9-.6 1.2l-2 1.2c-.5.3-1.2.2-1.6-.2z" fill="currentColor" stroke="none" />,
+  'video-off': <><path d="M15 9.5V8.5A2.5 2.5 0 0 0 12.5 6H8M3.6 6.7A2.5 2.5 0 0 0 3 8.5v7A2.5 2.5 0 0 0 5.5 18h7a2.5 2.5 0 0 0 2.3-1.5" /><path d="m15 11 5.5-3.2v8.4L15 13" /><path d="m3 3 18 18" /></>,
+  caret: <path d="M7.5 10h9L12 15z" fill="currentColor" />,
+  expand: <><path d="M4 10V5.5A1.5 1.5 0 0 1 5.5 4H10" /><path d="M4 4l6 6" /><rect x="13" y="13" width="7" height="6" rx="1" fill="currentColor" /></>,
+  shrink: <><path d="M10 4v4.5A1.5 1.5 0 0 1 8.5 10H4" /><path d="M10 10 4 4" /><rect x="13" y="13" width="7" height="6" rx="1" fill="currentColor" /></>,
+  'arrow-up-left': <><path d="M17 17 7 7" /><path d="M7 15V7h8" /></>,
+  // Status (WhatsApp's Updates): a ring broken into arcs around a dot.
+  status: <><path d="M12 3a9 9 0 0 1 8.2 5.3" /><path d="M20.9 13a9 9 0 0 1-4.4 6.8" /><path d="M12.9 20.96a9 9 0 0 1-8.7-4.9" /><path d="M3.1 12a9 9 0 0 1 5.4-8.3" /><circle cx="12" cy="12" r="3.6" fill="currentColor" /></>,
+  'heart-fill': <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" fill="currentColor" />,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.6v.2" /></>,
   reply: <><path d="M9.5 6 4 11.5 9.5 17" /><path d="M4.5 11.5H14a6 6 0 0 1 6 6V19" /></>,
   camera: <><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" /><circle cx="12" cy="12.8" r="3.4" /></>,

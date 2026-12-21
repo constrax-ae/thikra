@@ -33,13 +33,14 @@ const json = async (cookie: string, path: string, method = 'GET', body?: unknown
   const res = await app.request(path, { method, headers: { 'content-type': 'application/json', cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, json: await res.json().catch(() => null) as any };
 };
-type F = { name: string; data: Buffer; thumb?: Buffer; w?: number; h?: number };
+type F = { name: string; data: Buffer; thumb?: Buffer; w?: number; h?: number; ms?: number };
 async function upload(cookie: string, circle: number, files: F[], extra: Record<string, string> = {}) {
   const fd = new FormData();
   for (const f of files) {
     fd.append('file', new Blob([bytes(f.data)], { type: 'application/octet-stream' }), f.name);
     if (f.thumb) fd.append('thumb', new Blob([bytes(f.thumb)]), 't.jpg'); else fd.append('thumb', new Blob([]), 'none');
     if (f.w) fd.append('w', String(f.w)); if (f.h) fd.append('h', String(f.h));
+    fd.append('duration', f.ms !== undefined ? String(f.ms) : '');
   }
   for (const [k, v] of Object.entries(extra)) fd.append(k, v);
   const res = await app.request(`/api/circles/${circle}/attachments`, { method: 'POST', headers: { cookie }, body: fd });
@@ -128,6 +129,16 @@ test('documents and video: documents are always a download; risky or fake files 
   const before = (await messages(a.cookie, circle)).length;
   await refuse({ name: 'z.exe', data: JPEG }, 'again');
   assert.equal((await messages(a.cookie, circle)).length, before);
+});
+
+test("a video keeps the length the sender's phone read (shown on the bubble); nonsense and non-videos keep none", async () => {
+  const { a, circle } = await pair();
+  const up = await upload(a.cookie, circle, [{ name: 'v.mp4', data: MP4, ms: 4021 }, { name: 'p.jpg', data: JPEG, ms: 5000 }, { name: 'w.mp4', data: MP4, ms: -3 }]);
+  assert.equal(up.status, 201);
+  const at = (await messages(a.cookie, circle)).find(m => m.id === up.json.id).attachments;
+  assert.equal(at[0].ms, 4021);
+  assert.equal(at[1].ms, undefined, 'a photo has no length');
+  assert.equal(at[2].ms, undefined, 'a negative length is dropped');
 });
 
 test('video supports Range: seeking and playing before the download finishes', async () => {

@@ -2,7 +2,7 @@
 // its own page. One page for a person, a group and a family circle; what a kind does not have is simply not there.
 // The rules (who may change what) are the server's; only what it allows is shown.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type CircleDetail, type Me, type Member } from './api';
 import { openDirect } from './e2ee';
@@ -17,7 +17,7 @@ import { iso, isRtl, lang, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { openChat } from './nav';
 import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
-import { Avatar, ChoiceRows, Group, Muted, Picker, Row, Segmented, SettingsSkeleton, Sheet, SheetRow, ToggleRow, Txt } from './ui';
+import { AppSwitch, Avatar, BandGroups, ChoiceRows, Group, Muted, bandColor, Picker, Row, Segmented, SettingsSkeleton, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 
 export type InfoPage = 'home' | 'media' | 'notify' | 'wallpaper' | 'timer' | 'permissions' | 'invite' | 'add' | 'agent' | 'people' | 'storage' | 'report';
 interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null }
@@ -31,8 +31,8 @@ export function infoTitle(page: InfoPage, kind: Chat['kind']): string {
     permissions: t.groupPermissions, invite: t.infoInvite, add: t.contacts.addHead, agent: t.agentMode, people: t.peopleTitle, storage: t.rowStorage, report: t.priv.reportHead })[page];
 }
 
-export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onSealed, encMedia }: {
-  chat: Chat; detail: CircleDetail | null; me: Me; page: InfoPage; setPage: (p: InfoPage) => void; reload: () => void; presenceLine?: string; blocked?: boolean; onBlock?: () => void; onLock: (lock: boolean) => void;
+export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onSealed, encMedia }: {
+  chat: Chat; detail: CircleDetail | null; me: Me; page: InfoPage; setPage: (p: InfoPage) => void; /** Android: told when the big picture scrolls out of sight. */ onPast?: (past: boolean) => void; reload: () => void; presenceLine?: string; blocked?: boolean; onBlock?: () => void; onLock: (lock: boolean) => void;
   onSearch: () => void; onChat: () => void; onSecurity: () => void; onStarred: () => void; onCleared: () => void; onLeft?: () => void; onOpenArchive: () => void; onSealed?: () => void;
   /** An encrypted chat's photos and videos, already decrypted in the open chat: the server's list holds only ciphertext (T24). */ encMedia?: ViewerItem[];
 }) {
@@ -53,6 +53,8 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
   // Each page comes in from the side it will leave by, and starts at its top.
   const slide = useRef(new Animated.Value(0)).current;
   const scroll = useRef<{ scrollTo: (o: { y: number; animated: boolean }) => void } | null>(null);
+  const pastRef = useRef(false);
+  useEffect(() => { pastRef.current = false; }, [page]);
   useEffect(() => {
     slide.setValue(1); scroll.current?.scrollTo({ y: 0, animated: false });
     Animated.timing(slide, { toValue: 0, duration: dur.quick, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE_DRIVER }).start();
@@ -102,7 +104,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
   const home = () => (
     <>
       {/* Android (WhatsApp): the picture, name and quick buttons are one white block at the top, the sections below it. */}
-      <View style={ios ? { gap: space.xl } : { gap: space.lg, backgroundColor: p.card, marginHorizontal: -space.lg, marginTop: -space.lg, paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.lg }}>
+      <View style={ios ? { gap: space.xl } : { gap: space.lg, backgroundColor: p.card, marginHorizontal: -space.lg, marginTop: -space.lg, paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.lg, borderBottomWidth: 8, borderBottomColor: bandColor(p) }}>
       <View style={{ alignItems: 'center' }}>
         {direct ? (
           <>
@@ -112,6 +114,21 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
         ) : <GroupFace circle={d} canEdit={manager || d.editPolicy === 'all'} reload={reload} title={nameLine} />}
       </View>
 
+      {!ios ? (
+        // WhatsApp for Android: grey pills with a dark icon, the word under each, the row centred.
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: quick.length > 3 ? 4 : 24 }}>
+          {quick.map(([ic, label, go]) => (
+            <Pressable key={ic} onPress={go} accessibilityRole="button" accessibilityLabel={label} style={{ width: 78, alignItems: 'center', gap: 8 }}>
+              {({ pressed }) => (<>
+                <View style={{ width: 64, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : p.fill }}>
+                  <Icon name={ic} size={24} color={p.ink} />
+                </View>
+                <Txt numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ fontSize: 14, color: p.ink }}>{label}</Txt>
+              </>)}
+            </Pressable>
+          ))}
+        </View>
+      ) : (
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {quick.map(([ic, label, go]) => (
           <Pressable key={ic} onPress={go} accessibilityRole="button" accessibilityLabel={label}
@@ -121,6 +138,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
           </Pressable>
         ))}
       </View>
+      )}
       </View>
 
       {!!other?.about && (
@@ -159,7 +177,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
         <Row icon="lock" label={t.lockChatRow} sub={t.lockChatSub} onPress={() => onLock(!d.locked)}
           // The switch only shows the state: a tap on the row (or on it) opens the lock sheet first, and the switch turns on
           // once the chat is really locked, instead of flicking on and back while the sheet comes up.
-          right={<View pointerEvents="none"><Switch value={!!d.locked} accessibilityLabel={t.lockChatRow} trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} /></View>} />
+          right={<View pointerEvents="none"><AppSwitch value={!!d.locked} label={t.lockChatRow} /></View>} />
         {manager && !direct && <Row icon="shield" label={t.groupPermissions} value={d.joinRequests ? String(d.joinRequests) : undefined} onPress={() => setPage('permissions')} />}
         {family && <Row icon="storage" label={t.rowStorage} onPress={() => setPage('storage')} />}
         {/* Encryption switched off: an ordinary private chat or group has no encryption details or safety number to show. */}
@@ -207,11 +225,11 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
         <Row danger label={t.priv.clearHead} onPress={() => { void clear(); }} />
       </Group>
       <Group>
-        {other && onBlock && <Row danger icon="ban" label={`${blocked ? t.unblock : t.block} ${iso(other.name)}`} onPress={onBlock} />}
+        {other && onBlock && <Row danger icon="ban" label={`${blocked ? t.unblock : t.block} ${iso(d.name)}`} onPress={onBlock} />}
         {/* Leaving, for everyone but the owner (an owner hands the circle over first); the owner may delete it, confirmed by typing its name. */}
         {!direct && d.role !== 'owner' && <Row danger icon="arrow-back" label={t.leaveCircle} onPress={() => { void askConfirm({ title: t.leaveCircle, body: t.leaveNote, ok: t.leaveCircle, danger: true }).then(yes => { if (yes) void removeMember(me.id); }); }} />}
         {!direct && d.role === 'owner' && <Row danger icon="trash" label={family ? t.deleteCircle : t.deleteGroup} onPress={() => setDeleting(true)} />}
-        <Row danger icon="alert" label={other ? t.priv.reportPerson.replace('{name}', iso(other.name)) : t.priv.reportChat} onPress={() => setPage('report')} />
+        <Row danger icon="alert" label={other ? t.priv.reportPerson.replace('{name}', iso(d.name)) : t.priv.reportChat} onPress={() => setPage('report')} />
       </Group>
     </>
   );
@@ -283,7 +301,9 @@ export function ChatInfo({ chat, detail, me, page, setPage, reload, presenceLine
   return (
     <View style={{ flex: 1, backgroundColor: p.inset, overflow: 'hidden' }}>
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
-        <ScrollView ref={scroll as never} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: ios ? space.xl : space.md, paddingBottom: inset.bottom + space.xxl }}>{pages[page]()}</ScrollView>
+        <ScrollView ref={scroll as never} keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
+          onScroll={onPast && page === 'home' ? e => { const past = e.nativeEvent.contentOffset.y > 190; if (past !== pastRef.current) { pastRef.current = past; onPast(past); } } : undefined}
+          contentContainerStyle={{ padding: space.lg, gap: ios ? space.xl : page === 'home' ? 0 : space.md, paddingBottom: inset.bottom + space.xxl }}>{page === 'home' ? <BandGroups>{pages.home()}</BandGroups> : pages[page]()}</ScrollView>
       </Animated.View>
 
       <MemberSheet member={member} detail={d} meId={me.id} onClose={() => setMember(null)}

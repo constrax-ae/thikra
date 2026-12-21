@@ -5,10 +5,10 @@
 // pull down to close. My own statuses show who saw them. Server: server/routes/status.ts.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardStickyView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import * as ImagePicker from 'expo-image-picker';
@@ -33,9 +33,8 @@ import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceSta
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
-// The reply bar under someone's status rides on the keyboard frame by frame (on the native side), on both platforms.
-const BottomBar = KeyboardStickyView;
-/** The composer's window. Its caption bar slides on the keyboard (KeyboardStickyView), so nothing above it has to resize. */
+
+/** The composer's window. Its caption bar rises with the keyboard by its bottom margin, set every frame on the native side. */
 function Shell({ style, children }: { style: React.ComponentProps<typeof View>['style']; children: React.ReactNode }) {
   return <View style={style}>{children}</View>;
 }
@@ -126,6 +125,14 @@ export function Updates() {
   const [iosMenu, setIosMenu] = useState(false);
   const [watching, setWatching] = useState<null | { people: StatusPerson[]; at: number; mine?: boolean }>(null);
   const [menu, setMenu] = useState(false);
+  // Android: the 🔍 in the top bar, as WhatsApp's: the bar turns into a box that narrows the list by name.
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (!searching) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { setSearching(false); setQuery(''); return true; });
+    return () => h.remove();
+  }, [searching]);
 
   const load = useCallback(async () => {
     try {
@@ -138,12 +145,12 @@ export function Updates() {
   useFocusEffect(useCallback(() => { const h = setTimeout(() => { void load(); }, 350); return () => clearTimeout(h); }, [load]));
   useEffect(() => live.on(f => { if ((f as { t?: string }).t === 'status' || (f as { t?: string }).t === 'status_view') void load(); }), [load]);
 
-  const shown = useMemo(() => (feed?.feed ?? []).filter(x => filter === 'all' || (filter === 'family' ? x.family : x.friend)), [feed, filter]);
+  const q = query.trim().toLocaleLowerCase();
+  const shown = useMemo(() => (feed?.feed ?? []).filter(x => (filter === 'all' || (filter === 'family' ? x.family : x.friend)) && (!q || x.user.name.toLocaleLowerCase().includes(q))), [feed, filter, q]);
   // Muted people stay out of Recent and Viewed: their updates wait under "Muted updates", folded, as in WhatsApp.
   const recent = shown.filter(x => x.unseen > 0 && !x.muted);
   const viewed = shown.filter(x => x.unseen === 0 && !x.muted);
   const muted = shown.filter(x => x.muted);
-  const everyone = [...recent, ...viewed];   // Android's row of cards: new ones first (muted people under "Muted updates")
   const mine = feed?.mine ?? [];
 
   const after = useRef<null | (() => void)>(null);
@@ -160,9 +167,10 @@ export function Updates() {
   const row = (x: StatusPerson, i: number, list: StatusPerson[]) => (
     <Pressable key={x.user.id} onPress={() => setWatching({ people: list, at: i })} onLongPress={() => setMuteFor(x)} accessibilityRole="button" accessibilityLabel={`${x.user.name}, ${ago(x.lastAt)}`}
       accessibilityHint={x.muted ? t.stUnmute : t.stMute}
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 7, paddingHorizontal: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
-      <StatusRing size={52} seen={x.items.map(it => !!it.viewed)}>
-        <Avatar name={x.user.name} size={52} photo={avatarSource(x.user.id, x.user.avatarAt)} />
+      // Android: WhatsApp's 76 dp row, the ringed picture 56 dp from 12 in, the name at 80.
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: droid ? 10 : 7, paddingStart: droid ? 12 : space.lg, paddingEnd: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+      <StatusRing size={droid ? 44 : 52} seen={x.items.map(it => !!it.viewed)}>
+        <Avatar name={x.user.name} size={droid ? 44 : 52} photo={avatarSource(x.user.id, x.user.avatarAt)} />
       </StatusRing>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{x.user.name}</Txt>
@@ -174,43 +182,97 @@ export function Updates() {
   return (
     <View style={{ flex: 1, backgroundColor: p.paper }}>
       {droid ? (
-        // WhatsApp for Android: a plain top bar, "Status" with the statuses as a row of tall cards (mine first), and two
-        // round buttons in the corner: a small pencil for words above the green camera.
+        // WhatsApp for Android: a plain top bar with 🔍 and ⋮; "Status" with the lock for who sees mine; my row ("Add status"),
+        // then the people, one row each with their ring, under "Recent updates" and "Viewed updates"; and two round
+        // buttons in the corner: a small pencil for words above the green camera.
         <>
-          <View style={{ paddingTop: inset.top + space.sm, paddingStart: space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 52 + inset.top + space.sm }}>
-            <Txt weight="medium" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{t.tabUpdates}</Txt>
-            <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={6}
-              style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
-              <Icon name="more-v" size={23} color={p.ink} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={{ paddingBottom: 150 }}>
-            <Txt weight="bold" style={{ fontSize: 19, paddingHorizontal: space.lg, marginTop: space.xs }}>{t.stTitle}</Txt>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md }}>
-              {(['all', 'family', 'friends'] as Filter[]).map(f => (
-                <Chip key={f} label={f === 'all' ? t.filterAll : f === 'family' ? t.stFamily : t.stFriends} on={filter === f} onPress={() => setFilter(f)} />
-              ))}
-            </ScrollView>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
-              <StatusCard me item={mine[mine.length - 1]} name={meAsPerson ? t.stMine : t.stAddStatus} user={me ? { id: me.id, name: me.name, avatarAt: me.avatar_at ?? null } : null}
-                seen onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} onAdd={() => setAdding(true)} />
-              {everyone.map((x, i) => (
-                <StatusCard key={x.user.id} item={x.items.find(it => !it.viewed) ?? x.items[x.items.length - 1]} name={x.user.name} user={x.user} seen={x.unseen === 0}
-                  onPress={() => setWatching({ people: everyone, at: i })} onLongPress={() => setMuteFor(x)} />
-              ))}
-            </ScrollView>
-            {muted.length > 0 && (
+          {/* The same 56 dp bar under the status bar as the other tabs' (Chats, Family). */}
+          <View style={{ paddingTop: inset.top, paddingStart: searching ? space.xs : space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 56 + inset.top }}>
+            {searching ? (
               <>
-                <Pressable onPress={() => setMutedOpen(o => !o)} accessibilityRole="button" accessibilityState={{ expanded: mutedOpen }}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xs }}>
-                  <Muted style={{ flex: 1, fontSize: 14, ...font.medium }}>{t.stMutedUpdates}</Muted>
-                  <Icon name="chevron" size={14} color={p.muted} rotate={mutedOpen ? 180 : 0} />
+                <Pressable onPress={() => { setSearching(false); setQuery(''); Keyboard.dismiss(); }} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={6}
+                  style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <Icon name="arrow-back" size={23} color={p.ink} />
                 </Pressable>
-                {mutedOpen && muted.map((x, i) => <View key={x.user.id} style={{ opacity: 0.6 }}>{row(x, i, muted)}</View>)}
+                <TextInput autoFocus value={query} onChangeText={setQuery} placeholder={t.stSearch} placeholderTextColor={p.muted} returnKeyType="search"
+                  accessibilityLabel={t.stSearch} style={{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }} />
+                {!!query && (
+                  <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={6}
+                    style={{ width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="x" size={21} color={p.muted} />
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <>
+                <Txt weight="regular" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{t.tabUpdates}</Txt>
+                <Pressable onPress={() => setSearching(true)} accessibilityRole="button" accessibilityLabel={t.stSearch} hitSlop={6}
+                  style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <Icon name="search" size={23} color={p.ink} />
+                </Pressable>
+                <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={6}
+                  style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <Icon name="more-v" size={23} color={p.ink} />
+                </Pressable>
+              </>
+            )}
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 150 }}>
+            {!searching && (
+              <>
+                {/* "Status", and the lock beside it for who sees mine. */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingStart: space.lg, paddingEnd: space.lg }}>
+                  <Txt weight="bold" accessibilityRole="header" style={{ flex: 1, fontSize: 20 }}>{t.stTitle}</Txt>
+                  <Pressable onPress={() => setPrivacy(true)} accessibilityRole="button" accessibilityLabel={t.stPrivacy} hitSlop={8}
+                    style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : p.fill })}>
+                    <Icon name="lock" size={18} color={p.ink} />
+                  </Pressable>
+                </View>
+                {/* A filter from ⋮ is on: said here, and a tap shows everyone again. */}
+                {filter !== 'all' && (
+                  <Pressable onPress={() => setFilter('all')} accessibilityRole="button" accessibilityLabel={t.stShowAll} hitSlop={6}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginStart: space.lg, marginBottom: space.xs }}>
+                    <Muted style={{ fontSize: 14, ...font.medium }}>{filter === 'family' ? t.stShowFamily : t.stShowFriends}</Muted>
+                    <Icon name="x" size={14} color={p.muted} />
+                  </Pressable>
+                )}
+                {/* Mine: "Add status" with the green + until I have one, then "My status" in its ring (opens them). */}
+                <Pressable onPress={() => (meAsPerson ? setWatching({ people: [meAsPerson], at: 0, mine: true }) : setAdding(true))} accessibilityRole="button"
+                  accessibilityLabel={meAsPerson ? t.stMine : t.stAddStatus}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, paddingStart: 12, paddingEnd: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <View>
+                    {meAsPerson
+                      ? <StatusRing size={44} seen={mine.map(() => true)}><Avatar name={me?.name ?? ''} size={44} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} /></StatusRing>
+                      : <Avatar name={me?.name ?? ''} size={56} photo={me ? avatarSource(me.id, me.avatar_at ?? null) : undefined} />}
+                    <Pressable onPress={() => setAdding(true)} accessibilityRole="button" accessibilityLabel={t.stAddHint} hitSlop={6}
+                      style={{ position: 'absolute', end: -2, bottom: -2, width: 24, height: 24, borderRadius: 12, backgroundColor: p.brand, borderWidth: 2, borderColor: p.paper, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="plus" size={13} color={p.onBrand} strokeWidth={3} />
+                    </Pressable>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{meAsPerson ? t.stMine : t.stAddStatus}</Txt>
+                    <Muted numberOfLines={1} style={{ fontSize: 14 }}>{mine.length ? ago(mine[mine.length - 1].createdAt) : t.stAddHint}</Muted>
+                  </View>
+                </Pressable>
               </>
             )}
             {feed === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />
-              : shown.length === 0 && <Muted style={{ fontSize: 15, lineHeight: 21, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.stNoneBody}</Muted>}
+              : shown.length === 0 ? <Muted style={{ fontSize: 15, lineHeight: 21, paddingHorizontal: space.lg, paddingTop: space.lg }}>{q ? t.noResults : t.stNoneBody}</Muted> : (
+              <>
+                {recent.length > 0 && <Muted style={{ fontSize: 14, lineHeight: 35, paddingHorizontal: space.lg, ...font.medium }}>{t.stRecent}</Muted>}
+                {recent.map((x, i) => row(x, i, recent))}
+                {viewed.length > 0 && <Muted style={{ fontSize: 14, lineHeight: 35, paddingHorizontal: space.lg, ...font.medium }}>{t.stViewed}</Muted>}
+                {viewed.map((x, i) => row(x, i, viewed))}
+                {muted.length > 0 && (
+                  <Pressable onPress={() => setMutedOpen(o => !o)} accessibilityRole="button" accessibilityState={{ expanded: mutedOpen }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: space.lg }}>
+                    <Muted style={{ flex: 1, fontSize: 14, ...font.medium }}>{t.stMutedUpdates}</Muted>
+                    <Icon name="chevron" size={18} color={p.muted} rotate={mutedOpen ? 180 : 0} />
+                  </Pressable>
+                )}
+                {mutedOpen && muted.map((x, i) => <View key={x.user.id} style={{ opacity: 0.6 }}>{row(x, i, muted)}</View>)}
+              </>
+            )}
           </ScrollView>
           <View pointerEvents="box-none" style={{ position: 'absolute', end: space.lg, bottom: space.lg, alignItems: 'center', gap: space.md }}>
             <Pressable onPress={() => setCompose({ kind: 'text' })} accessibilityRole="button" accessibilityLabel={t.stText}
@@ -225,6 +287,9 @@ export function Updates() {
           <DropMenu open={menu} onClose={() => setMenu(false)} items={[
             { label: t.stPhoto, onPress: () => { setMenu(false); void pick('library'); } },
             { label: t.stPrivacy, onPress: () => { setMenu(false); setPrivacy(true); } },
+            // Whose updates to list (WhatsApp has no chips here): the two not chosen now.
+            ...(['all', 'family', 'friends'] as Filter[]).filter(f => f !== filter).map(f => ({
+              label: f === 'all' ? t.stShowAll : f === 'family' ? t.stShowFamily : t.stShowFriends, onPress: () => { setMenu(false); setFilter(f); } })),
             { label: t.settingsTab, onPress: () => { setMenu(false); router.push('/you'); } },
           ]} />
         </>
@@ -318,53 +383,6 @@ export function Updates() {
   );
 }
 
-/**
- * One status as WhatsApp for Android shows it in the Updates row: a tall rounded card with the status itself as its
- * picture (the photo, or the colour with its words), the person's picture in a ring at the top and their name at the
- * foot. Mine comes first: "Add status" with a green + until I have one.
- */
-function StatusCard({ item, name, user, seen, me, onPress, onAdd, onLongPress }: { item?: StatusItem; name: string; user: { id: number; name: string; avatarAt: string | null } | null;
-  seen: boolean; me?: boolean; onPress: () => void; onAdd?: () => void; onLongPress?: () => void }) {
-  const p = usePalette();
-  const headers = sessionHeaders() ?? {};
-  const W = 96, H = 160;
-  return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityLabel={item ? `${name}, ${ago(item.createdAt)}` : name}
-      style={({ pressed }) => ({ width: W, height: H, borderRadius: 14, overflow: 'hidden', backgroundColor: item ? '#000' : p.fill, opacity: pressed ? 0.85 : 1 })}>
-      {item?.kind === 'image' && <Image source={{ uri: `${API_URL}/api/status/${item.id}/media`, headers }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-      {item?.kind === 'text' && (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', padding: 8 }]}>
-          <Text numberOfLines={5} style={{ color: '#fff', fontSize: 12, lineHeight: 15, textAlign: 'center', ...font.bold }}>{item.body}</Text>
-        </View>
-      )}
-      {item?.kind === 'video' && <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Icon name="play" size={26} color="#ffffffcc" /></View>}
-      {item?.kind === 'voice' && <View style={[StyleSheet.absoluteFill, { backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center' }]}><Icon name="mic-fill" size={30} color="#ffffffe6" /></View>}
-      {/* Their picture, ringed: green while there is something new, grey once seen. */}
-      <View style={{ position: 'absolute', top: 8, start: 8 }}>
-        {item ? (
-          <View style={{ padding: 2, borderRadius: 22, borderWidth: 2.5, borderColor: seen ? '#ffffffb3' : p.brand }}>
-            <Avatar name={user?.name ?? name} size={32} photo={user ? avatarSource(user.id, user.avatarAt) : undefined} />
-          </View>
-        ) : (
-          <View>
-            <Avatar name={user?.name ?? name} size={40} photo={user ? avatarSource(user.id, user.avatarAt) : undefined} />
-          </View>
-        )}
-        {me && (
-          <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel={t.stAddHint} hitSlop={8}
-            style={{ position: 'absolute', end: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, backgroundColor: p.brand, borderWidth: 2, borderColor: item ? '#000' : p.fill, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="plus" size={12} color={p.onBrand} strokeWidth={3} />
-          </Pressable>
-        )}
-      </View>
-      {/* The name on a dark band so it reads on any picture. */}
-      <View style={{ position: 'absolute', start: 0, end: 0, bottom: 0, paddingHorizontal: 8, paddingTop: 14, paddingBottom: 8, backgroundColor: item ? '#00000059' : 'transparent' }}>
-        <Text numberOfLines={2} style={{ color: item ? '#fff' : p.ink, fontSize: 13, lineHeight: 16, ...font.medium }}>{name}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 function RoundBtn({ icon, label, onPress, brand }: { icon: IconName; label: string; onPress: () => void; brand?: boolean }) {
   const p = usePalette();
   return (
@@ -437,9 +455,10 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   // The caption bar slides up and down glued to the keyboard (a transform moved on the native side, every frame), as
   // WhatsApp's: resizing the whole screen instead made it trail the keyboard on the way down, then creep the last bit.
   const restPad = Math.max(inset.bottom, space.md) + space.xs;
-  // Words on a colour stay centred in the room ABOVE the keyboard: the space under them grows by as much as the bar rises.
   const kbAnim = useReanimatedKeyboardAnimation();
-  const wordsRoom = useAnimatedStyle(() => ({ height: Math.max(0, Math.abs(kbAnim.height.value) - restPad + space.sm) }));
+  // The bar rises by its margin, set from the keyboard's position every frame on the native side: it moves with the keyboard
+  // and its text fields draw where they are (a slid bar drew the cursor high and the words low).
+  const barRise = useAnimatedStyle(() => ({ marginBottom: Math.max(0, Math.abs(kbAnim.height.value) - restPad + space.sm) }));
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKb(true));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(false));
@@ -518,9 +537,8 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
             </View>
           </View>
         )}
-        {!media && !recording && <Reanimated.View style={wordsRoom} />}
 
-        <KeyboardStickyView offset={{ closed: 0, opened: restPad - space.sm }} style={{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: restPad, gap: space.sm }}>
+        <Reanimated.View style={[{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: restPad, gap: space.sm }, barRise]}>
           {/* Who sees it, then (as WhatsApp's caption bar) the caption with the send button beside it. On words on a
               colour there is no caption: the pill and the send button share the row. */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -558,17 +576,18 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
             </ScrollView>
           )}
           {media && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-              {/* The pill centres the field, so the placeholder and the words sit in its middle alike (a fixed-height field
-                  put its placeholder low on iOS). */}
-              <View style={{ flex: 1, height: 50, borderRadius: 25, paddingHorizontal: space.lg, backgroundColor: '#ffffff22', justifyContent: 'center' }}>
-                <TextInput value={caption} onChangeText={setCaption} placeholder={t.stCaption} placeholderTextColor="#ffffff90" maxLength={700} accessibilityLabel={t.stCaption}
-                  selectionColor="#ffffff" style={{ height: 50, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+              {/* As WhatsApp's caption box (and the chat's message box): a solid dark pill, readable over any photo, with the
+                  field sized by its own line height and even padding, so "Add a caption…", the cursor and the words all sit
+                  on its middle line. It grows to a few lines for a long caption. (A 50-high field put the placeholder low.) */}
+              <View style={{ flex: 1, minHeight: 50, borderRadius: 25, paddingHorizontal: space.lg, backgroundColor: '#2a2a2c', justifyContent: 'center' }}>
+                <TextInput value={caption} onChangeText={setCaption} placeholder={t.stCaption} placeholderTextColor="#ffffff8c" maxLength={700} accessibilityLabel={t.stCaption}
+                  multiline selectionColor="#ffffff" style={{ maxHeight: 112, paddingTop: 14, paddingBottom: 14, color: '#fff', fontSize: 17, lineHeight: 22, textAlignVertical: 'center', ...font.regular }} />
               </View>
               {sendBtn}
             </View>
           )}
-        </KeyboardStickyView>
+        </Reanimated.View>
       </Shell>
 
       <Sheet open={choosing} onClose={() => setChoosing(false)} title={t.stShareWith}>
@@ -614,6 +633,13 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   // The reply bar rides on the keyboard.
   const [kbGap, setKbGap] = useState(0);
   const replyRest = Math.max(inset.bottom - 10, space.md);   // under the reply bar with no keyboard; with it, the bar rests space.sm above it
+  // The reply bar rises by its distance from the bottom, set from the keyboard every frame on the native side (not slid: a
+  // slid text field draws its cursor and words out of line on the iPhone).
+  const kbView = useReanimatedKeyboardAnimation();
+  const replyRise = useAnimatedStyle(() => ({ bottom: Math.max(0, Math.abs(kbView.height.value) - replyRest + space.sm) }));
+  // Replying: the status itself (the words, the photo, a voice status's mic) moves up into the room above the reply bar,
+  // in the same frames as the keyboard, instead of staying centred on the whole screen behind the bar.
+  const statusLift = useAnimatedStyle(() => ({ bottom: Math.abs(kbView.height.value) + 64 * kbView.progress.value }));
   const [reply, setReply] = useState<ReplyState | null>(null);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The pill fades in, and out before it goes (a layout-animation fade never ran inside this full-screen modal).
@@ -726,9 +752,10 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
       // Android's back: the "Viewed by" panel or the delete question goes first, then the viewer.
       onRequestClose={() => { if (ownMenu) { setOwnMenu(false); hold(false); } else if (viewers) { setViewers(null); hold(false); } else if (asking && !deleting) { setAsking(false); hold(false); } else onClose(); }}>
       <StatusBar style="light" />
-      <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: '#000', transform: [{ translateY: drop }] }}>
+      {/* Its colour for words or a voice status (so the room under them, behind the reply bar, is that colour too); black otherwise. */}
+      <Animated.View {...pan.panHandlers} style={{ flex: 1, backgroundColor: item.kind === 'text' || item.kind === 'voice' ? BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green : '#000', transform: [{ translateY: drop }] }}>
         {/* What the status is. */}
-        <View style={StyleSheet.absoluteFill}>
+        <Reanimated.View style={[StyleSheet.absoluteFill, statusLift]}>
           {item.kind === 'text' ? (
             <View style={{ flex: 1, backgroundColor: BACKGROUNDS[item.bg ?? 'green'] ?? BACKGROUNDS.green, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl }}>
               <Text style={{ color: '#fff', fontSize: (item.body?.length ?? 0) < 40 ? 34 : (item.body?.length ?? 0) < 120 ? 27 : 21, lineHeight: (item.body?.length ?? 0) < 40 ? 42 : 34, textAlign: 'center', ...font.bold }}>{item.body}</Text>
@@ -740,7 +767,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
           ) : (
             <StatusVideo key={item.id} uri={`${API_URL}/api/status/${item.id}/media`} headers={headers} paused={paused} />
           )}
-        </View>
+        </Reanimated.View>
 
         {/* Taps: left half back, right half on; holding pauses. */}
         <View style={[StyleSheet.absoluteFill, { flexDirection: 'row' }]}>
@@ -798,8 +825,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
         {/* On Android the bar rides on the keyboard through the keyboard library (which also handles this pop-up screen's
             own window), so it is never lifted twice when the system also resizes the screen; the iPhone places it by the
             keyboard's height. */}
-        <BottomBar offset={{ closed: 0, opened: replyRest - space.sm }}
-          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: replyRest, paddingHorizontal: space.md, alignItems: 'center', gap: space.md }} pointerEvents="box-none">
+        <Reanimated.View style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: replyRest, paddingHorizontal: space.md, alignItems: 'center', gap: space.md }, replyRise]} pointerEvents="box-none">
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
@@ -826,7 +852,7 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
               <Text style={{ ...font.bold, fontSize: 15, color: '#fff' }}>{item.views ?? 0}</Text>
             </Pressable>
           )}
-        </BottomBar>
+        </Reanimated.View>
       </Animated.View>
 
       {asking && (
@@ -931,7 +957,8 @@ function ReplyBar({ status, ownerId, ownerName, meId, liked: likedAtFirst, botto
           <TextInput value={text} onChangeText={setText} placeholder={t.stReply} placeholderTextColor="#ffffffb0" maxLength={2000} accessibilityLabel={t.stReply}
             onFocus={() => { setFocused(true); onFocus(); }} onBlur={() => { setFocused(false); if (!sending.current) onBlur(); }} returnKeyType="send"
             onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
-            style={{ flex: 1, height: 48, paddingVertical: 0, color: '#fff', fontSize: 17, ...font.regular }} />
+            // Sized by its line height and centred by the pill (48 high, items centred): cursor and "Reply…" on one middle line.
+            style={{ flex: 1, paddingVertical: 0, color: '#fff', fontSize: 17, lineHeight: 22, ...font.regular }} />
           {/* The reactions live inside the box, and step aside while it is being typed in. */}
           {!focused && !typing && QUICK.map(e => (
             <Pressable key={e} onPress={() => react(e)} disabled={busy} accessibilityRole="button" accessibilityLabel={e} hitSlop={3}

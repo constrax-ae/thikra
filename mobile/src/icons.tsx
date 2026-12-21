@@ -1,4 +1,4 @@
-import Svg, { Circle, Ellipse, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import type { ReactElement } from 'react';
 import { I18nManager } from 'react-native';
 import { usePalette } from './theme';
@@ -18,9 +18,35 @@ export type IconName =
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link' | 'camera' | 'reply' | 'hide'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
-  | 'chats-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard';
+  | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
+  | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'message'
+  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
+  // Calls (TAM-08), drawn as Apple's phone.fill, phone.down.fill, speaker.wave.2.fill, mic.fill and mic.slash.fill that
+  // WhatsApp's call screen uses; 'call' is the outline handset of a chat's header.
+  call: <Path d="M21.5 16.4v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 1.6 3.7 2 2 0 0 1 3.6 1.5h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L7.6 9.4a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />,
+  'call-fill': <Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" />,
+  'call-end': <Path fill={c} stroke="none" d="M12 9c-1.6 0-3.2.3-4.6.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.7 1.9-.2.2-.4.3-.7.3-.3 0-.5-.1-.7-.3L.3 13.1A1 1 0 0 1 0 12.4c0-.3.1-.5.3-.7A16.9 16.9 0 0 1 12 7c4.5 0 8.7 1.8 11.7 4.7.2.2.3.4.3.7 0 .3-.1.5-.3.7l-2.5 2.5c-.2.2-.4.3-.7.3-.3 0-.5-.1-.7-.3-.8-.7-1.7-1.4-2.7-1.9-.3-.2-.6-.5-.6-.9V9.7C15.2 9.3 13.6 9 12 9z" />,
+  // Material's volume-off: the speaker with a stroke across it (a video's sound switched off).
+  'speaker-off': <Path fill={c} stroke="none" d="M16.5 12A4.5 4.5 0 0 0 14 7.970v2.210l2.450 2.450c.030-.200.050-.410.050-.630zm2.500 0c0 .940-.200 1.820-.540 2.640l1.510 1.510A8.800 8.800 0 0 0 21 12c0-4.280-2.990-7.860-7-8.770v2.060c2.890.860 5 3.540 5 6.710zM4.270 3 3 4.270 7.730 9H3v6h4l5 5v-6.730l4.250 4.250c-.670.520-1.420.930-2.250 1.180v2.060a8.990 8.990 0 0 0 3.690-1.810L19.730 21 21 19.730l-9-9L4.270 3zM12 4 9.910 6.090 12 8.180V4z" />,
+  speaker: <Path fill={c} stroke="none" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1A9 9 0 0 0 14 3.2z" />,
+  'mic-solid': <Path fill={c} stroke="none" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z" />,
+  'mic-off': <Path fill={c} stroke="none" d="M19 11h-1.7c0 .7-.2 1.4-.4 2.1l1.2 1.2c.6-1 .9-2.1.9-3.3zm-4 .2V5a3 3 0 0 0-6 0v.2l6 6zM4.3 3 3 4.3l6 6v.7a3 3 0 0 0 3.7 2.9l1.6 1.7c-.7.3-1.5.5-2.3.5-2.8 0-5.3-2.1-5.3-5.1H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c.9-.1 1.8-.4 2.5-.9l4.2 4.2 1.3-1.3L4.3 3z" />,
+  'chevron-down': <Path d="m6 9 6 6 6-6" />,
+  // A call in the chat (WhatsApp): the handset with an arrow out (I rang) or in (I missed it).
+  'call-out': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M14.5 9.5 20 4M15.5 4H20v4.5" strokeWidth={2} /></>,
+  'call-missed': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M20 4l-5.5 5.5M14.5 5v4.5H19" strokeWidth={2} /></>,
+  'call-in': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M20 4l-5.5 5.5M14.5 5v4.5H19" strokeWidth={2} /></>,
+  'x-bold': <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" strokeWidth={2.6} />,
+  'check-bold': <Path d="M5 12.5l4.5 4.5L19 7" strokeWidth={2.6} />,
+  alarm: <><Circle cx="12" cy="13" r="7" fill={c} stroke="none" /><Path d="M12 9.5V13l2.2 1.6" stroke={cut} strokeWidth={1.8} /><Path d="M4.5 5.5 7 3.5M19.5 5.5 17 3.5M7.5 19.5 6 21M16.5 19.5 18 21" strokeWidth={1.8} /></>,
+  'message-fill': <Path fill={c} stroke="none" d="M12 3.5c-5 0-9 3.4-9 7.6 0 2.4 1.3 4.5 3.3 5.9L5.6 20.5l4-1.9c.8.2 1.6.3 2.4.3 5 0 9-3.4 9-7.6S17 3.5 12 3.5z" />,
+  minimize: <><Path d="M4 4l6.5 6.5M10.5 5v5.5H5" /><Path d="M20 20l-6.5-6.5M13.5 19v-5.5H19" /></>,
+  'person-add': <><Circle cx="9.5" cy="7.5" r="4" fill={c} stroke="none" /><Path fill={c} stroke="none" d="M2 20c0-3.9 3.4-6.5 7.5-6.5 1.6 0 3 .4 4.3 1A6 6 0 0 0 13 20H2z" /><Circle cx="18" cy="17.5" r="4.6" fill={c} stroke="none" /><Path d="M18 15.2v4.6M15.7 17.5h4.6" stroke={cut} strokeWidth={1.7} /></>,
+  'mic-slash': <><Rect x="9" y="2.8" width="6" height="11" rx="3" /><Path d="M5.5 11.3a6.5 6.5 0 0 0 11 4.7M18.5 11.3c0 .6-.1 1.2-.2 1.7" /><Path d="M12 17.8v3.4M8.5 21.2h7" /><Path d="M3.5 3.5l17 17" /></>,
+  'screen-share': <><Rect x="2.5" y="4.5" width="15" height="11" rx="1.8" /><Circle cx="18.5" cy="13" r="2.4" fill={c} stroke="none" /><Path fill={c} stroke="none" d="M14.2 20.5c0-2.3 1.9-3.8 4.3-3.8s4.3 1.5 4.3 3.8z" /></>,
+  message: <Path d="M20 11.5a8 8 0 0 1-11.8 7L4 19.5l1-4A8 8 0 1 1 20 11.5z" />,
   chats: <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" />,
  'chats-fill': <Path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z" fill={c} />,
   home: <><Path d="M3.5 11 12 4l8.5 7" /><Path d="M5.5 9.5V19A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V9.5" /><Path d="M12 17s-3.2-2-3.2-4.2a1.8 1.8 0 0 1 3.2-1.1 1.8 1.8 0 0 1 3.2 1.1C15.2 15 12 17 12 17z" /></>,
@@ -30,6 +56,8 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   'image-fill': <Path fillRule="evenodd" fill={c} stroke="none" d="M5.500 4h13A2.500 2.500 0 0 1 21 6.500v11a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17.500v-11A2.500 2.500 0 0 1 5.500 4zM6 17h12l-4-5.500-3 4-2-2.500zM8.500 7.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z" />,
   'video-fill': <Path fill={c} stroke="none" d="M5 6h8.500A2 2 0 0 1 15.500 8v2.600L21 7.500v9l-5.500-3.100V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />,
   'mic-fill': <><Rect x="9" y="3" width="6" height="11" rx="3" fill={c} /><Path d="M5.500 11.500a6.500 6.500 0 0 0 13 0" /><Path d="M12 18v3" /></>,
+  // WhatsApp for Android's solid paper plane.
+  'send-fill': <Path fill={c} stroke="none" d="M3.400 20.400 20.850 12.920a1 1 0 0 0 0-1.840L3.400 3.600a1 1 0 0 0-1.390.910L2 9.120c0 .500.370.930.870.990L17 12 2.870 13.880c-.500.070-.870.500-.870 1l.010 4.610c0 .710.730 1.200 1.390.910z" />,
   'file-fill': <Path fill={c} d="M6.500 3.500H13V9h5.500v10.500a1.500 1.500 0 0 1-1.500 1.500H6.500A1.500 1.500 0 0 1 5 19.500V5a1.500 1.500 0 0 1 1.500-1.500zM14.500 3.800 18.200 7.500h-3.700z" />,
   'pin-fill': <><Path d="M9 3.500h6l-1 6 3 3H7l3-3z" fill={c} /><Path d="M12 12.500V21" /></>,
   'new-chat': <><Path fill={c} d="M4 5.500A2.500 2.500 0 0 1 6.500 3h11A2.500 2.500 0 0 1 20 5.500v8a2.500 2.500 0 0 1-2.500 2.500H10l-4.500 4v-4H6.500A2.500 2.500 0 0 1 4 13.500z" /><Path d="M12 6.500v6M9 9.500h6" stroke={cut} /></>,
@@ -114,7 +142,7 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
 });
 
 // Icons that point along the reading direction, mirrored in Arabic as the web does (rtl:-scale-x-100).
-const MIRRORED = new Set<IconName>(['arrow-back', 'arrow-out', 'send']);
+const MIRRORED = new Set<IconName>(['arrow-back', 'arrow-out', 'send', 'send-fill']);
 
 /** One icon. Decorative by default (hidden from the screen reader): the control around it
  *  carries the label. Pass `label` only when the icon stands alone and means something. */

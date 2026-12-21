@@ -267,6 +267,13 @@ export const Bubble = memo(function Bubble(
                     <Icon name="play" size={20} color="#fff" />
                   </View>
                 )}
+                {/* A video's length in its bottom corner, under a camera mark, as WhatsApp shows it. */}
+                {a.kind === 'video' && !!a.ms && more === 0 && (
+                  <View pointerEvents="none" style={{ position: 'absolute', start: 8, bottom: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <Icon name="video" size={15} color="#fff" />
+                    <Text style={{ color: '#fff', fontSize: 12, ...font.medium, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3 }}>{ltr(clock(a.ms))}</Text>
+                  </View>
+                )}
                 {more > 0 && (
                   <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }]}>
                     <Text style={{ color: '#fff', fontSize: 28, ...font.medium }}>{ltr(`+${more}`)}</Text>
@@ -439,4 +446,10 @@ export function emojiCount(body?: string | null): number {
   let n = 0;
   while (rest) { const m = EMOJI.exec(rest); if (!m) return 0; rest = rest.slice(m[0].length); if (++n > 3) return 0; }
   return n;
+}
+
+/** 4000 → "0:04", 754000 → "12:34", 3723000 → "1:02:03". */
+function clock(ms: number): string {
+  const t = Math.round(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }

@@ -4,12 +4,12 @@
 //   if (await askConfirm({ title, body, ok: t.delete, danger: true })) …
 //   toast(t.copied)
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Dimensions, Easing, Keyboard, View } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions, Easing, Keyboard, Modal, Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Button, Sheet, Txt, setSheetExtras } from './ui';
 import { t } from './i18n';
-import { NATIVE_DRIVER, dur, elevation, radius, space, usePalette } from './theme';
+import { NATIVE_DRIVER, dur, elevation, font, radius, space, usePalette } from './theme';
 
 interface Confirm { title: string; body?: string; ok: string; cancel?: string; danger?: boolean }
 type Pending = Confirm & { resolve: (yes: boolean) => void };
@@ -73,6 +73,35 @@ function ConfirmSheet({ active }: { active: boolean }) {
     setCur(null);
     c?.resolve(yes);
   };
+  // Android: WhatsApp for Android asks in a dialog in the middle of the screen, its answers as green words at the bottom
+  // right (Cancel, then the action), not in a sheet from the bottom.
+  const p = usePalette();
+  useEffect(() => {
+    if (Platform.OS !== 'android' || open || !cur) return;
+    const h = setTimeout(closed, 120);   // the dialog fades out first
+    return () => clearTimeout(h);
+  }, [open, cur]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (Platform.OS === 'android') {
+    return (
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => answer(false)} statusBarTranslucent navigationBarTranslucent>
+        <Pressable onPress={() => answer(false)} accessibilityLabel={t.cancel}
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: space.xl }}>
+          <Pressable accessibilityRole="alert" style={[{ width: '100%', maxWidth: 400, borderRadius: 28, backgroundColor: p.menu, paddingTop: 24, paddingHorizontal: 24, paddingBottom: 12 }, elevation(p, 3)]}>
+            {!!cur?.title && <Txt style={{ fontSize: 20, lineHeight: 27, ...font.regular, color: p.ink, marginBottom: cur?.body ? 14 : 20 }}>{cur.title}</Txt>}
+            {!!cur?.body && <Txt style={{ fontSize: 15, lineHeight: 22, color: p.muted, marginBottom: 20 }}>{cur.body}</Txt>}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.xs }}>
+              {[[cur?.cancel ?? t.cancel, false], [cur?.ok ?? '', true]].map(([label, yes]) => (
+                <Pressable key={String(yes)} onPress={() => answer(yes as boolean)} accessibilityRole="button" accessibilityLabel={label as string}
+                  style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                  <Txt style={{ fontSize: 15, ...font.medium, color: yes && cur?.danger ? p.danger : p.green }}>{label as string}</Txt>
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    );
+  }
   return (
     <Sheet bare open={open} onClose={() => answer(false)} onClosed={closed} title={cur?.title}>
       {!!cur?.body && <Txt color="muted" style={{ marginBottom: space.lg, lineHeight: 24 }}>{cur.body}</Txt>}

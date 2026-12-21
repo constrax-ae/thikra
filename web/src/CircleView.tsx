@@ -24,12 +24,15 @@ import { Avatar, GroupFace, GroupRules, PersonAvatar, personColour } from './Gro
 import { lastSeenText } from './lastseen';
 import { VoiceMessage, VoiceRecorder, type Recorded } from './VoiceUi';
 import { PendingUpload, SendSheet } from './UploadUi';
+import { StatusQuote } from './Status';
 import { ContactCard, ContactSheet, LinkCard, LiveCard, LocationCard, LocationSheet, SharePanel, StickerView, cardWord, useLinkPreview } from './Cards';
 import { beginShare } from './livelocation';
 import { firstLink, splitLinks } from './links';
 import { Formatted } from './Formatted';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
-import { askConfirm } from './confirm';
+import { askConfirm, tellUser } from './confirm';
+import { chatText, fetchAll, saveText } from './exportChat';
+import { serverReminders } from './reminderSync';
 import { RemindSheet } from './RemindersUi';
 import { forget as forgetReminder, remind, useReminders, JUMP_KEY, JUMP_EVENT } from './reminders';
 import { unreadMark } from './unread.ts';
@@ -41,7 +44,8 @@ import { isKnownEncrypted } from './e2ee/known';
 import { hideLocked } from '../../core/e2ee-device/view.ts';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
 import { ChatOptions, type ChatOptionsPart, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
-import { CallButton } from './CallUi';
+import { CallButton, useCalls } from './CallUi';
+import { CallNoteBubble, callNotice } from './CallNote';
 import { CALLS_IN_UI } from './calls';
 
 // The WhatsApp importer carries a chat parser and a draft builder that most families will never open, so it arrives
@@ -195,6 +199,17 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
     if (!other) return;
     api<Array<{ id: number }>>('/me/blocks').then(l => setBlocked(l.some(x => x.id === other.id))).catch(() => {});
   }, [other?.id]);
+  /** Export chat (WhatsApp's): the conversation as a .txt file, files named but not included. */
+  async function exportChat() {
+    if (!circle) return;
+    try {
+      const all = await fetchAll(p => api<Message[]>(p), circle.id);
+      const text = chatText(all, me.id, { you: t.youLabel, deleted: t.deletedPreview, photo: t.photoWord, video: t.videoWord, voice: t.voiceWord, file: t.fileWord,
+        omitted: t.exp.omitted, location: t.exp.location, contact: t.exp.contact, poll: t.exp.poll });
+      if (!text) { void tellUser(t.exp.empty); return; }
+      saveText(t.exp.file.replace('{name}', circle.name), text);
+    } catch { void tellUser(t.errors.generic); }
+  }
   async function toggleBlock() {
     if (!other) return;
     const on = !blocked; setBlocked(on);
@@ -288,11 +303,16 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
           { icon: 'clock' as const, label: t.priv.disappearing, onSelect: () => setOptions('disappear') },
           { icon: 'image' as const, label: t.chatWallpaper, onSelect: () => setOptions('wallpaper') },
           { icon: 'lock' as const, label: circle.locked ? t.unlockChatShort : t.lockChatShort, onSelect: () => (circle.locked ? setLockedFlag(false) : lock.unlocked ? setLockedFlag(true) : setPinToLock(true)) },
+          { icon: 'arrow-out' as const, label: t.exp.menu, onSelect: () => { void exportChat(); } },
           'sep' as const,
           { icon: 'x' as const, label: t.closeChat, onSelect: onBack },
           { icon: 'alert' as const, label: t.priv.reportHead, onSelect: () => setOptions('report') },
           ...(other ? [{ icon: 'ban' as const, label: blocked ? t.unblock : t.block, danger: !blocked, onSelect: () => setOptions('block') }] : []),
           { icon: 'trash' as const, label: t.clearChat, danger: true, onSelect: () => setOptions('clear') },
+          ...(other ? [{ icon: 'trash' as const, label: t.deleteChatOk, danger: true, onSelect: async () => {
+            if (!(await askConfirm(`${t.deleteChatHead.replace('{name}', circle.name)} ${t.deleteChatBody}`, { confirmLabel: t.deleteChatOk, danger: true }))) return;
+            api(`/circles/${circle.id}/delete-chat`, { body: {} }).then(onBack, () => void tellUser(t.errors.generic));
+          } }] : []),
         ]} />
       )}
       {security && <ChatSecuritySheet circle={circle} me={me} onClose={() => setSecurity(false)} />}
@@ -605,6 +625,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const [selEnd, setSelEnd] = useState(0);                            // with caret: the selected stretch, which the formatting bar acts on
   const names = useMemo(() => new Map(circle.members.map(x => [x.id, x.name])), [circle.members]);
   const memberById = useMemo(() => new Map(marks.map(x => [x.id, x])), [marks]);
+  const { start: startCall, busy: inCall } = useCalls();
   // Everyone ever heard in this chat, members first: a notice about someone who has since left still says who it was.
   const seenNames = useRef(new Map<number, string>());   // every member this screen has shown, kept after they leave
   const everyName = useMemo(() => {
@@ -1203,7 +1224,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   /** One line that stands for a message where its full bubble is not drawn (a quoted reply, the pinned bar). */
   const lineOf = (m: Pick<Message, 'kind' | 'body' | 'transcript'> & { card?: { type: string } | string | null; attachments?: Attachment[] }) => {
     const type = typeof m.card === 'string' ? m.card : m.card?.type;
-    if (type && type !== 'link') return cardWord(type, t);
+    if (type && type !== 'link' && type !== 'status') return cardWord(type, t);
     if (m.kind === 'voice') return m.transcript || <span className="inline-flex items-center gap-1"><Icon name="mic" className="w-3.5 h-3.5" />{t.voiceWord}</span>;
     return (m.body && plainText(m.body)) || (m.attachments?.length ? <span className="inline-flex items-center gap-1"><Icon name="attach" className="w-3.5 h-3.5" />{m.attachments[0].name ?? ''}</span> : '');
   };
@@ -1417,7 +1438,13 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             // A day that opens with a notice ("QA Beta joined") still gets its date pill, as in WhatsApp.
             const before = thread[i - 1];
             const dayStart = !before || toDate(before.createdAt).toDateString() !== toDate(m.createdAt).toDateString();
-            const note = <p key={m.id} className="wa-pill wa-pill-note select-none text-center mx-auto w-fit max-w-[min(100%,36rem)] my-2">{systemText(m.body, t)}</p>;
+            // A call is a small bubble on the caller's side, as WhatsApp draws it; a click calls back in a private chat.
+            const cn = callNotice(m.body);
+            const other = circle.kind === 'direct' ? marks.find(x => x.id !== me.id) : undefined;
+            const note = cn
+              ? <CallNoteBubble key={m.id} n={cn} mine={cn.caller === me.id} time={toDate(m.createdAt).toLocaleTimeString(intlLocale(lang), { hour: 'numeric', minute: '2-digit' })}
+                  onCall={CALLS_IN_UI && other && !blocked && !inCall ? () => startCall(circle.id, other.name, { id: other.id, avatarAt: (other as { avatarAt?: string | null }).avatarAt ?? null }) : undefined} />
+              : <p key={m.id} className="wa-pill wa-pill-note select-none text-center mx-auto w-fit max-w-[min(100%,36rem)] my-2">{systemText(m.body, t)}</p>;
             return dayStart ? <Fragment key={`d${m.id}`}><DayDivider iso={m.createdAt} lang={lang} t={t} />{note}</Fragment> : note;
           }
           const mine = m.userId === me.id;
@@ -1501,6 +1528,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             </button>
           );
           const media = !m.viewOnce && !!m.attachments?.some(x => x.kind === 'image' || x.kind === 'video');
+          // WhatsApp's photo without a caption: the picture fills the bubble inside a 3px frame, and the time and ticks
+          // sit on the picture's bottom corner in white, rather than on a strip of bubble under it.
+          const photoOnly = media && !shown && !m.poll && !m.failed && !m.replyTo && !m.sealedOn && !m.forwardCount
+            && (!m.card || m.card.type === 'gif') && m.attachments!.every(x => x.kind === 'image')   // a video's own controls sit along its bottom
+            && !(!mine && !grouped && circle.kind !== 'direct');
           // A sticker stands on its own, without a bubble round it (a bubble made it look like a pasted image).
           const bare = m.card?.type === 'sticker' && !m.replyTo && !m.forwardCount && !shown && !m.sealedOn;
           const pickable = inPick && !m.pending && m.id > 0 && !m.deleted;
@@ -1522,7 +1554,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               {mine && !inPick && actions}
               {/* A photo or video message has a fixed width, as in WhatsApp Web: across a wide desktop pane, 85% made a
                   single photo the size of the screen. Text keeps the flexible 85%. */}
-              <div className={`group/msg relative text-body ${media ? 'w-[min(65%,20.5rem)]' : voiceCard ? 'w-[min(80%,21.5rem)]' : 'max-w-[65%]'} ${bare ? 'bubble-bare w-fit' : `${tail} ${voiceCard ? 'px-2.5 pt-2 pb-1.5' : 'pt-1.5 pb-2 ps-[9px] pe-[7px]'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.pending ? 'opacity-60' : ''}
+              <div className={`group/msg relative text-body ${media ? 'w-[min(65%,20.5rem)]' : voiceCard ? 'w-[min(80%,21.5rem)]' : 'max-w-[65%]'} ${bare ? 'bubble-bare w-fit' : `${tail} ${voiceCard ? 'px-2.5 pt-2 pb-1.5' : photoOnly ? 'p-[3px]' : 'pt-1.5 pb-2 ps-[9px] pe-[7px]'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.pending ? 'opacity-60' : ''}
                 transition-opacity duration-[var(--dur-base)] ease-[var(--ease-standard)]`}>
                 {!bare && chevron}
                 {!mine && !grouped && !bare && circle.kind !== 'direct' && <div className="text-sender font-medium mb-0.5 select-none" style={{ color: nameColour(m.userId ?? 0) }}>{m.author}</div>}
@@ -1547,10 +1579,12 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                   const flush = (mine || grouped) && !m.replyTo && !m.sealedOn && !m.forwardCount
                     && m.attachments!.every(x => x.kind !== 'file');
                   return (
-                  <div className={`${flush ? '-ms-[9px] -me-[7px] -mt-1.5 mb-1.5 overflow-hidden rounded-t-[6.5px]' : 'mb-1'} grid gap-1 ${m.attachments!.filter(x => x.kind !== 'file').length > 1 ? 'grid-cols-2' : ''}`}>
+                  <div className={`${photoOnly ? 'overflow-hidden rounded-[6px]' : flush ? '-ms-[9px] -me-[7px] -mt-1.5 mb-1.5 overflow-hidden rounded-t-[6.5px]' : 'mb-1'} grid gap-1 ${m.attachments!.filter(x => x.kind !== 'file').length > 1 ? 'grid-cols-2' : ''}`}>
                     {m.attachments.map(x => x.kind === 'image' ? (
-                      <button key={x.id} type="button" onClick={() => setLight(x.id)} className="relative block overflow-hidden rounded-lg bg-black/10"
-                        style={x.w && x.h ? { aspectRatio: `${x.w} / ${x.h}`, maxHeight: '22rem' } : undefined}>
+                      // Always the bubble's full width, as WhatsApp: a very tall photo is cropped to 4:5 and a very wide one
+                      // to 2:1, instead of capping the height (which also shrank the width and left an empty strip beside it).
+                      <button key={x.id} type="button" onClick={() => setLight(x.id)} className={`relative block w-full overflow-hidden bg-black/10 ${photoOnly ? 'rounded-[6px]' : 'rounded-lg'}`}
+                        style={{ aspectRatio: x.w && x.h ? String(Math.min(2, Math.max(0.8, x.w / x.h))) : '1' }}>
                         {enc ? <MediaImg att={x} thumb alt={x.name ?? ''} className="w-full h-full object-cover" />
                           : <img alt={x.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(x, '(min-width: 1024px) 22rem, 80vw')} />}
                         {m.card?.type === 'gif' && <span className="absolute bottom-1 start-1 rounded bg-black/60 text-white text-caption font-bold px-1" dir="ltr">GIF</span>}
@@ -1565,6 +1599,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                   </div>
                   ); })()}
                 {m.card?.type === 'link' && previewsOn && <LinkCard url={m.card.url} title={m.card.title} description={m.card.description} site={m.card.site} image={m.card.image && !m.encrypted ? `/api/media/${m.card.image}` : null} mine={mine} />}
+                {m.card?.type === 'status' && !m.deleted && <StatusQuote card={m.card} mine={mine} meId={me.id} />}
                 {m.card?.type === 'sticker' && <StickerView pack={m.card.pack} id={m.card.id} />}
                 {m.card?.type === 'contact' && <ContactCard card={m.card} mine={mine} />}
                 {m.card?.type === 'location' && <LocationCard card={m.card} mine={mine} />}
@@ -1578,7 +1613,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                     : linked(s);
                   const meta = (
                     // The interface's direction, not the message's: an Arabic message in an English interface kept "AM 10:52".
-                    <span dir={LANG_INFO[lang].rtl ? 'rtl' : 'ltr'} className={`inline-flex items-center gap-1 text-caption align-bottom select-none ${mine ? 'opacity-70' : 'text-muted'}`}>
+                    <span dir={LANG_INFO[lang].rtl ? 'rtl' : 'ltr'} className={`inline-flex items-center gap-1 text-caption align-bottom select-none ${photoOnly ? 'text-white' : mine ? 'opacity-70' : 'text-muted'}`}>
                       {/* WhatsApp puts "Edited" before the time. */}
                       {m.editedAt && <span>{t.edited}</span>}
                       {/* A star belongs beside the time, not floated into the text, where it
@@ -1618,6 +1653,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                   );
                   // A sticker: its time and ticks on a small line just under it, at its edge (never on top of the picture).
                   if (bare) return <div className="mt-1 flex justify-end leading-none">{meta}</div>;
+                  if (photoOnly) return (
+                    <span className="pointer-events-none absolute inset-x-[3px] bottom-[3px] h-12 rounded-b-[6px] flex items-end justify-end pe-2 pb-1.5 leading-none
+                      bg-gradient-to-t from-black/45 to-transparent [text-shadow:0_1px_1px_rgb(0_0_0/0.3)]">{meta}</span>
+                  );
                   return (
                     <>
                       {shown && (
@@ -1927,7 +1966,16 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       {reminding && (
         <RemindSheet current={remindedHere.get(reminding.id)} onClose={() => setReminding(null)}
           onClear={() => { forgetReminder(me.id, `${circle.id}:${reminding.id}`); setReminding(null); }}
-          onPick={at => { remind(me.id, { circleId: circle.id, messageId: reminding.id, chat: circle.name, at }); setReminding(null); }} />
+          onPick={at => {
+            const m = reminding; setReminding(null);
+            // On the server when it keeps reminders (they ring on every device, TAM-04); in this browser otherwise.
+            void serverReminders().then(onServer => {
+              if (!onServer) return void remind(me.id, { circleId: circle.id, messageId: m.id, chat: circle.name, at });
+              const words = (m.body && plainText(m.body).trim().slice(0, 120)) || circle.name;
+              return api('/reminders', { body: { title: words, dueAt: new Date(at).toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, circleId: circle.id, messageId: m.id } })
+                .then(() => void tellUser(t.rem.saved.replace('{when}', new Date(at).toLocaleString(intlLocale(lang), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))), () => void tellUser(t.errors.generic));
+            });
+          }} />
       )}
       {reacting && reactAt && (
         <Popover at={reactAt} onClose={() => { setReacting(null); setReactAt(null); }} place="above" align={reacting.userId === me.id ? 'end' : 'start'}>

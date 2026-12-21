@@ -1,7 +1,7 @@
 // Chat wallpapers, the web's own (web/src/styles.css .wall-*): the same tiles and colour washes, drawn with SVG so a
 // chat looks the same on the phone and the web. A wallpaper is this person's choice per chat and only they see it.
 import { Image, StyleSheet, View } from 'react-native';
-import { SvgXml } from 'react-native-svg';
+import { SvgAst, parse } from 'react-native-svg';
 import { useIsDark, usePalette } from './theme';
 import { mediaSource } from './api';
 
@@ -58,6 +58,15 @@ const TILES: Record<string, Tile> = {
   }
 };
 
+/** Each wallpaper's drawing, read from its SVG text once and kept: reading it on every chat opening cost the slow phones a
+ *  noticeable part of the opening. */
+const parsed = new Map<string, ReturnType<typeof parse>>();
+function ast(src: string) {
+  let a = parsed.get(src);
+  if (a === undefined) { a = parse(src); parsed.set(src, a); }
+  return a;
+}
+
 /** A gradient stop from a CSS rgba(): react-native-svg wants the colour and its opacity apart. */
 function stop(offset: number, rgba: string): string {
   const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(rgba);
@@ -107,7 +116,16 @@ export function Wallpaper({ value, mine }: { value: string | null | undefined; m
       {/* Dark mode: the pale colour as a faint tint over the dark wall, so choosing it visibly does something (#23) without
           lighting the screen up. */}
       {!!colour && dark && <View style={[StyleSheet.absoluteFill, { backgroundColor: colour, opacity: 0.16 }]} />}
-      {!!tile && <View style={[StyleSheet.absoluteFill, { opacity: dark && TILES[value2 ?? ''] ? 0.55 : 1 }]}><SvgXml xml={xml(tile)} width="100%" height="100%" /></View>}
+      {!!tile && <View style={[StyleSheet.absoluteFill, { opacity: dark && TILES[value2 ?? ''] ? 0.55 : 1 }]}><SvgAst ast={ast(xml(tile))} override={{ width: '100%', height: '100%' }} /></View>}
+    </View>
+  );
+}
+
+/** Behind a call (TAM-08): the app's doodles, faint on black, as WhatsApp's call screen has its own on black. */
+export function CallDoodle() {
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#0b0b0b' }]}>
+      <SvgAst ast={ast(xml(brandTile('#ffffff14')))} override={{ width: '100%', height: '100%' }} />
     </View>
   );
 }

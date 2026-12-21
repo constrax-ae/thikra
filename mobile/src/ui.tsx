@@ -245,17 +245,43 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   );
 }
 
-export function Toggle({ value, onChange, label, note }: { value: boolean; onChange: (v: boolean) => void; label: string; note?: string }) {
+/** A switch. The iPhone's own; on Android WhatsApp's: an outlined track with a grey "−" thumb when off, a green track
+ *  with a white ✓ thumb when on, sliding between them. Without onChange it only shows the state (its row handles the tap). */
+export function AppSwitch({ value, onChange, label, style }: { value: boolean; onChange?: (v: boolean) => void; label: string; style?: StyleProp<ViewStyle> }) {
   const p = usePalette();
+  const v = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: value ? 1 : 0, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [value, v]);
+  if (Platform.OS !== 'android') {
+    return <Switch value={value} onValueChange={onChange} accessibilityLabel={label} style={style}
+      trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} {...({ activeThumbColor: '#ffffff' } as object)} />;
+  }
+  const edge = p.paper === '#ffffff' ? '#8d9599' : '#8696a0';
+  return (
+    <Pressable onPress={onChange ? () => onChange(!value) : undefined} disabled={!onChange} hitSlop={8} accessibilityRole="switch" accessibilityLabel={label}
+      accessibilityState={{ checked: value }} style={style}>
+      <Animated.View style={{ width: 52, height: 32, borderRadius: 16, borderWidth: 2, justifyContent: 'center',
+        borderColor: v.interpolate({ inputRange: [0, 1], outputRange: [edge, p.brand] }),
+        backgroundColor: v.interpolate({ inputRange: [0, 1], outputRange: [p.paper === '#ffffff' ? p.fill : p.card, p.brand] }) }}>
+        <Animated.View style={{ width: 24, height: 24, borderRadius: 12, marginStart: 2, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: v.interpolate({ inputRange: [0, 1], outputRange: [edge, '#ffffff'] }),
+          transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -20 : 20] }) }] }}>
+          {value ? <Icon name="check" size={16} color={p.brand} strokeWidth={2.6} /> : <View style={{ width: 8, height: 2, borderRadius: 1, backgroundColor: '#ffffff' }} />}
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+export function Toggle({ value, onChange, label, note }: { value: boolean; onChange: (v: boolean) => void; label: string; note?: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingVertical: space.xs }}>
       <View style={{ flex: 1, paddingVertical: 5 }}>
         <Txt style={{ fontSize: 17, lineHeight: 22 }}>{label}</Txt>
         {!!note && <Muted style={{ marginTop: 1, fontSize: 13.5, lineHeight: 18 }}>{note}</Muted>}
       </View>
-      <Switch value={value} onValueChange={onChange} accessibilityLabel={label} style={{ alignSelf: 'center' }}
-        trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line}
-        {...({ activeThumbColor: '#ffffff' } as object)} />
+      <AppSwitch value={value} onChange={onChange} label={label} style={{ alignSelf: 'center' }} />
     </View>
   );
 }
@@ -312,10 +338,16 @@ export function SectionLabel({ children, style }: { children: ReactNode; style?:
  * headings, never grey bands. That is the default there now (the client's choice, 16 Dec 2026: one background on every
  * screen); this wrapper stays for the places that name it.
  */
-const PlainCtx = createContext(Platform.OS === 'android');
+const PlainCtx = createContext<boolean | 'band'>(Platform.OS === 'android');
 export function PlainGroups({ children }: { children: ReactNode }) {
   return <PlainCtx.Provider value={Platform.OS === 'android'}>{children}</PlainCtx.Provider>;
 }
+/** Android: sections split by a wide grey band instead of a line, as WhatsApp's contact and group info. */
+export function BandGroups({ children }: { children: ReactNode }) {
+  return <PlainCtx.Provider value={Platform.OS === 'android' ? 'band' : false}>{children}</PlainCtx.Provider>;
+}
+/** The grey band between sections on Android's info pages (WhatsApp's #f7f5f3; darker than the rows in dark mode). */
+export const bandColor = (p: Palette) => (p.paper === '#ffffff' ? p.fill : p.paper);
 
 export function Group({ children, title, note, style }: { children: ReactNode; title?: string; note?: string; style?: StyleProp<ViewStyle> }) {
   const p = usePalette();
@@ -324,7 +356,7 @@ export function Group({ children, title, note, style }: { children: ReactNode; t
   const rows = Children.toArray(children);
   if (plain) {
     return (
-      <View style={[{ marginHorizontal: -space.lg, paddingBottom: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }, style]}>
+      <View style={[{ marginHorizontal: -space.lg, paddingBottom: space.sm }, plain === 'band' ? { backgroundColor: p.card, borderBottomWidth: 8, borderBottomColor: bandColor(p) } : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }, style]}>
         {!!title && <Txt style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg + 2, paddingTop: space.md, paddingBottom: 4, ...font.medium }}>{title}</Txt>}
         {rows}
         {!!note && <Muted style={{ fontSize: 13.5, lineHeight: 19, paddingHorizontal: space.lg + 2, paddingTop: 4 }}>{note}</Muted>}
@@ -472,6 +504,17 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
 /** A filter tab on the chat list: tinted when on, with an optional count. */
 export function Chip({ label, on, count, onPress, onLayout }: { label: string; on: boolean; count?: number; onPress: () => void; onLayout?: (e: LayoutChangeEvent) => void }) {
   const p = usePalette();
+  if (Platform.OS === 'android') {
+    // WhatsApp for Android: outlined chips, 32 tall; the chosen one light green with a green-grey edge (measured on the phone).
+    return (
+      <Pressable onPress={onPress} onLayout={onLayout} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 8, bottom: 8 }}
+        style={({ pressed }) => [{ height: 32, paddingHorizontal: 12, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1,
+          borderColor: on ? (p.paper === '#ffffff' ? '#b1cfb0' : p.greenSoft) : p.chipLine, backgroundColor: on ? p.greenSoft : pressed ? p.pressed : p.paper }]}>
+        <Txt style={{ fontSize: 15, ...(on ? font.medium : font.regular), color: on ? p.onSoft : p.muted }}>{label}</Txt>
+        {!!count && <Txt style={{ fontSize: 13, ...font.medium, color: on ? p.onSoft : p.muted }}>{count > 99 ? '99+' : count}</Txt>}
+      </Pressable>
+    );
+  }
   return (
     <Pressable onPress={onPress} onLayout={onLayout} accessibilityRole="button" accessibilityState={{ selected: on }}
       style={({ pressed }) => [{ height: 34, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6,

@@ -19,6 +19,8 @@ import { useIsDark, usePalette } from '../src/theme';
 import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
 import { AnimatedSplash, SplashPage } from '../src/AnimatedSplash';
+import { CallScreen } from '../src/calls';
+import { SteadyInsets } from '../src/immersive';
 
 // Keep the native splash (the logo on a plain page) up until the session and the language are known, so the
 // app never flashes a blank frame before its first screen.
@@ -35,7 +37,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         {/* Keyboard moves are followed frame by frame on both systems (react-native-keyboard-controller). */}
-        <KeyboardProvider><SessionProvider><Shell /></SessionProvider></KeyboardProvider>
+        <SteadyInsets><KeyboardProvider><SessionProvider><Shell /></SessionProvider></KeyboardProvider></SteadyInsets>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -68,6 +70,9 @@ function Shell() {
     if (!ready || !me || !data) return;
     // A message notification names its chat; a reminder carries a full address.
     if (typeof data.url === 'string' && data.url.startsWith('tamtim://')) { router.push(data.url.replace('tamtim://', '/') as never); return; }
+    // The server's own reminders (TAM-05) and status mentions (TAM-10) carry the web's address: the same screen here.
+    if (typeof data.url === 'string' && data.url.startsWith('/#/reminders')) { router.push('/reminders'); return; }
+    if (typeof data.url === 'string' && data.url.startsWith('/#/updates')) { router.navigate('/updates'); return; }
     if (typeof data.circle === 'number' && data.circle > 0) router.push({ pathname: '/chat/[id]', params: { id: String(data.circle) } });
   }, [lastTap, ready, !!me]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Development: open the screen asked for once signed in (platform/devSignIn.ts).
@@ -94,12 +99,15 @@ function Shell() {
           <Stack.Screen name="contacts" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="sealed" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="devices" />
+          <Stack.Screen name="reminders" />
         </Stack.Protected>
         <Stack.Protected guard={!me}>
           <Stack.Screen name="login" options={{ animation: 'fade' }} />
         </Stack.Protected>
       </Stack>
       <FeedbackHost />
+      {/* A voice call, over everything (TAM-08). */}
+      {!!me && <CallScreen />}
       {cover && <AnimatedSplash onDone={() => setCover(false)} />}
     </View>
   );

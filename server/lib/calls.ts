@@ -4,7 +4,7 @@
 // restarts is simply lost (both pages see their socket drop and hang up).
 import { photoSql } from './audience.ts';
 import { createHmac } from 'node:crypto';
-import { one } from '../db.ts';
+import { all, one, run } from '../db.ts';
 import { isFrozen, limited, membership, systemMessage } from './helpers.ts';
 import { suspension } from './admin.ts';
 import { maintenanceNow } from './announce.ts';
@@ -59,9 +59,17 @@ function end(c: Call, reason: string) {
 /** The one line in the chat. A refused call (blocked, frozen…) leaves none. */
 function record(c: Pick<Call, 'circle' | 'caller' | 'callee' | 'answeredAt'>, reason: string) {
   try {
-    if (c.answeredAt) return void systemMessage(c.circle, 'callEnded', { secs: Math.max(0, Math.round((Date.now() - c.answeredAt) / 1000)) });
-    if (reason === 'declined') return void systemMessage(c.circle, 'callDeclined', { name: nameOf(c.callee) });
-    if (['cancelled', 'timeout', 'busy', 'offline'].includes(reason)) systemMessage(c.circle, 'callMissed', { name: nameOf(c.caller) });
+    // The call log, for the Calls tab (who called whom, how it ended, how long): kept for every call that rang.
+    const outcome = c.answeredAt ? 'answered' : reason === 'declined' ? 'declined' : ['cancelled', 'timeout', 'busy', 'offline'].includes(reason) ? 'missed' : null;
+    if (outcome) run('INSERT INTO call_log (circle_id, caller_id, callee_id, outcome, secs) VALUES (?, ?, ?, ?, ?)', c.circle, c.caller, c.callee, outcome,
+      c.answeredAt ? Math.max(0, Math.round((Date.now() - c.answeredAt) / 1000)) : 0);
+  } catch (e) { console.error('[calls log]', e); }
+  try {
+    // `caller`: who rang, so each side reads its own words, as in WhatsApp ("Voice call · No answer" for the caller,
+    // "Missed voice call" for the one called); `name` stays for apps from before.
+    if (c.answeredAt) return void systemMessage(c.circle, 'callEnded', { secs: Math.max(0, Math.round((Date.now() - c.answeredAt) / 1000)), caller: c.caller });
+    if (reason === 'declined') return void systemMessage(c.circle, 'callDeclined', { name: nameOf(c.callee), caller: c.caller });
+    if (['cancelled', 'timeout', 'busy', 'offline'].includes(reason)) systemMessage(c.circle, 'callMissed', { name: nameOf(c.caller), caller: c.caller });
   } catch (e) { console.error('[calls record]', e); }
 }
 
@@ -147,4 +155,17 @@ export function iceServers(userId: number): { iceServers: Array<{ urls: string[]
     out.push({ urls: turnUrls, username, credential: createHmac('sha1', secret).update(username).digest('base64') });
   }
   return { iceServers: out, ttl, turn: out.length > 1 };
+}
+
+/** SQLite's "2026-12-21 10:00:00" (UTC) as ISO with its Z, so no app reads it as local time. */
+const utcIso = (v: unknown) => `${String(v).replace(' ', 'T')}Z`;
+
+/** My calls, newest first, for the Calls tab: with whom, which way, how it ended, when and for how long. */
+export function callHistory(me: number, limit = 100) {
+  return all(`SELECT l.id, l.circle_id AS circleId, l.caller_id AS caller, l.callee_id AS callee, l.outcome, l.secs, l.at,
+      u.id AS peerId, u.name AS peerName, ${photoSql(me, 'u')} AS peerAvatarAt
+    FROM call_log l JOIN users u ON u.id = CASE WHEN l.caller_id = ? THEN l.callee_id ELSE l.caller_id END
+    WHERE l.caller_id = ? OR l.callee_id = ? ORDER BY l.at DESC, l.id DESC LIMIT ?`, me, me, me, Math.min(500, limit))
+    .map(r => ({ id: r.id as number, circleId: (r.circleId as number | null) ?? null, peer: { id: r.peerId as number, name: r.peerName as string, avatarAt: (r.peerAvatarAt as string | null) ?? null },
+      direction: r.caller === me ? 'out' : 'in', outcome: r.outcome as string, secs: r.secs as number, at: utcIso(r.at) }));
 }

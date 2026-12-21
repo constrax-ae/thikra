@@ -95,6 +95,7 @@ import './routes/today.ts';
 import './routes/support.ts';
 import './routes/agent.ts';
 import './routes/status.ts';
+import './routes/reminders.ts';
 
 export { app } from './app.ts';
 export { insertMessage, markDelivered, markRead, announce, announceUpdate, poke } from './lib/helpers.ts';

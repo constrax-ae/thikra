@@ -26,6 +26,7 @@ import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
 import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, PlainGroups, Row, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 import { askConfirm, toast } from './feedback';
 import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
+import { openReminders } from './RemindersPage';
 
 type Field = 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy';
 type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help';
@@ -135,6 +136,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
         )}
         <Group>
           <Row icon="star" label={t.rowStarred} sub={droid ? t.setSub.starred : undefined} onPress={() => setPage('starred')} />
+          <Row icon="clock" label={t.rmd.title} onPress={() => openReminders()} />
           <Row icon="phone" label={t.linkedDevices} sub={droid ? t.setSub.devices : undefined} onPress={() => setPage('devices')} />
         </Group>
         <Group>
@@ -226,11 +228,16 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   return (
     <PlainGroups>
     <View style={{ flex: 1, backgroundColor: droid ? p.paper : p.inset, paddingTop: inset.top }}>
-      {page !== 'home' ? <PageBar title={title} onBack={back} /> : onBack && <PageBar title={title} onBack={onBack} />}
+      {page !== 'home' ? <PageBar title={title} onBack={back} /> : onBack ? <PageBar title={title} onBack={onBack} /> : droid && (
+        // Android's You tab: its title in the top bar, as the other tabs' ("Chats", "Updates").
+        <View style={{ minHeight: 56, justifyContent: 'center', paddingHorizontal: space.lg }}>
+          <Txt weight="regular" accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30 }}>{title}</Txt>
+        </View>
+      )}
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
-        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
+        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid && onBack ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
           {/* The big page title on both phones, as WhatsApp's tab pages have (QA #40). */}
-          {page === 'home' && !onBack && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
+          {page === 'home' && !onBack && !droid && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
           {page === 'home' && <Notices />}
           {draw()}
         </ScrollView>

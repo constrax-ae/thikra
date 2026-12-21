@@ -16,8 +16,9 @@ import { ApiError, sessionHeaders } from './api';
 import { API_URL } from './config';
 import { videoThumb } from './media';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 
-export interface UpFile { path: string; name: string; type: string; size: number; w: number | null; h: number | null; isVideo: boolean; isFile: boolean; uploadId?: string; checksum?: string | null; thumbPath?: string; thumbTried?: boolean }
+export interface UpFile { path: string; name: string; type: string; size: number; w: number | null; h: number | null; isVideo: boolean; isFile: boolean; /** A video's length (ms). */ ms?: number | null; uploadId?: string; checksum?: string | null; thumbPath?: string; thumbTried?: boolean }
 export interface UpJob { cid: string; circle: number; at: number; caption: string; replyTo: number | null; viewOnce: boolean; files: UpFile[]; failed?: string; sentId?: number }
 export interface UpView { job: UpJob; progress: number; waiting: boolean }
 
@@ -62,9 +63,9 @@ export function clearUploads() {
 export function kickUploads() { pause?.abort(); void loop(); }
 
 /** Queue a send. The files are copied first, so the picker's temporary copies may go. */
-export async function enqueue(circle: number, files: Array<{ uri: string; name: string; type: string; w?: number; h?: number; isVideo: boolean; isFile?: boolean }>,
-  o: { caption: string; replyTo?: number | null; viewOnce?: boolean }): Promise<string> {
-  const cid = `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+export async function enqueue(circle: number, files: Array<{ uri: string; name: string; type: string; w?: number; h?: number; isVideo: boolean; isFile?: boolean; ms?: number }>,
+  o: { caption: string; replyTo?: number | null; viewOnce?: boolean; /** The sending bubble's key, when one is already on screen (Attach.tsx). */ cid?: string }): Promise<string> {
+  const cid = o.cid ?? `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const dir = folder();
   if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   const kept: UpFile[] = files.map((f, i) => {
@@ -73,7 +74,7 @@ export async function enqueue(circle: number, files: Array<{ uri: string; name: 
     const dest = new File(dir, `${cid}-${i}${ext}`);
     src.copy(dest);
     // Read again: the File made before the copy existed keeps the size it saw then (0).
-    return { path: dest.uri, name: f.name, type: f.type, size: new File(dest.uri).size || src.size || 0, w: f.w ?? null, h: f.h ?? null, isVideo: f.isVideo, isFile: !!f.isFile };
+    return { path: dest.uri, name: f.name, type: f.type, size: new File(dest.uri).size || src.size || 0, w: f.w ?? null, h: f.h ?? null, isVideo: f.isVideo, isFile: !!f.isFile, ms: f.isVideo && f.ms ? Math.round(f.ms) : null };
   });
   jobs.push({ cid, circle, at: Date.now(), caption: o.viewOnce ? '' : o.caption, replyTo: o.replyTo ?? null, viewOnce: !!o.viewOnce, files: kept });
   progress.set(cid, 0);
@@ -223,20 +224,25 @@ async function checksumOf(f: UpFile): Promise<string | null> {
   if (f.checksum && f.checksum !== EMPTY_SHA256) return f.checksum;
   // Read in pieces through the same file handle the upload uses, and hashed as it goes: the checksum always describes the
   // bytes that are sent. (File.bytes() once came back empty for a freshly made photo, so the phone sent the hash of
-  // nothing and the server refused a good photo, for ever.) No size limit: nothing is held in memory.
-  const hash = sha256.create();
+  // nothing and the server refused a good photo, for ever.)
+  // Up to 48 MB the pieces are gathered and hashed by the phone's own SHA-256: hashing in JavaScript took 11 seconds for a
+  // 1.6 MB video on a modest Android phone, before a byte was sent. Above that, hashed as it goes so nothing big is held.
+  const whole = f.size <= 48 * 1024 * 1024;
+  const hash = whole ? null : sha256.create();
+  const buf = whole ? new Uint8Array(f.size) : null;
   let read = 0;
   const reader = pieces(f.path);
   try {
     while (read < f.size) {
       const piece = await reader.read(read, Math.min(PIECE, f.size - read));
       if (!piece?.length) break;
-      hash.update(piece);
+      if (buf) buf.set(piece.subarray(0, Math.min(piece.length, f.size - read)), read); else hash!.update(piece);
       read += piece.length;
     }
   } finally { reader.close(); }
   if (read !== f.size) { console.warn('[uploads] checksum short', f.name, read, f.size); throw new ApiError('file_missing', 0); }   // never send a checksum that cannot match
-  return (f.checksum = Array.from(hash.digest(), b => b.toString(16).padStart(2, '0')).join(''));
+  const bytes = buf ? new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256, buf)) : hash!.digest();
+  return (f.checksum = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
 }
 
 /**
@@ -307,7 +313,7 @@ async function send(job: UpJob, signal: AbortSignal): Promise<number> {
   if (job.viewOnce) fd.append('view_once', '1');
   else if (job.caption.trim()) fd.append('caption', job.caption.trim());
   for (const f of job.files) {
-    fd.append('upload', f.uploadId ?? ''); fd.append('w', String(f.w ?? '')); fd.append('h', String(f.h ?? ''));
+    fd.append('upload', f.uploadId ?? ''); fd.append('w', String(f.w ?? '')); fd.append('h', String(f.h ?? '')); fd.append('duration', String(f.ms ?? ''));
     // One per file, in the same order: a file without a preview gets an empty entry so the next one still lines up.
     const thumbOk = !!f.thumbPath && (() => { try { return new File(f.thumbPath!).exists; } catch { return false; } })();
     // Expo's File is a Blob, which this fetch accepts as a form part (React Native's { uri, name, type } it refuses:

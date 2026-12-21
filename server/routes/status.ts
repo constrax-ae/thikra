@@ -83,6 +83,24 @@ function posted(statusId: number, poster: number, aud: Aud) {
   live.publishTo(ids, { t: 'status' });
 }
 
+/**
+ * The people mentioned in a status (TAM-10): ids sent as a list (JSON body) or "1,2,3" (a form). Kept only for people
+ * who exist and are not the poster; each is told by push, as WhatsApp tells someone mentioned in a status.
+ */
+function saveMentions(statusId: number, poster: { id?: unknown; name?: unknown }, raw: unknown) {
+  const posterId = Number(poster.id);
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? (raw.trim().startsWith('[') ? (() => { try { return JSON.parse(raw); } catch { return []; } })() : raw.split(',')) : [];
+  const ids = [...new Set((list as unknown[]).map(Number).filter(n => Number.isSafeInteger(n) && n > 0 && n !== posterId))].slice(0, 20);
+  const told: number[] = [];
+  for (const id of ids) if (run('INSERT OR IGNORE INTO status_mentions (status_id, user_id) SELECT ?, id FROM users WHERE id = ?', statusId, id).changes) told.push(id);
+  for (const id of told) {
+    const lang = one('SELECT lang FROM users WHERE id = ?', id)?.lang;
+    const body = textLang(lang) === 'en' ? `${String(poster.name ?? '')} mentioned you in their status` : `أشار إليك ${String(poster.name ?? '')} في حالته`;
+    void pushToUser(id, { title: 'Tamtim', body, circle: 0, tag: `status-mention-${statusId}`, url: '/#/updates' }).catch(() => 0);
+  }
+}
+const mentionsOf = (statusId: number) => all('SELECT user_id FROM status_mentions WHERE status_id = ?', statusId).map(r => r.user_id as number);
+
 /** The people who may see a new status of `poster` for this audience: told at once, so their Updates list refreshes. */
 function audienceIds(poster: number, aud: Aud): number[] {
   const p = uid(poster);
@@ -97,6 +115,7 @@ function item(r: Record<string, unknown>) {
     id: r.id as number, kind: r.kind as string, body: (r.body as string | null) ?? null, bg: (r.bg as string | null) ?? null,
     width: (r.width as number | null) ?? null, height: (r.height as number | null) ?? null, durationMs: (r.duration_ms as number | null) ?? null,
     hasThumb: !!r.hasThumb, createdAt: r.created_at as string, expiresAt: r.expires_at as string, audience: r.audience as Aud,
+    mentions: mentionsOf(r.id as number),
   };
 }
 const COLS = 's.id, s.user_id, s.kind, s.body, s.bg, s.width, s.height, s.duration_ms, s.created_at, s.expires_at, s.audience, s.thumb_hash IS NOT NULL AS hasThumb';
@@ -147,6 +166,7 @@ app.post('/api/status', async c => {
   const aud = audienceOf(b.audience);
   const r = run('INSERT INTO statuses (user_id, kind, body, bg, audience, expires_at) VALUES (?, ?, ?, ?, ?, ?)', u.id, 'text', body, bg, aud, expiry());
   posted(Number(r.lastInsertRowid), u.id, aud);
+  saveMentions(Number(r.lastInsertRowid), u, b.mentions);
   return c.json({ id: Number(r.lastInsertRowid) }, 201);
 });
 
@@ -185,6 +205,7 @@ app.post('/api/status/media', async c => {
     u.id, sn.family, caption || null, hash, sn.mime, size, dim(form?.width), dim(form?.height),
     sn.family === 'video' && Number.isFinite(ms) && ms > 0 ? Math.round(ms) : null, thumb, aud, expiry());
   posted(Number(r.lastInsertRowid), u.id, aud);
+  saveMentions(Number(r.lastInsertRowid), u, form?.mentions);
   return c.json({ id: Number(r.lastInsertRowid) }, 201);
 });
 
@@ -210,6 +231,7 @@ app.post('/api/status/voice', async c => {
   const r = run(`INSERT INTO statuses (user_id, kind, bg, blob_hash, mime, size, duration_ms, audience, expires_at) VALUES (?, 'voice', ?, ?, ?, ?, ?, ?, ?)`,
     u.id, bg, hash, mime, size, Math.min(ms, MAX_VOICE_STATUS_MS), aud, expiry());
   posted(Number(r.lastInsertRowid), u.id, aud);
+  saveMentions(Number(r.lastInsertRowid), u, form?.mentions);
   return c.json({ id: Number(r.lastInsertRowid) }, 201);
 });
 

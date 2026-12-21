@@ -50,13 +50,73 @@ test('time and end reasons', () => {
   assert.equal(endKey('lost'), 'lost'); assert.equal(endKey('offline'), 'offline'); assert.equal(endKey('cancelled'), 'ended');
 });
 
-/**
- * The chat specification excludes voice and video calls, and UI-02 says the conversation header has no call buttons.
- * The machinery below is finished and stays tested, but nothing in the app offers to start a call. If the client
- * decides to keep calls, CALLS_IN_UI becomes true and the header has its button back.
- */
-test('nothing in the app offers to start a call (calls are outside the specification)', () => {
-  assert.equal(CALLS_IN_UI, false, 'calls are not offered');
+/** TAM-08 (18 Dec 2026): 1:1 voice calls are back in scope, so a one-to-one chat's header offers a voice call. Never video. */
+test('a one-to-one chat offers a voice call, and nothing offers video', () => {
+  assert.equal(CALLS_IN_UI, true, 'voice calls are offered');
   const header = readFileSync('web/src/CircleView.tsx', 'utf8');
-  assert.match(header, /\{CALLS_IN_UI && [^}]*<CallButton/, 'and the one place that drew the button asks first');
+  assert.match(header, /\{CALLS_IN_UI && [^}]*<CallButton/, 'the one place that draws the button asks first');
+  assert.doesNotMatch(readFileSync('web/src/CallUi.tsx', 'utf8'), /video:\s*true/, 'no call ever asks for the camera');
+});
+
+// ---- signalling over HTTP (callSignal.ts, TAM-08) ----------------------------------------------------------------
+import { callSignal, newClientId } from './src/callSignal.ts';
+
+test('the page id fits what the server accepts', () => {
+  for (let i = 0; i < 20; i++) assert.match(newClientId(), /^[A-Za-z0-9_-]{16}$/);
+});
+
+test('events from the long poll reach listeners; frames go out in order with the page id; stop ends the asking', async () => {
+  const posted: any[] = []; let polls = 0;
+  const replies = [[{ t: 'call_incoming', call: 'c1' }], [{ t: 'call_end', call: 'c1' }]];
+  const fake = (async (url: string, init: any) => {
+    if (url.startsWith('/api/calls/frame')) { await new Promise(r => setTimeout(r, posted.length ? 0 : 5)); posted.push(JSON.parse(init.body)); return new Response('{"ok":true}'); }
+    polls++;
+    const ev = replies.shift();
+    if (!ev) return new Promise<Response>((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+    return new Response(JSON.stringify({ events: ev }));
+  }) as typeof fetch;
+  const s = callSignal(fake, async () => {});
+  const got: string[] = [];
+  s.on(f => got.push(f.t));
+  s.start(); s.start();   // a second start is ignored
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(got, ['call_incoming', 'call_end']);
+  assert.equal(s.connected, true);
+  s.send({ t: 'call_offer', call: 'c2', circle: 3, sdp: 'x' }); s.send({ t: 'call_ice', call: 'c2', candidate: null });
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(posted.map(p => p.frame.t), ['call_offer', 'call_ice'], 'the slower first POST is not overtaken');
+  assert.equal(posted[0].client, posted[1].client);
+  s.stop();
+  const before = polls;
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(polls, before, 'no more polling after stop');
+});
+
+test('a stop then start (React double mount) leaves one loop asking', async () => {
+  let open = 0, maxOpen = 0;
+  const fake = ((_url: string, init: any) => { open++; maxOpen = Math.max(maxOpen, open);
+    return new Promise<Response>((_, no) => init.signal.addEventListener('abort', () => { open--; no(new Error('aborted')); })); }) as typeof fetch;
+  const s = callSignal(fake, async () => {});
+  assert.equal(s.connected, true, 'a page that has not failed yet may call at once');
+  s.start(); s.stop(); s.start();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(open, 1);
+  s.stop();
+});
+
+test('a failed events request marks the page not connected until one succeeds', async () => {
+  let n = 0;
+  const fake = ((_url: string, init: any) => {
+    n++;
+    if (n === 1) return Promise.resolve(new Response('{}', { status: 401 }));
+    if (n === 2) return Promise.resolve(new Response('{"events":[]}'));
+    return new Promise<Response>((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  }) as typeof fetch;
+  const seen: boolean[] = [];
+  const s = callSignal(fake, async () => { seen.push(s.connected); });
+  s.start();
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(seen, [false]);
+  assert.equal(s.connected, true);
+  s.stop();
 });

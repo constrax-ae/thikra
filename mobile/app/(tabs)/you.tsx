@@ -1,7 +1,5 @@
 import { Account } from '../../src/Account';
 import { TabPage } from '../../src/TabPage';
-import { Platform } from 'react-native';
-import { router } from 'expo-router';
 import { openSealed } from '../../src/nav';
 import { useMe, useSession } from '../../src/session';
 
@@ -9,6 +7,5 @@ import { useMe, useSession } from '../../src/session';
 export default function YouTab() {
   const me = useMe();
   const { refresh, signedOut } = useSession();
-  return <TabPage><Account me={me} onChanged={refresh} onSealed={() => openSealed()} onSignedOut={signedOut}
-    onBack={Platform.OS === 'android' ? () => router.navigate('/') : undefined} /></TabPage>;
+  return <TabPage><Account me={me} onChanged={refresh} onSealed={() => openSealed()} onSignedOut={signedOut} /></TabPage>;
 }

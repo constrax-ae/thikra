@@ -2,14 +2,10 @@
 // The rest (the peer connection, the sheet) is in CallUi.tsx. Design: docs/superpowers/specs/2026-11-19-calls-design.md.
 
 /**
- * Whether a call can be STARTED from the app.
- *
- * The chat specification excludes voice and video calls from the product ("Voice and video calls, call signaling…
- * are excluded"), and UI-02 says the conversation header carries no call buttons. So the button is not there.
- * Everything behind it is finished and tested and stays in the code: if the client decides to keep calls, this
- * one line becomes `true` and the header has its button back. Nothing else changes.
+ * Whether a call can be STARTED from the app. Voice calls were left out at first (UI-02); the 18 Dec 2026
+ * requirements (TAM-08) bring 1:1 voice calls back, so the header has its call button. No video, ever.
  */
-export const CALLS_IN_UI = false;
+export const CALLS_IN_UI = true;
 
 /** The DTLS fingerprint of an SDP (the first `a=fingerprint:` line), upper case, or null. */
 export function fingerprintOf(sdp: string): string | null {

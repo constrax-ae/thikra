@@ -58,10 +58,19 @@ function detectLang(): Lang {
 }
 
 /** A chat notice stored as "sys:{k,a}" becomes words in the reader's language; an older one (stored as Arabic words) is shown as it was. */
-export function systemText(body: string, t: { sys: Record<string, string> }): string {
+export function systemText(body: string, t: { sys: Record<string, string>; calls?: Record<string, string> }, me?: number | null): string {
   if (!body.startsWith('sys:')) return body;
   try {
     const { k, a } = JSON.parse(body.slice(4)) as { k: string; a: Record<string, string | number> };
+    // A call notice that names the caller reads per side, as WhatsApp: "Voice call · No answer" for the one who rang,
+    // "Missed voice call" for the one rung (not "Missed voice call from me" on my own screen).
+    const c = t.calls;
+    if (c && me && Number.isInteger(a.caller) && (k === 'callEnded' || k === 'callDeclined' || k === 'callMissed')) {
+      const s = Math.max(0, Math.round(Number(a.secs) || 0));
+      if (k === 'callEnded') return `${c.title} · ${s < 60 ? c.secs.replace('{n}', String(s)) : clock(s)}`;
+      if (a.caller !== me) return c.missedVoice;
+      return `${c.title} · ${k === 'callDeclined' ? c.declinedShort : c.noAnswer}`;
+    }
     // One and two have their own forms where the language has them ("1 events"; Arabic also says حدثين). A pack that
     // has not translated that form yet would show English there, so its plain sentence is kept instead.
     const en = dict.en.sys as Record<string, string>;
@@ -96,6 +105,38 @@ export const dict = {
     vn: { show: 'إظهار النص', hide: 'إخفاء النص', working: 'جارٍ التحويل…', recording: 'جارٍ التسجيل…', paused: 'متوقف مؤقتًا', length: 'المدة {time}', speed: 'سرعة التشغيل {speed}' },
     about: { label: 'نبذة', hint: 'سطر قصير عنك يراه من يشاركك محادثة. اختياري.', placeholder: 'مثال: في العمل حتى الخامسة', saved: 'حُفظت النبذة', removed: 'حُذفت النبذة' },
     voiceNext: { label: 'تشغيل الرسالة الصوتية التالية تلقائيًا', note: 'عند انتهاء رسالة صوتية تبدأ التي تليها مباشرة.' },
+    cl: { title: 'المكالمات', newCall: 'مكالمة جديدة', search: 'ابحث بالاسم', none: 'لا مكالمات بعد', noneNote: 'المكالمات الصوتية التي تجريها وتستقبلها تظهر هنا.', incoming: 'واردة', outgoing: 'صادرة', missed: 'فائتة', noAnswer: 'لم يرد', declined: 'مرفوضة', welcome: 'مكالماتك الصوتية', welcomeBody: 'اتصل بأهلك من أي محادثة فردية، أو أعد الاتصال من هنا.' },
+    rm: { title: 'التذكيرات', today: 'اليوم', upcoming: 'القادمة', overdue: 'فات موعدها', suggested: 'مقترحة', done: 'منجزة',
+      none: { today: 'لا تذكيرات اليوم', upcoming: 'لا تذكيرات قادمة', overdue: 'لا شيء فات موعده', suggested: 'لا اقتراحات الآن', done: 'لا تذكيرات منجزة بعد' },
+      noneNote: 'أضف تذكيراً بنفسك، أو من قائمة أي رسالة اختر «ذكّرني».', deviceNote: 'هذه التذكيرات محفوظة على هذا الجهاز فقط.',
+      suggestedNote: 'التقطها تمتم من محادثاتك. أكّدها لتصير تذكيراً، أو تجاهلها.', fromChat: 'من {name}',
+      add: 'تذكير جديد', titleLabel: 'ذكّرني بـ', titlePh: 'مثلاً: الاتصال بأمي', when: 'متى', repeat: 'التكرار',
+      repeatNames: { none: 'مرة واحدة', daily: 'كل يوم', weekly: 'كل أسبوع', monthly: 'كل شهر', yearly: 'كل سنة' } as Record<string, string>,
+      save: 'حفظ', complete: 'تم', undo: 'إعادة', snooze1h: 'بعد ساعة', snoozeTomorrow: 'غداً 9:00 ص', remove: 'حذف', confirm: 'تأكيد', dismiss: 'تجاهل',
+      suggestOn: 'اقتراح تذكيرات من محادثاتي', open: 'فتح المحادثة', removeAsk: 'حذف هذا التذكير؟', welcome: 'تذكيراتك في مكان واحد', welcomeBody: 'ما عليك اليوم، وما هو قادم، وما التقطه تمتم من محادثاتك.' },
+    exp: { menu: 'تصدير المحادثة', file: 'محادثة تمتم مع {name}', omitted: 'مرفق غير مضمّن', location: 'موقع', contact: 'جهة اتصال', poll: 'استطلاع', empty: 'لا رسائل لتصديرها في هذه المحادثة.' },
+    inv: { notOn: '{n} غير مسجّل في تمتم بعد.', ask: 'ادعُه لينضمّ إليك، وتصله الدعوة منك أنت:', whatsapp: 'واتساب', sms: 'رسالة نصية', copy: 'نسخ رابط الدعوة' },
+    st: { mention: 'إشارة إلى أشخاص',
+      tab: 'الحالة', title: 'الحالة', mine: 'حالتي', addHint: 'انقر لإضافة تحديث للحالة', mineCount: '{n} تحديثات', add: 'إضافة حالة',
+      recent: 'الأحدث', viewed: 'تمّت مشاهدتها', muted: 'التحديثات المكتومة', family: 'العائلة', friends: 'الأصدقاء',
+      noneTitle: 'لا تحديثات بعد', noneBody: 'حين يشارك أهلك وأصدقاؤك حالة تظهر هنا مدة 24 ساعة.',
+      welcome: 'شارك تحديثات الحالة', welcomeBody: 'شارك صوراً وفيديوهات ونصاً وصوتاً تختفي بعد 24 ساعة. انقر على جهة اتصال لترى حالتها.',
+      text: 'نص', photo: 'صور وفيديوهات', voice: 'صوت', type: 'اكتب حالة', caption: 'أضف تعليقاً…', bg: 'لون الخلفية',
+      shareWith: 'مشاركة مع', audAll: 'العائلة والأصدقاء', audAllNote: 'دوائرك العائلية ومن تتحدث معهم',
+      audFamily: 'العائلة فقط', audFamilyNote: 'من في دوائرك العائلية فقط', audFriends: 'الأصدقاء فقط', audFriendsNote: 'من تتحدث معهم في محادثة خاصة فقط',
+      post: 'مشاركة', posted: 'تمت مشاركة الحالة', lasts: 'تختفي بعد 24 ساعة', tooBig: 'هذا الملف أكبر من أن يكون حالة',
+      views: 'شاهدها', viewsN: 'شاهدها {n}', noViews: 'لا مشاهدات بعد', liked: 'أُعجب بها',
+      del: 'حذف الحالة', delBody: 'تُحذف لدى كل من كان يستطيع رؤيتها.',
+      reply: 'ردّ…', replySent: 'تم إرسال الرد', like: 'إعجاب', unlike: 'إلغاء الإعجاب', openChat: 'هذه المحادثة مشفّرة. افتحها لتردّ فيها.',
+      privacy: 'خصوصية الحالة', privWho: 'من يمكنه رؤية تحديثات حالتي', privAll: 'جهات اتصالي', privExcept: 'جهات اتصالي باستثناء…', privOnly: 'المشاركة فقط مع…',
+      privNote: 'تغيير إعدادات الخصوصية لا يؤثر في تحديثات الحالة التي أرسلتها من قبل.', excluded: '{n} مستثنى', included: '{n} مضاف',
+      hideFrom: 'إخفاء الحالة عن', shareOnly: 'مشاركة الحالة مع', selected: '{n} محدد', searchPeople: 'ابحث عن أشخاص', noPeople: 'لا أحد للاختيار بعد',
+      mute: 'كتم', unmute: 'إلغاء الكتم', muteTitle: 'كتم تحديثات حالة {name}؟', unmuteTitle: 'إلغاء كتم تحديثات حالة {name}؟',
+      muteBody: 'لن تظهر تحديثات حالة {name} الجديدة ضمن الأحدث بعد الآن. لن يُبلَّغ بذلك.',
+      voiceMax: 'حتى دقيقة واحدة', record: 'تسجيل', recording: 'جارٍ التسجيل…', stopRec: 'إيقاف', again: 'سجّل من جديد', micDenied: 'اسمح باستخدام الميكروفون لتسجيل حالة صوتية.',
+      forward: 'إعادة توجيه', forwardTo: 'إعادة توجيه الحالة إلى', forwardMax: 'حتى 5 محادثات', more: 'خيارات أخرى',
+      next: 'الحالة التالية', prev: 'الحالة السابقة', pause: 'إيقاف مؤقت', play: 'تشغيل', done: 'تم',
+    },
     rem: {
       title: 'ذكّرني', note: 'يُحفظ التذكير على هذا الجهاز فقط، ولا يُرسل نص الرسالة إلى أي مكان.', m20: 'بعد 20 دقيقة', h1: 'بعد ساعة', h3: 'بعد 3 ساعات', evening: 'هذا المساء (8:00 م)', tomorrow: 'صباح الغد (9:00 ص)',
       custom: 'أو اختر يومًا ووقتًا', set: 'ضبط التذكير', past: 'اختر وقتًا في المستقبل', at: 'تذكير: {when}', cancel: 'إلغاء التذكير', saved: 'سيتم تذكيرك {when}',
@@ -288,6 +329,8 @@ export const dict = {
       notConnected: 'لا يوجد اتصال بالخادم الآن. تحقق من الإنترنت ثم حاول مرة أخرى.',
       declined: 'رفض المكالمة', noAnswer: 'لم يردّ', busy: 'الخط مشغول: هو في مكالمة أخرى', offline: 'غير متاح الآن: يجب أن يكون تمتم مفتوحًا عنده لتصله المكالمة', lost: 'انقطع الاتصال', ended: 'انتهت المكالمة',
       failed: 'تعذّر توصيل الصوت. جرّب شبكة أخرى.', noTurn: 'تعذّر توصيل الصوت، وهذا غالبًا بسبب نوع الشبكة. لا يوجد خادم وسيط مضبوط حاليًا، وهو ما يحتاجه بعض الشبكات. جرّب شبكة واي فاي أخرى.',
+      ringing: 'يرنّ…', incomingVoice: 'مكالمة صوتية واردة', allowMic: 'اسمح باستخدام الميكروفون', allowMicBody: 'لإجراء المكالمات، اضغط «سماح» في الأعلى ليصل تمتم إلى ميكروفون جهازك.', ok: 'حسنًا', expand: 'تكبير', shrink: 'تصغير', more: 'خيارات أخرى', react: 'إرسال تفاعل', moreEmoji: 'رموز تعبيرية أخرى', noVideo: 'مكالمات تمتم صوتية فقط: لا فيديو.', devices: 'الميكروفون والسماعة', microphone: 'الميكروفون', speaker: 'السماعة', sysDefault: 'الافتراضي للنظام', callAgain: 'اتصل مرة أخرى', encrypted: 'الصوت مشفّر بين جهازيكما',
+      missedVoice: 'مكالمة صوتية فائتة', clickBack: 'اضغط لمعاودة الاتصال', declinedShort: 'مرفوضة', secs: '{n} ث',
       blocked: 'لا يمكن الاتصال: المحادثة محظورة', frozen: 'هذه المحادثة موقوفة مؤقتًا', maintenance: 'التطبيق في صيانة الآن', inCall: 'أنت في مكالمة بالفعل', rateLimited: 'محاولات كثيرة. انتظر قليلًا ثم حاول.', notAllowed: 'لا يمكن الاتصال هنا',
     },
     sys: {
@@ -495,7 +538,7 @@ export const dict = {
     plan: 'الباقة', plans: { free: 'مجانية', family: 'عائلية', heritage: 'إرث' } as Record<string, string>,
     sponsor: 'الراعي', noSponsor: 'لا يوجد راعٍ بعد',
     storageNote: 'الذي يُحسب من الحصة هو المؤرشف فقط.',
-    messageMenu: 'خيارات الرسالة', deleteWord: 'حذف', addMoreFiles: 'إضافة المزيد', newChatSearch: 'ابحث باسم شخص أو مجموعة', messageNumber: 'راسِل {n}', loginNumberNote: 'سيصلك رمز من 6 أرقام في رسالة نصية.', searchSettings: 'ابحث في الإعدادات', subAccount: 'التحقق بخطوتين، تغيير الرقم، البريد', subPrivacy: 'إيصالات القراءة، آخر ظهور، الصورة', subChats: 'المظهر، الخلفية، اللغة، الأرشفة', subNotifications: 'الرسائل والمجموعات والأصوات', subDevices: 'الأجهزة التي سجّلت الدخول منها', subStorage: 'المساحة لكل محادثة', subHelp: 'مركز المساعدة، تواصل معنا', muteHead: 'كتم الإشعارات', askLastSeen: 'من يرى آخر ظهور لي', askPhoto: 'من يرى صورتي الشخصية', askAbout: 'من يرى نبذتي', askGroups: 'من يمكنه إضافتي إلى المجموعات', subEncryption: 'أجهزتك ومفاتيح التشفير', subInstall: 'أيقونة على شاشتك، دون متجر', subRights: 'ما نحفظه عنك وخياراتك', subInvite: 'شارك تمتم مع أهلك', subSealed: 'رسائل تُفتح في يومها', subAdmin: 'البلاغات والدعم والمساحة', muteNotifs: 'كتم الإشعارات', addToList: 'إضافة إلى قائمة', inviteToTamtim: 'ادعُ إلى تمتم', searchOrStart: 'ابحث أو ابدأ محادثة جديدة', filterFamily: 'العائلة', groupInfo: 'معلومات المجموعة', contactInfo: 'معلومات جهة الاتصال', selectMessages: 'تحديد الرسائل', lockChatShort: 'قفل المحادثة', unlockChatShort: 'إلغاء قفل المحادثة', closeChat: 'إغلاق المحادثة', clearChat: 'مسح المحادثة', searchEmoji: 'ابحث عن رمز تعبيري', attachDocument: 'مستند', attachMedia: 'صور وفيديوهات', msgInfoMenu: 'معلومات الرسالة', pinShort: 'تثبيت', unpinShort: 'إلغاء التثبيت', deleteMessages: 'حذف {n} رسائل؟', deleteMessage: 'حذف الرسالة؟', deleteForEveryone: 'حذف للجميع', deleteForMe: 'حذف لدي', cancel: 'إلغاء',
+    messageMenu: 'خيارات الرسالة', deleteWord: 'حذف', addMoreFiles: 'إضافة المزيد', newChatSearch: 'ابحث باسم شخص أو مجموعة', messageNumber: 'راسِل {n}', loginNumberNote: 'سيصلك رمز من 6 أرقام في رسالة نصية.', searchSettings: 'ابحث في الإعدادات', subAccount: 'التحقق بخطوتين، تغيير الرقم، البريد', subPrivacy: 'إيصالات القراءة، آخر ظهور، الصورة', subChats: 'المظهر، الخلفية، اللغة، الأرشفة', subNotifications: 'الرسائل والمجموعات والأصوات', subDevices: 'الأجهزة التي سجّلت الدخول منها', subStorage: 'المساحة لكل محادثة', subHelp: 'مركز المساعدة، تواصل معنا', muteHead: 'كتم الإشعارات', askLastSeen: 'من يرى آخر ظهور لي', askPhoto: 'من يرى صورتي الشخصية', askAbout: 'من يرى نبذتي', askGroups: 'من يمكنه إضافتي إلى المجموعات', subEncryption: 'أجهزتك ومفاتيح التشفير', subInstall: 'أيقونة على شاشتك، دون متجر', subRights: 'ما نحفظه عنك وخياراتك', subInvite: 'شارك تمتم مع أهلك', subSealed: 'رسائل تُفتح في يومها', subAdmin: 'البلاغات والدعم والمساحة', muteNotifs: 'كتم الإشعارات', addToList: 'إضافة إلى قائمة', inviteToTamtim: 'ادعُ إلى تمتم', searchOrStart: 'ابحث أو ابدأ محادثة جديدة', filterFamily: 'العائلة', groupInfo: 'معلومات المجموعة', contactInfo: 'معلومات جهة الاتصال', selectMessages: 'تحديد الرسائل', lockChatShort: 'قفل المحادثة', unlockChatShort: 'إلغاء قفل المحادثة', closeChat: 'إغلاق المحادثة', clearChat: 'مسح المحادثة', deleteChatOk: 'حذف المحادثة', deleteChatHead: 'حذف المحادثة مع {name}؟', deleteChatBody: 'تُحذف الرسائل من هذا الجهاز وتختفي المحادثة من القائمة، وتعود إن وصلت رسالة جديدة. لا يتغيّر شيء عند الطرف الآخر.', searchEmoji: 'ابحث عن رمز تعبيري', attachDocument: 'مستند', attachMedia: 'صور وفيديوهات', msgInfoMenu: 'معلومات الرسالة', pinShort: 'تثبيت', unpinShort: 'إلغاء التثبيت', deleteMessages: 'حذف {n} رسائل؟', deleteMessage: 'حذف الرسالة؟', deleteForEveryone: 'حذف للجميع', deleteForMe: 'حذف لدي', cancel: 'إلغاء',
     deleteNote: 'الحذف للجميع يمحو الرسالة وملفها الصوتي وما وُثّق منها في الأرشيف.',
     deletedMsg: 'تم حذف هذه الرسالة', deletedByManager: 'حذف المشرف هذه الرسالة',
     dangerZone: 'منطقة الخطر', deleteCircle: 'حذف الدائرة نهائياً',
@@ -540,6 +583,38 @@ export const dict = {
     vn: { show: 'Show text', hide: 'Hide text', working: 'Turning into text…', recording: 'Recording…', paused: 'Paused', length: 'Length {time}', speed: 'Playback speed {speed}' },
     about: { label: 'About', hint: 'A short line about you, seen by people you share a chat with. Optional.', placeholder: 'e.g. At work until 5', saved: 'About saved', removed: 'About removed' },
     voiceNext: { label: 'Play the next voice message automatically', note: 'When a voice message ends, the one right after it starts.' },
+    cl: { title: 'Calls', newCall: 'New call', search: 'Search name', none: 'No calls yet', noneNote: 'Voice calls you make and receive show up here.', incoming: 'Incoming', outgoing: 'Outgoing', missed: 'Missed', noAnswer: 'No answer', declined: 'Declined', welcome: 'Your voice calls', welcomeBody: 'Call family from any one-to-one chat, or call back from here.' },
+    rm: { title: 'Reminders', today: 'Today', upcoming: 'Upcoming', overdue: 'Overdue', suggested: 'Suggestions', done: 'Done',
+      none: { today: 'Nothing for today', upcoming: 'Nothing coming up', overdue: 'Nothing overdue', suggested: 'No suggestions right now', done: 'Nothing done yet' },
+      noneNote: 'Add one yourself, or choose Remind me in any message\'s menu.', deviceNote: 'These reminders are kept on this device only.',
+      suggestedNote: 'Tamtim picked these up from your chats. Confirm one to make it a reminder, or dismiss it.', fromChat: 'From {name}',
+      add: 'New reminder', titleLabel: 'Remind me to', titlePh: 'e.g. Call Mum', when: 'When', repeat: 'Repeat',
+      repeatNames: { none: 'Once', daily: 'Every day', weekly: 'Every week', monthly: 'Every month', yearly: 'Every year' } as Record<string, string>,
+      save: 'Save', complete: 'Done', undo: 'Undo', snooze1h: 'In 1 hour', snoozeTomorrow: 'Tomorrow 9:00 am', remove: 'Delete', confirm: 'Confirm', dismiss: 'Dismiss',
+      suggestOn: 'Suggest reminders from my chats', open: 'Open chat', removeAsk: 'Delete this reminder?', welcome: 'Your reminders in one place', welcomeBody: 'What is due today, what is coming up, and what Tamtim picked up from your chats.' },
+    exp: { menu: 'Export chat', file: 'Tamtim chat with {name}', omitted: 'attachment not included', location: 'Location', contact: 'Contact', poll: 'Poll', empty: 'There are no messages to export in this chat.' },
+    inv: { notOn: '{n} is not on Tamtim yet.', ask: 'Invite them to join you. The invitation comes from you:', whatsapp: 'WhatsApp', sms: 'Text message', copy: 'Copy invite link' },
+    st: { mention: 'Mention people',
+      tab: 'Status', title: 'Status', mine: 'My status', addHint: 'Click to add status update', mineCount: '{n} updates', add: 'Add status',
+      recent: 'Recent', viewed: 'Viewed', muted: 'Muted updates', family: 'Family', friends: 'Friends',
+      noneTitle: 'No updates yet', noneBody: 'When your family and friends share a status, it shows here for 24 hours.',
+      welcome: 'Share status updates', welcomeBody: 'Share photos, videos, text and voice that disappear after 24 hours. Click a contact to see theirs.',
+      text: 'Text', photo: 'Photos & videos', voice: 'Voice', type: 'Type a status', caption: 'Add a caption…', bg: 'Background colour',
+      shareWith: 'Share with', audAll: 'Family and friends', audAllNote: 'Your family circles and the people you chat with',
+      audFamily: 'Family only', audFamilyNote: 'Only the people in your family circles', audFriends: 'Friends only', audFriendsNote: 'Only the people you chat with one to one',
+      post: 'Share', posted: 'Status shared', lasts: 'Disappears after 24 hours', tooBig: 'This file is too big for a status',
+      views: 'Viewed by', viewsN: 'Viewed by {n}', noViews: 'No views yet', liked: 'Liked',
+      del: 'Delete status', delBody: 'It is removed for everyone who could see it.',
+      reply: 'Reply…', replySent: 'Reply sent', like: 'Like', unlike: 'Remove like', openChat: 'This chat is encrypted. Open it to reply there.',
+      privacy: 'Status privacy', privWho: 'Who can see my status updates', privAll: 'My contacts', privExcept: 'My contacts except…', privOnly: 'Only share with…',
+      privNote: "Changes to your privacy settings won't affect status updates that you've sent already.", excluded: '{n} excluded', included: '{n} included',
+      hideFrom: 'Hide status from', shareOnly: 'Share status with', selected: '{n} selected', searchPeople: 'Search people', noPeople: 'No one to choose yet',
+      mute: 'Mute', unmute: 'Unmute', muteTitle: "Mute {name}'s status updates?", unmuteTitle: "Unmute {name}'s status updates?",
+      muteBody: "New status updates from {name} won't appear under recent updates anymore. They won't be told.",
+      voiceMax: 'Up to 1 minute', record: 'Record', recording: 'Recording…', stopRec: 'Stop', again: 'Record again', micDenied: 'Allow the microphone to record a voice status.',
+      forward: 'Forward', forwardTo: 'Forward status to', forwardMax: 'Up to 5 chats', more: 'More options',
+      next: 'Next status', prev: 'Previous status', pause: 'Pause', play: 'Play', done: 'Done',
+    },
     rem: {
       title: 'Remind me', note: 'The reminder is kept on this device only; the message text is not sent anywhere.', m20: 'In 20 minutes', h1: 'In 1 hour', h3: 'In 3 hours', evening: 'This evening (8:00 pm)', tomorrow: 'Tomorrow morning (9:00 am)',
       custom: 'Or pick a day and time', set: 'Set reminder', past: 'Pick a time in the future', at: 'Reminder: {when}', cancel: 'Cancel reminder', saved: 'You will be reminded {when}',
@@ -732,6 +807,8 @@ export const dict = {
       notConnected: 'There is no connection to the server right now. Check the internet and try again.',
       declined: 'The call was declined', noAnswer: 'No answer', busy: 'Busy: the other person is in another call', offline: 'Not available now: Tamtim must be open on their side to receive a call', lost: 'The connection was lost', ended: 'The call ended',
       failed: 'The sound could not be connected. Try another network.', noTurn: 'The sound could not be connected, most likely because of the type of network. No relay server is set up yet, and some networks need one. Try another Wi-Fi network.',
+      ringing: 'Ringing…', incomingVoice: 'Incoming voice call', allowMic: 'Allow microphone', allowMicBody: 'To make calls, click Allow above to give Tamtim access to your computer\'s microphone.', ok: 'OK', expand: 'Expand', shrink: 'Minimise', more: 'More options', react: 'Send a reaction', moreEmoji: 'More emoji', noVideo: 'Tamtim calls are voice only: no video.', devices: 'Microphone and speaker', microphone: 'Microphone', speaker: 'Speaker', sysDefault: 'System default', callAgain: 'Call again', encrypted: 'The voice is encrypted between your two devices',
+      missedVoice: 'Missed voice call', clickBack: 'Click to call back', declinedShort: 'Declined', secs: '{n} sec',
       blocked: 'You cannot call: this chat is blocked', frozen: 'This chat is on hold', maintenance: 'The app is in maintenance now', inCall: 'You are already in a call', rateLimited: 'Too many tries. Wait a moment and try again.', notAllowed: 'You cannot call here',
     },
     sys: {
@@ -939,7 +1016,7 @@ export const dict = {
     plan: 'Plan', plans: { free: 'Free', family: 'Family', heritage: 'Heritage' } as Record<string, string>,
     sponsor: 'Sponsor', noSponsor: 'No sponsor yet',
     storageNote: 'Only archived items count against the quota.',
-    messageMenu: 'Message options', deleteWord: 'Delete', addMoreFiles: 'Add more', newChatSearch: 'Search a name or group', messageNumber: 'Message {n}', loginNumberNote: 'A 6-digit code comes to this number by text message.', searchSettings: 'Search settings', subAccount: 'Two-step, change number, email', subPrivacy: 'Read receipts, last seen, photo', subChats: 'Theme, wallpaper, language, archive', subNotifications: 'Messages, groups, sounds', subDevices: 'Devices you are signed in on', subStorage: 'Space used by each chat', subHelp: 'Help centre, contact us', muteHead: 'Mute notifications', askLastSeen: 'Who can see my last seen', askPhoto: 'Who can see my profile photo', askAbout: 'Who can see my About', askGroups: 'Who can add me to groups', subEncryption: 'Your devices and encryption keys', subInstall: 'An icon on your screen, no store', subRights: 'What we keep and your choices', subInvite: 'Share Tamtim with your family', subSealed: 'Letters that open on their day', subAdmin: 'Reports, support and storage', muteNotifs: 'Mute notifications', addToList: 'Add to list', inviteToTamtim: 'Invite to Tamtim', searchOrStart: 'Search or start a new chat', filterFamily: 'Family', groupInfo: 'Group info', contactInfo: 'Contact info', selectMessages: 'Select messages', lockChatShort: 'Lock chat', unlockChatShort: 'Unlock chat', closeChat: 'Close chat', clearChat: 'Clear chat', searchEmoji: 'Search emoji', attachDocument: 'Document', attachMedia: 'Photos & videos', msgInfoMenu: 'Message info', pinShort: 'Pin', unpinShort: 'Unpin', deleteMessages: 'Delete {n} messages?', deleteMessage: 'Delete message?', deleteForEveryone: 'Delete for everyone', deleteForMe: 'Delete for me', cancel: 'Cancel',
+    messageMenu: 'Message options', deleteWord: 'Delete', addMoreFiles: 'Add more', newChatSearch: 'Search a name or group', messageNumber: 'Message {n}', loginNumberNote: 'A 6-digit code comes to this number by text message.', searchSettings: 'Search settings', subAccount: 'Two-step, change number, email', subPrivacy: 'Read receipts, last seen, photo', subChats: 'Theme, wallpaper, language, archive', subNotifications: 'Messages, groups, sounds', subDevices: 'Devices you are signed in on', subStorage: 'Space used by each chat', subHelp: 'Help centre, contact us', muteHead: 'Mute notifications', askLastSeen: 'Who can see my last seen', askPhoto: 'Who can see my profile photo', askAbout: 'Who can see my About', askGroups: 'Who can add me to groups', subEncryption: 'Your devices and encryption keys', subInstall: 'An icon on your screen, no store', subRights: 'What we keep and your choices', subInvite: 'Share Tamtim with your family', subSealed: 'Letters that open on their day', subAdmin: 'Reports, support and storage', muteNotifs: 'Mute notifications', addToList: 'Add to list', inviteToTamtim: 'Invite to Tamtim', searchOrStart: 'Search or start a new chat', filterFamily: 'Family', groupInfo: 'Group info', contactInfo: 'Contact info', selectMessages: 'Select messages', lockChatShort: 'Lock chat', unlockChatShort: 'Unlock chat', closeChat: 'Close chat', clearChat: 'Clear chat', deleteChatOk: 'Delete chat', deleteChatHead: 'Delete chat with {name}?', deleteChatBody: 'Messages are removed from your devices and the chat leaves your list. It comes back if a new message arrives. Nothing changes for the other person.', searchEmoji: 'Search emoji', attachDocument: 'Document', attachMedia: 'Photos & videos', msgInfoMenu: 'Message info', pinShort: 'Pin', unpinShort: 'Unpin', deleteMessages: 'Delete {n} messages?', deleteMessage: 'Delete message?', deleteForEveryone: 'Delete for everyone', deleteForMe: 'Delete for me', cancel: 'Cancel',
     deleteNote: 'Deleting for everyone erases the message, its voice file and anything archived from it.',
     deletedMsg: 'This message was deleted', deletedByManager: 'A manager deleted this message',
     dangerZone: 'Danger zone', deleteCircle: 'Delete circle permanently',

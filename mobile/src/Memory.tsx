@@ -19,14 +19,14 @@ function savedMemory(user: number | undefined): Entry[] | null {
   } catch { return null; }
 }
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
 import { openNewChat, openSealed } from './nav';
 import { cardWord, locale, t } from './i18n';
-import { Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
+import { AppSwitch, Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
 import { cardEdge, elevation, font, radius, space, usePalette } from './theme';
@@ -107,13 +107,13 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
   const droid = Platform.OS === 'android';
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.inset, marginTop: inset.top }}
-      contentContainerStyle={{ paddingTop: space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl + TAB_SPACE, gap: Platform.OS === 'android' ? space.md : space.lg }}
+      contentContainerStyle={{ paddingTop: droid ? 0 : space.sm, paddingHorizontal: space.lg, paddingBottom: space.xxl + TAB_SPACE, gap: Platform.OS === 'android' ? space.md : space.lg }}
       refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
 
       {/* The large title with the green + beside it, then each family as its own section. */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: droid ? 0 : space.sm, minHeight: droid ? 52 : undefined }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: droid ? 0 : space.sm, minHeight: droid ? 56 : undefined }}>
         {/* Android (WhatsApp for Android): the tab's name as a plain top-bar title, and a plain + icon beside it. */}
-        <Txt weight={droid ? 'medium' : 'heavy'} accessibilityRole="header" style={droid ? { flex: 1, fontSize: 23, lineHeight: 32 } : { flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{families ? t.tabFamily : t.memoryTitle}</Txt>
+        <Txt weight={droid ? 'regular' : 'heavy'} accessibilityRole="header" style={droid ? { flex: 1, fontSize: 22, lineHeight: 30 } : { flex: 1, fontSize: 33, lineHeight: 41, letterSpacing: -0.4 }}>{families ? t.tabFamily : t.memoryTitle}</Txt>
         {families && <Pressable onPress={() => openNewChat('circle')} accessibilityRole="button" accessibilityLabel={t.newFamilyCircle} hitSlop={8}
           style={({ pressed }) => droid
             ? { width: 44, height: 44, borderRadius: 22, marginEnd: -10, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' }
@@ -372,8 +372,7 @@ function MemoryEmpty({ noCircles, circles = [], onChanged }: { noCircles: boolea
                     {admin && (busy === c.id ? <ActivityIndicator color={p.green} /> : (
                       // Centred on its own, as the Settings switches are: iOS 26's wider, flatter switch otherwise sat at the top of the
                       // row and ran into the right edge.
-                      <Switch value={active} onValueChange={v => { void toggle(c, v); }} accessibilityLabel={`${t.agentMode}, ${c.name}`} style={{ alignSelf: 'center' }}
-                        trackColor={{ true: p.brand, false: p.line }} thumbColor="#ffffff" ios_backgroundColor={p.line} />
+                      <AppSwitch value={active} onChange={v => { void toggle(c, v); }} label={`${t.agentMode}, ${c.name}`} style={{ alignSelf: 'center' }} />
                     ))}
                   </View>
                 </View>

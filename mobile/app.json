@@ -44,7 +44,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family."
+          "microphonePermission": "Tamtim uses the microphone for voice calls and to record a voice message you choose to send to your family."
         }
       ],
       "expo-font",
@@ -83,14 +83,14 @@
         {
           "photosPermission": "Tamtim opens your photos only when you choose one to share with your family.",
           "cameraPermission": "Tamtim uses the camera only when you choose to take a photo or video for your family, or to scan a code to link a device.",
-          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family."
+          "microphonePermission": "Tamtim uses the microphone for voice calls and to record a voice message you choose to send to your family."
         }
       ],
       [
         "expo-camera",
         {
           "cameraPermission": "Tamtim uses the camera only when you choose to take a photo or video for your family, or to scan a code to link a device.",
-          "microphonePermission": "Tamtim uses the microphone only to record a voice message you choose to send to your family.",
+          "microphonePermission": "Tamtim uses the microphone for voice calls and to record a voice message you choose to send to your family.",
           "recordAudioAndroid": true
         }
       ],
@@ -107,7 +107,14 @@
         }
       ],
       "expo-notifications",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "microphonePermission": "Tamtim uses the microphone for voice calls and to record a voice message you choose to send to your family."
+        }
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "scheme": "tamtim",
     "backgroundColor": "#ffffff",

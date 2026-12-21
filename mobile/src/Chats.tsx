@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { BackHandler, FlatList, LayoutAnimation, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { BackHandler, FlatList, Keyboard, LayoutAnimation, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { FadeIn as FadeInAnim, FadeOut as FadeOutAnim } from 'react-native-reanimated';
 import { Text, TextInput } from './Text';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -46,6 +46,8 @@ import {
   MenuGroup, MenuItem, SectionLabel, Sheet, SheetRow, Txt, DropMenu,
 } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
+import { openReminders, useReminderCounts } from './RemindersPage';
+import { useCallIn } from './calls';
 
 type Filter = 'all' | 'unread' | 'favourites' | 'groups' | 'family' | 'archived';
 interface Person { id: number; name: string; via: string; chatId: number | null }
@@ -80,6 +82,7 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
   const swipe = useRef<SwipeableMethods>(null);
   const onOpen = (x: Chat) => { if (!closeOpenRow()) openChat(x); };
   const unread = c.unread > 0 || !!c.markedUnread;
+  const callLine = useCallIn(c.id);
   // lastEncrypted (encryption switched off since): this phone's own copy of the newest message when it has one, else the server's newest readable one.
   const enc = c.lastKind === 'encrypted' || (!!c.lastEncrypted && !!dp);
   const kind = enc ? dp?.kind ?? 'encrypted' : c.lastKind;
@@ -90,7 +93,7 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
     : (c.lastText ?? '').startsWith('sys:') ? systemText(c.lastText, meId) : plainText(c.lastText ?? '');   // a notice in words, as the web shows it
   const strong = unread && !c.muted;
   // My own last message says how far it got instead of saying "You:"; in a group, someone else's says whose it is.
-  const mineLast = c.lastKind && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
+  const mineLast = (c.lastKind || (enc && dp)) && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
   const iconKind = !!kind && !!KIND_ICON[kind];
   const row = (
     <Pressable onPress={() => onOpen(c)} onLongPress={() => onMenu(c)} delayLongPress={320}
@@ -121,6 +124,14 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 4, minWidth: 0 }}>
             {typing ? (
               <Txt color="green" numberOfLines={1} style={{ flex: 1, fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{typing}</Txt>
+            ) : callLine ? (
+              // A call ringing or going on in this chat: WhatsApp's green "Voice call · Ringing".
+              <>
+                <View style={{ paddingTop: 2 }}><Icon name="call-out" size={16} color={p.green} /></View>
+                <Txt numberOfLines={1} style={{ flex: 1, fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k), color: p.muted }}>
+                  <Txt style={{ fontSize: Math.round(15 * k), color: p.green, ...font.medium }}>{t.clNoteTitle}</Txt>{` · ${callLine}`}
+                </Txt>
+              </>
             ) : pending ? (
               <>
                 <View style={{ paddingTop: 2 }}><Icon name={pending.failed ? 'alert' : 'clock'} size={16} color={pending.failed ? p.danger : p.muted} label={pending.failed ? t.upl.failed : t.tick.sending} /></View>
@@ -130,7 +141,10 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
             ) : enc && !dp && reading ? (
               // Being read on this phone: a soft line where the words will be, not a lock and "New message".
               <View style={{ marginTop: 5, height: 12, width: '58%', borderRadius: 6, backgroundColor: p.line, opacity: 0.7 }} />
-            ) : !c.lastKind ? (
+            ) : c.lastEncrypted && !c.lastKind && !dp ? (
+              // Only old encrypted messages, and this phone kept none of them: an empty line, never "Say hello" to a chat with a history.
+              <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{' '}</Txt>
+            ) : !c.lastKind && !(enc && dp) ? (
               // Nothing said yet: a one-to-one chat invites the first word (its "2 members" told nobody anything); a group says who is in it.
               <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`}</Txt>
             ) : (
@@ -219,6 +233,7 @@ function rangeDates(r: Range): { from: string; to: string } {
 const hitTime = (s: string) => new Date(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`);
 
 export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnread?: (n: number) => void }) {
+  const reminderCounts = useReminderCounts(true);
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const { me } = useSession();
@@ -348,7 +363,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         const pv = known[i];
         if (pv) first[c.id] = { text: pv.text, kind: pv.kind, userId: pv.userId };
         const stale = !!pv?.at && !!c.lastAt && toDate(c.lastAt).getTime() > toDate(pv.at).getTime() + 1000;
-        if ((!pv && c.lastKind) || stale) behind.push(c);
+        if ((!pv && (c.lastKind || c.lastEncrypted)) || stale) behind.push(c);
       });
       setDevicePreview(cur => keep({ ...cur, ...first }));
       setReadOnce(true);
@@ -436,6 +451,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSel([]); return true; });
     return () => sub.remove();
   }, [sel.length]);
+  // Android: Back leaves a search (its words cleared) before it leaves the app.
+  const searchingNow = !!query;
+  useEffect(() => {
+    if (ios || !searchingNow) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setQuery(''); searchBox.current?.blur(); Keyboard.dismiss(); setSearching(false); return true; });
+    return () => sub.remove();
+  }, [searchingNow]);
   const picked = (list ?? []).filter(c => sel.includes(c.id));
   const onAll = (body: object | ((c: Chat) => object)) => { const cs = picked; setSel([]); setSelecting(false); cs.forEach(c => { void pref(c, typeof body === 'function' ? body(c) : body); }); };
   const leave = (to: 'group' | 'circle' | 'broadcast' | 'join') => { setMore(false); openNewChat(to); };
@@ -461,17 +483,23 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const pendingClear = useRef<Chat | null>(null);
   // Delete chat (one-to-one, as WhatsApp): cleared for me and out of my list until they write again.
   const pendingDelete = useRef<Chat | null>(null);
+  // Asked once, then gone from the list at once; the server clears each for me (one-to-one chats only, as the server allows).
+  const deleteChats = (cs: Chat[]) => {
+    if (!cs.length) return;
+    const title = cs.length === 1 ? t.deleteChatHead.replace('{name}', cs[0].name) : t.deleteChatsHead.replace('{n}', String(cs.length));
+    void askConfirm({ title, body: t.deleteChatBody, ok: t.deleteChatOk, danger: true }).then(async yes => {
+      if (!yes) return;
+      setSel([]); setSelecting(false);
+      const ids = new Set(cs.map(c => c.id));
+      setList(l => l?.filter(c => !ids.has(c.id)) ?? l);
+      const done = await Promise.all(cs.map(c => api(`/circles/${c.id}/delete-chat`, { body: {} }).then(() => true, () => false)));
+      toast(done.every(Boolean) ? t.chatDeletedToast : t.failed);
+      void load();
+    });
+  };
   const afterMenu = () => {
     const del = pendingDelete.current; pendingDelete.current = null;
-    if (del) {
-      void askConfirm({ title: t.deleteChatHead.replace('{name}', del.name), body: t.deleteChatBody, ok: t.deleteChatOk, danger: true }).then(async yes => {
-        if (!yes) return;
-        setList(l => l?.filter(c => c.id !== del.id) ?? l);
-        try { await api(`/circles/${del.id}/delete-chat`, { body: {} }); toast(t.chatDeletedToast); } catch { toast(t.failed); }
-        void load();
-      });
-      return;
-    }
+    if (del) { deleteChats([del]); return; }
     const cl = pendingClear.current; pendingClear.current = null;
     if (cl) {
       void askConfirm({ title: t.priv.clearHead, body: t.priv.clearConfirm, ok: t.priv.clearHistory, danger: true }).then(async yes => {
@@ -561,6 +589,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   // bar with a small "Chats" stays at the top instead of the list running bare under the clock (QA #25).
   const [searching, setSearching] = useState(false);
   const searchMode = ios && (searching || !!query);
+  // While words are typed, the search's own chips (Text, Photo...) replace the list's (All, Unread...) on both phones, as WhatsApp.
+  const hideChips = searchMode || !!query.trim();
   const searchBox = useRef<ComponentRef<typeof TextInput>>(null);
   const setSearchMode = (on: boolean) => { LayoutAnimation.configureNext(LayoutAnimation.create(200, 'easeInEaseOut', 'opacity')); setSearching(on); };
   const cancelSearch = () => { setQuery(''); searchBox.current?.blur(); setSearchMode(false); };
@@ -568,6 +598,20 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   const doneButton = (
     <Pressable onPress={stopSelecting} accessibilityRole="button" hitSlop={10} style={{ minHeight: 34, justifyContent: 'center' }}>
       <Txt weight="bold" style={{ fontSize: 17, color: p.green }}>{t.done}</Txt>
+    </Pressable>
+  );
+  // Reminders (TAM-05): a bell with how many are overdue or waiting to be confirmed.
+  const remindersDue = (reminderCounts?.overdue ?? 0) + (reminderCounts?.suggested ?? 0);
+  const reminderBell = (
+    <Pressable onPress={() => openReminders()} accessibilityRole="button" hitSlop={8}
+      accessibilityLabel={remindersDue ? `${t.rmd.title}, ${remindersDue}` : t.rmd.title}
+      style={({ pressed }) => ({ width: ios ? 34 : 44, height: ios ? 34 : 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+      <Icon name="bell" size={ios ? 24 : 23} color={p.ink} />
+      {remindersDue > 0 && (
+        <View style={{ position: 'absolute', top: ios ? -2 : 4, end: ios ? -4 : 4, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}>
+          <Txt style={{ fontSize: 11, lineHeight: 14, color: '#fff', ...font.bold }}>{remindersDue > 99 ? '99+' : remindersDue}</Txt>
+        </View>
+      )}
     </Pressable>
   );
   const header = (
@@ -578,6 +622,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
             {selecting ? doneButton : <RoundButton icon="more" label={t.moreActions} onPress={() => setMore(true)} />}
             {!selecting && <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              {reminderBell}
               {/* WhatsApp's camera: take the photo first, then choose who gets it. */}
               <Pressable onPress={() => { void shoot(hasCamera() ? 'camera' : 'library'); }} accessibilityRole="button" accessibilityLabel={t.attachCamera} hitSlop={8}
                 style={({ pressed }) => ({ width: 34, height: 34, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
@@ -589,22 +634,21 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginTop: 2 }}>{t.tabChats}</Txt>
         </View>
       ) : sel.length > 0 ? (
-        <View style={{ paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 2 }}>
+        <View style={{ paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', minHeight: 56, gap: 2 }}>
           <BarIcon icon="arrow-back" label={t.back} onPress={() => setSel([])} />
           <Txt weight="medium" style={{ flex: 1, fontSize: 21, marginStart: space.md }}>{sel.length}</Txt>
           <BarIcon icon={picked.every(c => c.pinned) ? 'pin-fill' : 'pin'} label={picked.every(c => c.pinned) ? t.unpin : t.pin} onPress={() => { const un = picked.every(c => c.pinned); onAll({ pinned: !un }); }} />
+          {picked.length > 0 && picked.every(c => c.kind === 'direct' && !c.request) && <BarIcon icon="trash" label={t.deleteChatOk} onPress={() => deleteChats(picked)} />}
           <BarIcon icon="mute" label={picked.every(c => c.muted) ? t.unmute : t.muteChat} onPress={() => { if (picked.every(c => c.muted)) onAll({ muted: false }); else setSelMute(true); }} />
           <BarIcon icon="archive" label={picked.every(c => c.archived) ? t.unarchiveChat : t.archiveChat} onPress={() => { const un = picked.every(c => c.archived); onAll({ archived: !un }); toast(un ? t.chatUnarchived : t.chatArchived); }} />
           <BarIcon icon="more-v" label={t.moreActions} onPress={() => setSelMore(true)} />
         </View>
       ) : (
-        <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', minHeight: 52 }}>
-          <Txt weight="bold" color="green" accessibilityRole="header" style={{ flex: 1, fontSize: 25, lineHeight: 34 }}>{t.appName}</Txt>
-          {/* WhatsApp for Android: the camera, then ⋮. */}
-          <Pressable onPress={() => { void shoot(hasCamera() ? 'camera' : 'library'); }} accessibilityRole="button" accessibilityLabel={t.attachCamera} hitSlop={8}
-            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
-            <Icon name="camera" size={24} color={p.ink} />
-          </Pressable>
+        <View style={{ paddingHorizontal: space.lg, flexDirection: 'row', alignItems: 'center', minHeight: 56 }}>
+          {/* The tab's name, as the other tabs' titles ("Updates", "Family"). */}
+          <Txt weight="regular" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{t.tabChats}</Txt>
+          {reminderBell}
+          {/* WhatsApp for Android now has only ⋮ here (its camera moved to Updates). */}
           <Pressable onPress={() => setMore(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={10}
             style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, marginEnd: -10, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
             <Icon name="more-v" size={24} color={p.ink} />
@@ -612,10 +656,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         </View>
       )}
       <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
-      {!searchMode && <Notices />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+      {!hideChips && <Notices />}
+      <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md }, !ios && { marginTop: -8, marginHorizontal: -4 }]}>
         <View style={{ flex: 1 }}>
-          <SearchPill value={query} onChange={setQuery} placeholder={t.searchChats} inputRef={searchBox} onFocus={() => { if (ios && !searching) setSearchMode(true); }} />
+          <SearchPill value={query} onChange={setQuery} placeholder={t.searchChats} inputRef={searchBox}
+            onFocus={() => { if (ios) { if (!searching) setSearchMode(true); } else setSearching(true); }}
+            onBlur={() => { if (!ios) setSearching(false); }}
+            onBack={!ios && (searching || !!query) ? () => { setQuery(''); searchBox.current?.blur(); Keyboard.dismiss(); setSearching(false); } : undefined} />
         </View>
         {searchMode && (
           <Pressable onPress={cancelSearch} accessibilityRole="button" hitSlop={8}>
@@ -623,13 +670,13 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           </Pressable>
         )}
       </View>
-      {all.length > 0 && !searchMode && (
+      {all.length > 0 && !hideChips && (
         // The row is wider than the screen (more so with larger text): the end gets room so the last chip is never cut
         // at the edge, and a chip that is chosen is scrolled fully into view (#1).
         <ScrollView ref={chipRow as never} onLayout={e => { rowW.current = e.nativeEvent.layout.width; }}
           // In Arabic the row starts at its right end; iOS lays it out from the left, so with "All" chosen it is brought to its start
           // whenever the chips are (re)measured, instead of showing "All" half cut off at the edge.
-          onContentSizeChange={() => { if (isRtl && filter === 'all' && listId === null) chipRow.current?.scrollToEnd({ animated: false }); }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg }} style={{ marginHorizontal: -space.lg }}>
+          onContentSizeChange={() => { if (isRtl && filter === 'all' && listId === null) chipRow.current?.scrollToEnd({ animated: false }); }} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: space.lg }} style={[{ marginHorizontal: -space.lg }, !ios && { marginTop: 12 }]}>
           <Chip label={t.filterAll} onLayout={chipLayout('all')} on={filter === 'all' && listId === null} onPress={() => { setFilter('all'); setListId(null); showChip('all'); }} />
           <Chip label={t.filterUnread} onLayout={chipLayout('unread')} on={filter === 'unread'} count={counts.unread} onPress={() => { setFilter('unread'); setListId(null); showChip('unread'); }} />
           <Chip label={t.filterFavourites} onLayout={chipLayout('favourites')} on={filter === 'favourites'} onPress={() => { setFilter('favourites'); setListId(null); showChip('favourites'); }} />
@@ -638,8 +685,9 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
           {filter === 'archived' && <Chip label={t.archivedChats} onLayout={chipLayout('archived')} on={filter === 'archived'} onPress={() => { setFilter('archived'); setListId(null); showChip('archived'); }} />}
           {lists.map(l => <Chip key={l.id} label={l.name} on={listId === l.id} onPress={() => { setFilter('all'); setListId(listId === l.id ? null : l.id); }} />)}
           <Pressable onPress={() => setListsOpen(true)} accessibilityRole="button" accessibilityLabel={t.lists.manage} hitSlop={4}
-            style={{ height: 36, width: 44, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: p.fill }}>
-            <Icon name="plus" size={18} color={p.muted} />
+            style={ios ? { height: 36, width: 44, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: p.fill }
+              : { height: 32, width: 36, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: p.chipLine }}>
+            <Icon name="plus" size={ios ? 18 : 20} color={p.muted} />
           </Pressable>
         </ScrollView>
       )}
@@ -664,7 +712,8 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
 
 
   return (
-    <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top + space.sm }}>
+    // Android: WhatsApp's 56 dp bar starts right under the status bar.
+    <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top + (ios ? space.sm : 0) }}>
       {ios && compact && !searchMode && (
         <Reanimated.View entering={FadeInAnim.duration(150)} exiting={FadeOutAnim.duration(150)}
           style={{ position: 'absolute', top: 0, start: 0, end: 0, zIndex: 10, paddingTop: inset.top, height: inset.top + 50, paddingHorizontal: space.lg,
@@ -774,6 +823,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         ...(picked.some(c => c.unread > 0 || c.markedUnread) ? [] : [{ label: t.markUnread, onPress: () => onAll({ markedUnread: true }) }]),
         { label: picked.every(c => c.favourite) ? t.removeFavourite : t.addFavourite, onPress: () => { const un = picked.every(c => c.favourite); onAll({ favourite: !un }); } },
         ...(picked.length === 1 ? [{ label: picked[0].locked ? t.priv.unlockChat : t.priv.lockChat, onPress: () => { const c = picked[0]; setSel([]); pendingLock.current = c; afterMenu(); } }] : []),
+        ...(picked.length < all.length ? [{ label: t.selectAll, onPress: () => setSel(all.map(c => c.id)) }] : []),
       ]} />}
       {(
         <Sheet open={selMute} onClose={() => setSelMute(false)} title={t.muteChat}>
@@ -917,9 +967,10 @@ export function FeatureList() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingStart: space.lg },
+  // Android: WhatsApp's 76-high row, the photo 10 in from the edge and the name at 72 (measured on the phone).
+  row: { flexDirection: 'row', alignItems: 'center', gap: ios ? 14 : 10, paddingStart: ios ? space.lg : 10 },
   // The divider runs from the text to the edge, under the avatar's neighbour, as the big messengers draw it.
-  rowBody: { flex: 1, minWidth: 0, gap: 2, minHeight: ios ? 76 : 70, justifyContent: 'center', paddingVertical: 9, paddingEnd: space.lg },
+  rowBody: { flex: 1, minWidth: 0, gap: 2, minHeight: 76, justifyContent: 'center', paddingVertical: 9, paddingEnd: space.lg },
   line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   badge: { minWidth: 21, height: 21, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
 });
@@ -938,15 +989,20 @@ function RoundButton({ icon, label, onPress, brand }: { icon: IconName; label: s
 }
 
 /** The search field the way a phone draws it: a soft filled pill, no outline until it is in use. */
-function SearchPill({ value, onChange, placeholder, inputRef, onFocus }: { value: string; onChange: (v: string) => void; placeholder: string; inputRef?: React.Ref<ComponentRef<typeof TextInput>>; onFocus?: () => void }) {
+function SearchPill({ value, onChange, placeholder, inputRef, onFocus, onBlur, onBack }: { value: string; onChange: (v: string) => void; placeholder: string; inputRef?: React.Ref<ComponentRef<typeof TextInput>>; onFocus?: () => void; onBlur?: () => void;
+  /** Android, while searching: the search's own ← (WhatsApp for Android puts it where the magnifier was). */ onBack?: () => void }) {
   const p = usePalette();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: ios ? 40 : 50, paddingHorizontal: ios ? space.md : space.lg, borderRadius: ios ? 12 : 25,
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: ios ? space.sm : 16, height: ios ? 40 : 48, paddingHorizontal: ios ? space.md : space.lg, borderRadius: ios ? 12 : 24,
       backgroundColor: p.fill }}>
-      <Icon name="search" size={18} color={p.muted} />
-      <TextInput ref={inputRef} onFocus={onFocus} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted} returnKeyType="search" autoCorrect={false}
+      {onBack ? (
+        <Pressable onPress={onBack} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10}>
+          <Icon name="arrow-back" size={20} color={p.ink} />
+        </Pressable>
+      ) : <Icon name="search" size={ios ? 18 : 22} color={p.muted} strokeWidth={ios ? undefined : 2.2} />}
+      <TextInput ref={inputRef} onFocus={onFocus} onBlur={onBlur} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted} returnKeyType="search" autoCorrect={false}
         accessibilityLabel={placeholder}
-        style={{ flex: 1, height: '100%', paddingVertical: 0, fontSize: ios ? 17 : 16, color: p.ink, ...font.regular, textAlign: isRtl ? 'right' : 'left' }} />
+        style={{ flex: 1, height: '100%', paddingVertical: 0, fontSize: 17, color: p.ink, ...font.regular, textAlign: isRtl ? 'right' : 'left' }} />
       {!!value && (
         <Pressable onPress={() => onChange('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={8}
           style={{ width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: p.muted + '55' }}>

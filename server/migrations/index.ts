@@ -43,6 +43,7 @@ import { directRequestsThrough } from './0041_direct_requests_through.ts';
 import { e2eeGroupInfo } from './0042_e2ee_group_info.ts';
 import { chatDeleted } from './0043_chat_deleted.ts';
 import { statusMore } from './0044_status_more.ts';
+import { remindersCalls } from './0045_reminders_calls.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -95,6 +96,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 42, name: 'e2ee_group_info', up: e2eeGroupInfo },
   { version: 43, name: 'chat_deleted', up: chatDeleted },
   { version: 44, name: 'status_more', up: statusMore, transactional: false },   // rebuilds statuses with foreign keys off (it manages its own transaction)
+  { version: 45, name: 'reminders_calls', up: remindersCalls },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

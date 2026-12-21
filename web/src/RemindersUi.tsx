@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useI18n, intlLocale, fill } from './i18n';
 import { Dialog, SheetHead } from './Dialog';
 import { Icon } from './icons';
+import { serverReminders } from './reminderSync';
+import { api } from './api';
+import { live } from './live';
+import type { ServerReminder } from './reminderViews';
 import { forget, presets, readReminders, split, useReminders, JUMP_KEY, JUMP_EVENT, type Reminder } from './reminders';
 
 const when = (at: number, lang: string) => new Date(at).toLocaleString(intlLocale(lang), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -14,6 +18,8 @@ export function RemindSheet({ current, onClose, onPick, onClear }: { current?: R
   const now = useMemo(() => new Date(), []);
   const [custom, setCustom] = useState(() => localValue(new Date(now.getTime() + 3600_000)));
   const [error, setError] = useState('');
+  const [onServer, setOnServer] = useState<boolean | null>(null);   // "kept on this device only" is said only when it is true
+  useEffect(() => { void serverReminders().then(setOnServer); }, []);
   const choose = () => {
     const at = new Date(custom).getTime();
     if (!Number.isFinite(at) || at <= Date.now()) { setError(t.rem.past); return; }
@@ -22,7 +28,7 @@ export function RemindSheet({ current, onClose, onPick, onClear }: { current?: R
   return (
     <Dialog onClose={onClose} label={t.rem.title}>
       <SheetHead title={t.rem.title} onClose={onClose} />
-      <p className="text-body text-muted mt-2">{t.rem.note}</p>
+      {onServer === false && <p className="text-body text-muted mt-2">{t.rem.note}</p>}
       {current && (
         <p className="mt-3 text-body rounded-xl bg-green-soft text-green px-3 py-2 flex items-center gap-2">
           <Icon name="clock" className="w-4 h-4 shrink-0" /><span className="flex-1">{fill(t.rem.at, { when: when(current.at, lang) })}</span>
@@ -79,6 +85,16 @@ export function ReminderAlarm({ meId, onOpen }: { meId: number; onOpen: (circleI
     document.addEventListener('visibilitychange', onShow);
     return () => { if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', onShow); };
   }, [list, meId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // A server reminder came due (TAM-04): the server says which; ring it here too. A closed tab gets the server's push instead.
+  useEffect(() => live.on(f => {
+    if (f.t !== 'reminder_due') return;
+    void api<ServerReminder[]>('/reminders?view=all').then(list => {
+      const r = list.find(x => String(x.id) === String(f.id));
+      if (!r) return;
+      const card: Reminder = { id: `s:${r.id}`, circleId: r.circleId ?? 0, messageId: r.messageId ?? 0, chat: r.title, at: Date.parse(r.snoozedUntil ?? r.dueAt), created: 0 };
+      setRinging(prev => prev.some(p => p.id === card.id) ? prev : [...prev, card]);
+    }).catch(() => {});
+  }), []);
   if (!ringing.length) return null;
   const drop = (id: string) => setRinging(prev => prev.filter(r => r.id !== id));
   return (
@@ -90,7 +106,7 @@ export function ReminderAlarm({ meId, onOpen }: { meId: number; onOpen: (circleI
             <b className="block text-body">{t.rem.ringing}</b>
             <span className="block text-body text-muted truncate"><bdi>{r.chat}</bdi> · <span dir="auto">{when(r.at, lang)}</span></span>
           </span>
-          <button className="btn btn-primary !px-3 !py-1.5 text-body" onClick={() => { drop(r.id); try { sessionStorage.setItem(JUMP_KEY, String(r.messageId)); } catch { /* opens the chat, without the jump */ } onOpen(r.circleId); window.dispatchEvent(new Event(JUMP_EVENT)); }}>{t.rem.open}</button>
+          <button className="btn btn-primary !px-3 !py-1.5 text-body" onClick={() => { drop(r.id); if (!r.circleId) { location.hash = '#/reminders'; return; } if (r.messageId) { try { sessionStorage.setItem(JUMP_KEY, String(r.messageId)); } catch { /* opens the chat, without the jump */ } } onOpen(r.circleId); window.dispatchEvent(new Event(JUMP_EVENT)); }}>{t.rem.open}</button>
           <button aria-label={t.rem.dismiss} title={t.rem.dismiss} className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:bg-green-soft hover:text-green" onClick={() => drop(r.id)}><Icon name="x" className="w-4 h-4" /></button>
         </div>
       ))}

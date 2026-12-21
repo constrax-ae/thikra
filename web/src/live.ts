@@ -19,9 +19,12 @@ function connect() {
   let sock: WebSocket;
   try { sock = new WebSocket(url); } catch { return schedule(); }
   ws = sock;
-  sock.onopen = () => { retry = 0; open = true; joined.clear(); sendVisible(); emit({ t: 'open' }); };
-  sock.onmessage = ev => { try { emit(JSON.parse(String(ev.data))); } catch { /* ignore a bad frame */ } };
+  // Each handler acts only for the socket that is current: after a quick stop/start (signing out and in) the old socket's
+  // late close would otherwise drop the new one, and its open would mark a still-connecting one as open (send() then throws).
+  sock.onopen = () => { if (ws !== sock) return; retry = 0; open = true; joined.clear(); sendVisible(); emit({ t: 'open' }); };
+  sock.onmessage = ev => { if (ws !== sock) return; try { emit(JSON.parse(String(ev.data))); } catch { /* ignore a bad frame */ } };
   sock.onclose = () => {
+    if (ws !== sock) return;
     const was = open;
     ws = null; open = false; joined.clear();
     if (was) emit({ t: 'close' });
@@ -54,12 +57,12 @@ export const live = {
    * Idempotent per socket; while the socket is down it does nothing and the server's connect-time join covers it.
    */
   join(ids: number[]) {
-    if (!ws || !open) return;
+    if (!ws || !open || ws.readyState !== WebSocket.OPEN) return;
     for (const id of ids) if (!joined.has(id)) { joined.add(id); ws.send(JSON.stringify({ t: 'join', circle: id })); }
   },
   /** true if the frame went out on the socket; false means the caller must use HTTP. */
   send(f: Frame) {
-    if (!ws || !open) return false;
+    if (!ws || !open || ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(f));
     return true;
   },
@@ -71,7 +74,7 @@ export const live = {
 
 // Tell the server whether the app is on screen, so it does not send a notification for what you are already looking at.
 const isShown = () => typeof document !== 'undefined' && !document.hidden && document.hasFocus();
-function sendVisible() { if (ws && open) ws.send(JSON.stringify({ t: 'visible', on: isShown() })); }
+function sendVisible() { if (ws && open && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'visible', on: isShown() })); }
 if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', sendVisible);
   window.addEventListener('focus', sendVisible);

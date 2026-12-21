@@ -15,10 +15,10 @@ const wide = (label: string) => `\u2002${label}\u2002`;
 export const unstable_settings = { initialRouteName: 'index' };
 
 // Route name ↔ tab. The chat list is the index route, so tamtim:// opens on it.
-const tabOf: Record<string, Tab> = { index: 'chats', updates: 'updates', memory: 'family', you: 'settings' };
-const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', family: 'memory', settings: 'you' };
+const tabOf: Record<string, Tab> = { index: 'chats', updates: 'updates', memory: 'family', memories: 'memories', you: 'settings' };
+const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', family: 'memory', memories: 'memories', settings: 'you' };
 
-/** The three tabs, drawn with the app's own bar, with a quick cross-fade between them. */
+/** Android: the same five tabs as the iPhone, drawn with the app's own bar, with a quick cross-fade between them. */
 export default function TabsLayout() {
   const p = usePalette();
   const { unread, me } = useSession();
@@ -63,17 +63,15 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{ headerShown: false, animation: 'fade', sceneStyle: { backgroundColor: p.paper } }}
-      // On Android, Settings is a page behind the chat list's ⋮ (as in WhatsApp), so it has a back arrow and no bar.
-      tabBar={({ state, navigateToTab }) => Platform.OS === 'android' && state.routes[state.index].name === 'you' ? null : (
-        <TabBar tab={tabOf[state.routes[state.index].name] ?? 'chats'} unread={unread} newStatus={newStatus}
+      tabBar={({ state, navigateToTab }) => (
+        <TabBar tab={tabOf[state.routes[state.index].name] ?? 'chats'} unread={unread} newStatus={newStatus} me={me}
           onPick={t => { const r = state.routes.find(x => x.name === routeOf[t]); if (r) navigateToTab(r.key); }} />
       )}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="updates" />
       <Tabs.Screen name="memory" options={{ sceneStyle: { backgroundColor: p.inset } }} />
+      <Tabs.Screen name="memories" options={{ sceneStyle: { backgroundColor: p.inset } }} />
       <Tabs.Screen name="you" options={{ sceneStyle: { backgroundColor: p.inset } }} />
-      {/* The iPhone's Memory tab; on Android the timeline sits on the Family tab. */}
-      <Tabs.Screen name="memories" options={{ href: null }} />
     </Tabs>
   );
 }

@@ -17,6 +17,8 @@ import { PinGate, useLock } from './Privacy';
 import { deviceLock } from './lock';
 import { ListsDialog, load as loadLists, type ChatListRow } from './Lists';
 import { Menu } from './Menu';
+import { askConfirm } from './confirm';
+import { InviteNumber } from './InviteNumber';
 import { keptReader, onChatChange, openDirect, useE2ee } from './e2ee';
 import { JUMP_KEY } from './reminders';
 import { ChatTypeBadge } from './E2eeUi';
@@ -68,6 +70,8 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   const { t, lang } = useI18n();
   // The list as it was last time, kept on this device, so it is on screen the moment the page opens (as WhatsApp), then brought up to date.
   const [list, setList] = useState<CircleSummary[] | null>(savedList);
+  const [meId, setMeId] = useState<number | null>(null);   // a call notice reads per side ("Voice call · No answer" for my own call)
+  useEffect(() => { api<{ id: number }>('/me').then(m => setMeId(m.id)).catch(() => {}); }, []);
   const firstRows = useRef<Set<number> | null>(null);   // the rows on screen at the start do not slide in; only a chat that arrives later does
   if (list && !firstRows.current) firstRows.current = new Set(list.map(c => c.id));
   const [filter, setFilter] = useState<Filter>('all');
@@ -193,6 +197,9 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
   useEffect(() => { api<Person[]>('/people').then(setPeople).catch(() => {}); }, [list?.length]);
 
   const fail = (e: unknown) => setError(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic);
+  // A number that is not on Tamtim: offer to invite it (TAM-02) instead of a dead end.
+  const [notOn, setNotOn] = useState<string | null>(null);
+  const failNumber = (e: unknown, phone: string) => { if (e instanceof ApiError && e.code === 'user_not_found') { setError(''); setNotOn(phone); } else fail(e); };
   // A locked chat is not in the main list, the filters or the search: it lives only under "Locked chats", behind the PIN of this device.
   const lockedChats = (list ?? []).filter(c => c.locked);
   // A message request is not in the main list either, so a stranger cannot push a chat into it: it waits under "Message requests".
@@ -241,11 +248,25 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
     try { await api(`/circles/${c.id}/prefs`, { method: 'PATCH', body }); await load(); } catch (e) { fail(e); }
   }
 
+  /** WhatsApp's "Delete chat", one-to-one only: cleared for me and out of my list until the next message. */
+  async function deleteChat(c: CircleSummary) {
+    setMenu(null); setError('');
+    if (!(await askConfirm(`${t.deleteChatHead.replace('{name}', c.name)} ${t.deleteChatBody}`, { confirmLabel: t.deleteChatOk, danger: true }))) return;
+    try {
+      await api(`/circles/${c.id}/delete-chat`, { body: {} });
+      if (activeId === c.id) location.hash = '/';
+      await load();
+    } catch (e) { fail(e); }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setError('');
     try {
       let r: { id: number };
-      if (sheet === 'chat') r = await openDirect({ phone: withCountry(field, lang) });
+      if (sheet === 'chat') {
+        const phone = withCountry(field, lang);
+        try { r = await openDirect({ phone }); } catch (err) { failNumber(err, phone); return; }
+      }
       else if (sheet === 'join') r = await api('/circles/join', { body: { code: field.trim() } });
       else {
         // With encryption on, a group is private (encrypted) and a family circle is readable by the server: chosen here, once, never changed.
@@ -284,7 +305,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
     if (!c.lastKind && c.kind === 'direct') return null;
     if (!c.lastKind) return <>{c.members === 1 ? t.oneMember : memberCount(c.members, lang, t.members)}</>;
     const word = KIND_WORD(c.lastKind);
-    const body = c.lastKind === 'deleted' ? word : (c.lastText.startsWith('sys:') ? systemText(c.lastText, t) : plainText(c.lastText)) || word;
+    const body = c.lastKind === 'deleted' ? word : (c.lastText.startsWith('sys:') ? systemText(c.lastText, t, meId) : plainText(c.lastText)) || word;
     const who = c.lastFromMe ? t.youLabel : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
     const ic = KIND_ICON[c.lastKind];
     return (
@@ -479,10 +500,13 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
             <ul className="wa-list">
               {start('chats', t.messageNumber.replace('{n}', newQ.trim()), async () => {
                 setError('');
-                try { const r = await openDirect({ phone: withCountry(newQ, lang) }); setSheet(null); setNewQ(''); await load(); onOpen(r.id); } catch (e) { fail(e); }
+                const phone = withCountry(newQ, lang);
+                try { const r = await openDirect({ phone }); setSheet(null); setNewQ(''); await load(); onOpen(r.id); } catch (e) { failNumber(e, phone); }
               })}
             </ul>
           )}
+          {asPhone && notOn && notOn === withCountry(newQ, lang) && <InviteNumber phone={notOn} />}
+          {asPhone && error && <p role="alert" className="px-4 py-2 text-body text-danger">{error}</p>}
           {/* People in name order under a letter each, as WhatsApp lists contacts; a name that does not start with a letter goes under "#". */}
           {asPhone && found.length === 0 ? null : found.length === 0
             ? <p className="px-4 py-6 text-preview text-muted text-center">{t.noResults}</p>
@@ -791,6 +815,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
           ] },
           'sep',
           { icon: 'lock', label: t.priv.lockChat, onSelect: () => { const c = menu.c; setMenu(null); if (lock.unlocked) pref(c, { locked: true }); else setLocking(c); } },
+          ...(menu.c.kind === 'direct' ? [{ icon: 'trash' as const, label: t.deleteChatOk, danger: true, onSelect: () => void deleteChat(menu.c) }] : []),
         ]} />
       )}
       {/* The header's overflow: the places the rail also reaches, for anyone who looks here first. */}
@@ -798,6 +823,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
         <Menu at={hubMenu} align="end" onClose={() => setHubMenu(null)} label={t.chatOptions} items={[
           { icon: 'group', label: t.newGroup, onSelect: () => openSheet('group') },
           { icon: 'heart', label: t.newFamilyCircle, onSelect: () => openSheet('circle') },
+          { icon: 'bell', label: t.rm.title, onSelect: () => { location.hash = '#/reminders'; } },
           { icon: 'star', label: t.rowStarred, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:panel', { detail: 'starred' })) },
           { icon: 'megaphone', label: t.priv.broadcast, onSelect: () => window.dispatchEvent(new CustomEvent('thikra:panel', { detail: 'broadcast' })) },
           { icon: 'archive', label: t.archivedChats, onSelect: () => setFilter('archived') },
@@ -873,6 +899,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
               {e2on && sheet === 'group' && <><p className="text-preview text-muted flex items-start gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 mt-0.5 shrink-0" />{t.e2ee.optGroupHelp}</p><p className="text-preview text-muted">{t.e2ee.notAudited}</p><p className="text-preview text-muted">{t.e2ee.lostWarn}</p></>}
               {e2on && sheet === 'chat' && <><p className="text-preview text-muted flex items-start gap-1.5"><Icon name="lock" className="w-3.5 h-3.5 mt-0.5 shrink-0" />{t.e2ee.optDirectHelp}</p><p className="text-preview text-muted">{t.e2ee.notAudited}</p><p className="text-preview text-muted">{t.e2ee.lostWarn}</p></>}
               {error && <p role="alert" className="text-body text-danger">{error}</p>}
+              {sheet === 'chat' && notOn && notOn === withCountry(field, lang) && <div className="-mx-4"><InviteNumber phone={notOn} /></div>}
               {/* WhatsApp's dialog buttons: at the bottom on the end side, the way out first and the action last. */}
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" className="btn btn-ghost !px-5" onClick={() => setSheet('new')}>{t.back}</button>

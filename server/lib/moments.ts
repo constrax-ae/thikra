@@ -10,6 +10,7 @@ import { today } from '../app.ts';
 import { storeMentions } from './polls.ts';
 import { attachLinkPreview, storeCard, type CardType } from './cards.ts';
 import { EncryptedChat, isEncrypted } from './e2ee.ts';
+import { suggestFromMessage } from './reminders.ts';
 
 // ---- moments and conflicts ----------------------------------------------------------
 // The agent never writes in the chat. Conflicts are recorded in the archive only, hidden for 24h
@@ -72,6 +73,7 @@ export function afterMessage(circleId: number, userId: number, text: string, mes
     settleConflicts(circleId);
     if (isReconciliation(text) && reconcile(circleId, userId)) return;
     detectAndRecord(circleId);
+    if (messageId) suggestFromMessage(circleId, userId, text, messageId);   // a reminder to offer, if it names a time (TAM-03)
   } catch (e) {
     console.error('[moments]', e); // a failure here must never block sending a message
   }

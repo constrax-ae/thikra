@@ -18,6 +18,7 @@ const light = {
   fill: '#f7f5f3',         // surface-emphasized: search box, fields, quiet buttons inside a card
   pressed: '#f0eeec',      // surface-highlight: a row under the finger
   line: '#e5e5e5',         // lines-divider
+  chipLine: '#cfd1d3',     // the edge of a filter chip (WhatsApp for Android draws them outlined)
   ink: '#0a0a0a',          // content-default
   muted: '#666666',        // content-deemphasized
   green: '#1b8755',        // content-action-emphasized
@@ -43,7 +44,7 @@ const light = {
 };
 
 const dark: typeof light = {
-  paper: '#0a0a0a', inset: '#0a0a0a', card: '#161717', menu: '#242626', bar: '#1d1f1f', fill: '#242626', pressed: '#242626', line: '#2d2e2e',
+  paper: '#0a0a0a', inset: '#0a0a0a', card: '#161717', menu: '#242626', bar: '#1d1f1f', fill: '#242626', pressed: '#242626', line: '#2d2e2e', chipLine: '#3b3d3d',
   ink: '#fafafa', muted: '#959393',
   green: '#21c063', greenSoft: '#103529', onSoft: '#d9fdd3', brand: '#21c063', onBrand: '#0a0a0a', deep: '#103529',
   mutedFill: '#424445',
@@ -65,7 +66,8 @@ export type Palette = typeof light;
  * draws grouped pages; WhatsApp for Android has no grey pages, every screen is plain white with lines between its parts.
  * So on Android the inset page is the plain one, and every screen there has the same background. Dark is one colour already.
  */
-const androidLight: Palette = { ...light, inset: light.paper };
+// WhatsApp for Android's grey for second lines, times and icons (measured on the phone: #5b6368).
+const androidLight: Palette = { ...light, inset: light.paper, muted: '#5b6368' };
 const lightHere = Platform.OS === 'android' ? androidLight : light;
 
 /**

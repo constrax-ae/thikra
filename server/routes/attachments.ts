@@ -49,7 +49,7 @@ app.post('/api/circles/:id/attachments', async c => {
   const uploads = direct.length ? direct : resumed;
   if (!uploads.length || uploads.length > (once ? 1 : MAX_FILES)) return c.json({ error: 'invalid_attachment' }, 400);
   // Check everything before storing anything: a bad file means no message and no stray blobs.
-  const checked: Array<{ buf: Buffer; sn: Sniffed; name: string; w: number | null; h: number | null; thumb: { buf: Buffer; mime: string } | null }> = [];
+  const checked: Array<{ buf: Buffer; sn: Sniffed; name: string; w: number | null; h: number | null; ms: number | null; thumb: { buf: Buffer; mime: string } | null }> = [];
   for (let i = 0; i < uploads.length; i++) {
     const f = uploads[i];
     const name = cleanName(f.name);
@@ -77,7 +77,10 @@ app.post('/api/circles/:id/attachments', async c => {
     }
     const dim = (v: unknown) => { const n = Number(list(v)[i]); return Number.isInteger(n) && n > 0 && n <= 20000 ? n : null; };
     if (once && !(sn.family === 'image' && sn.inline) && sn.family !== 'video') return c.json({ error: 'invalid_attachment' }, 400);   // only photos and videos can be view-once
-    checked.push({ buf, sn, name, w: dim(form.w), h: dim(form.h), thumb });
+    // A video's length as the sender's phone read it (shown on the bubble, as WhatsApp does); up to three hours, videos only.
+    const msRaw = Number(list(form.duration)[i]);
+    const ms = sn.family === 'video' && Number.isInteger(msRaw) && msRaw > 0 && msRaw <= 3 * 3600_000 ? msRaw : null;
+    checked.push({ buf, sn, name, w: dim(form.w), h: dim(form.h), ms, thumb });
   }
 
   const sent = insertMessage({ circleId: a.circleId, userId: a.user.id, kind: 'text', body: caption, clientMsgId: cmid, replyTo, viewOnce: once });
@@ -88,8 +91,8 @@ app.post('/api/circles/:id/attachments', async c => {
     const { hash, size } = await store(f.buf);
     const kind = f.sn.family === 'image' && f.sn.inline ? 'image' : f.sn.family === 'video' ? 'video' : 'file';
     const mid = Number(run(
-      'INSERT INTO media (circle_id, message_id, uploader_id, blob_hash, kind, mime, size, name, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      a.circleId, sent.id, a.user.id, hash, kind, f.sn.mime, size, f.name, f.w, f.h).lastInsertRowid);
+      'INSERT INTO media (circle_id, message_id, uploader_id, blob_hash, kind, mime, size, name, width, height, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      a.circleId, sent.id, a.user.id, hash, kind, f.sn.mime, size, f.name, f.w, f.h, kind === 'video' ? f.ms : null).lastInsertRowid);
     if (f.thumb) {
       const th = await store(f.thumb.buf);
       run("INSERT INTO media (circle_id, message_id, uploader_id, blob_hash, kind, mime, size, thumb_of) VALUES (?, ?, ?, ?, 'thumb', ?, ?, ?)",

@@ -1,37 +1,62 @@
-// Voice calls (trial), the browser side: signalling over the live socket, one RTCPeerConnection, the call sheet.
+// Voice calls, the browser side: signalling over plain HTTP (callSignal.ts; tamtim.com refuses WebSockets), one RTCPeerConnection, the call window.
 // The voice goes straight between the two browsers (WebRTC, encrypted by DTLS-SRTP); our server only relays the set-up messages.
 // Design and limits: docs/superpowers/specs/2026-11-19-calls-design.md. Rings only while this page is open.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+//
+// The window works as WhatsApp Web's: a small dark card that floats over the app and can be dragged anywhere, with the
+// person's face, the state ("Calling…", "Ringing…", the timer) and one row of controls; the corner button opens it large,
+// with reactions. Before the browser's own microphone question, a dimmed screen points at it ("Allow microphone").
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api } from './api';
-import { live } from './live';
+import { calls } from './callSignal';
 import { useI18n } from './i18n';
 import { Icon } from './icons';
 import { PersonAvatar } from './Groups';
+import { EmojiTab } from './EmojiTab';
 import { clock, endKey, gradeQuality, readQuality, safetyCode, type Quality, type StatsMark } from './calls';
 
-type Phase = 'idle' | 'incoming' | 'calling' | 'connecting' | 'active';
-interface Ui { phase: Phase; call: string; circle: number; name: string; answered: boolean; /** The other person, for their face. */ peer?: { id: number; avatarAt?: string | null } | null }
+type Phase = 'idle' | 'incoming' | 'calling' | 'connecting' | 'active' | 'ended';
+type Peer = { id: number; avatarAt?: string | null } | null;
+interface Ui {
+  phase: Phase; call: string; circle: number; name: string; answered: boolean;
+  /** The other person, for their face. */ peer?: Peer;
+  /** The offer has gone out: the other side is ringing. */ rung?: boolean;
+  /** Why the call ended (phase 'ended'); `ok` when it simply ended after talking. */ note?: string; ok?: boolean;
+}
 const IDLE: Ui = { phase: 'idle', call: '', circle: 0, name: '', answered: false };
-interface Ctx { start(circle: number, name: string, peer?: { id: number; avatarAt?: string | null } | null): void; busy: boolean }
+interface Ctx { start(circle: number, name: string, peer?: Peer): void; busy: boolean }
 const CallCtx = createContext<Ctx>({ start: () => {}, busy: false });
 export const useCalls = () => useContext(CallCtx);
 
 const newId = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+/** The quick reactions of the large window, as WhatsApp's. */
+const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
-/** A soft two-tone ring made with the browser's audio engine (no file to download). Returns the stop function. */
-function ring(): () => void {
+/** A soft repeating tone made with the browser's audio engine (no file to download). Returns the stop function.
+ *  Incoming: a two-second ring. Outgoing (the caller hears it while the other side rings): a lower, longer tone. */
+function ring(kind: 'in' | 'out' = 'in'): () => void {
   try {
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     ctx.resume?.().catch(() => {});
     const beep = () => {
       const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 440; g.gain.setValueAtTime(0.0001, ctx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.9);
-      o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 1);
+      o.frequency.value = kind === 'in' ? 440 : 425; g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      const peak = kind === 'in' ? 0.15 : 0.06, len = kind === 'in' ? 0.9 : 1.4;
+      g.gain.exponentialRampToValueAtTime(peak, ctx.currentTime + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + len);
+      o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + len + 0.1);
     };
-    beep(); const iv = setInterval(beep, 2200);
+    beep(); const iv = setInterval(beep, kind === 'in' ? 2200 : 4000);
     return () => { clearInterval(iv); ctx.close().catch(() => {}); };
   } catch { return () => {}; }
+}
+
+interface Float { id: number; e: string; mine: boolean; x: number }
+
+/** Whether the microphone is already allowed ('granted'), will be asked ('prompt'), refused, or unknown (some browsers do not say; never waits long). */
+async function micPermission(): Promise<string> {
+  try {
+    const q = navigator.permissions.query({ name: 'microphone' as PermissionName }).then(r => r.state as string);
+    return await Promise.race([q, new Promise<string>(r => setTimeout(() => r('unknown'), 400))]);
+  } catch { return 'unknown'; }
 }
 
 export function CallProvider({ children }: { children: ReactNode }) {
@@ -41,10 +66,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [secs, setSecs] = useState(0);
   const [quality, setQuality] = useState<Quality | null>(null);
   const [code, setCode] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);   // why the last call ended, or why one could not start
+  const [askMic, setAskMic] = useState(false);       // the dimmed "Allow microphone" screen, while the browser asks
+  const [floats, setFloats] = useState<Float[]>([]);   // reactions rising over the face
   const uiRef = useRef(ui);
   const put = useCallback((u: Ui) => { uiRef.current = u; setUi(u); }, []);   // the ref moves at once, so a frame in the same tick sees the new state
   const pc = useRef<RTCPeerConnection | null>(null);
+  const dc = useRef<RTCDataChannel | null>(null);     // straight between the two browsers: reactions
   const stream = useRef<MediaStream | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const pending = useRef<Array<RTCIceCandidateInit | null>>([]);
@@ -52,56 +79,85 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const offerSdp = useRef(''), answerSdp = useRef('');
   const stopRing = useRef<(() => void) | null>(null);
   const turn = useRef(false);
-  const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; guard?: ReturnType<typeof setTimeout>; note?: ReturnType<typeof setTimeout> }>({});
+  const mutedRef = useRef(false);
+  const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; guard?: ReturnType<typeof setTimeout>; ended?: ReturnType<typeof setTimeout> }>({});
 
-  const showNote = useCallback((text: string) => {
-    setNote(text); clearTimeout(timers.current.note);
-    timers.current.note = setTimeout(() => setNote(null), 8000);
-  }, []);
   const noteFor = useCallback((reason: string, name: string) => {
     const k = endKey(reason);
     if (k === 'failed' && !turn.current) return t.calls.noTurn;
     return ((t.calls as Record<string, string>)[k] ?? t.calls.ended).replace('{name}', name);
   }, [t]);
 
-  /** Close everything of the current call (media, timers, ring). Does not tell the server. */
-  const cleanup = useCallback(() => {
+  /** Close the media of the current call (connection, microphone, timers, ring). Does not tell the server or change the window. */
+  const release = useCallback(() => {
     stopRing.current?.(); stopRing.current = null;
     clearInterval(timers.current.tick); clearInterval(timers.current.stats); clearTimeout(timers.current.guard);
+    dc.current = null;
     pc.current?.close(); pc.current = null;
     stream.current?.getTracks().forEach(x => x.stop()); stream.current = null;
     if (audio.current) audio.current.srcObject = null;
     pending.current = []; remoteSet.current = false; offerSdp.current = ''; answerSdp.current = '';
-    put(IDLE); setMuted(false); setSecs(0); setQuality(null); setCode(null);
+    setMuted(false); mutedRef.current = false; setSecs(0); setQuality(null); setCode(null); setFloats([]); setAskMic(false);
   }, []);
+  const cleanup = useCallback(() => { release(); clearTimeout(timers.current.ended); put(IDLE); }, [release, put]);
 
-  const send = (f: Record<string, unknown> & { t: string }) => live.send(f);
+  /** The call is over: the window stays a moment and says why (with "Call again" when it did not go through). */
+  const endWith = useCallback((note: string, ok = false) => {
+    const u = uiRef.current;
+    if (u.phase === 'idle') return;
+    release();
+    put({ ...u, phase: 'ended', note, ok, rung: false });
+    clearTimeout(timers.current.ended);
+    timers.current.ended = setTimeout(() => { if (uiRef.current.phase === 'ended') put(IDLE); }, ok ? 2500 : 12_000);
+  }, [release, put]);
+
+  const send = (f: Record<string, unknown> & { t: string }, keepalive = false) => calls.send(f, { keepalive });
 
   const finish = useCallback((reason: string) => {
-    const name = uiRef.current.name;
-    cleanup(); showNote(noteFor(reason, name));
-  }, [cleanup, noteFor, showNote]);
+    const u = uiRef.current;
+    const k = endKey(reason);
+    endWith(noteFor(reason, u.name), k === 'ended' && u.answered);
+  }, [endWith, noteFor]);
 
   const hangUp = useCallback((reason?: string) => {
     const u = uiRef.current;
-    if (u.phase === 'idle') return;
+    if (u.phase === 'idle' || u.phase === 'ended') return;
     send({ t: 'call_end', call: u.call, reason });
-    const name = u.name;
+    if (reason === 'failed') return endWith(noteFor('failed', u.name));
     cleanup();
-    if (reason === 'failed') showNote(noteFor('failed', name));
-  }, [cleanup, noteFor, showNote]);
+  }, [cleanup, endWith, noteFor]);
 
-  async function mic(): Promise<MediaStream | null> {
-    if (!navigator.mediaDevices?.getUserMedia) { showNote(t.calls.micUnavailable); return null; }
-    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch (e: any) { showNote(e?.name === 'NotFoundError' ? t.calls.micUnavailable : t.calls.micDenied); return null; }
+  async function mic(deviceId?: string): Promise<MediaStream | null> {
+    if (!navigator.mediaDevices?.getUserMedia) { endWith(t.calls.micUnavailable); return null; }
+    const state = await micPermission();
+    if (state === 'denied') { endWith(t.calls.micDenied); return null; }
+    if (state === 'prompt') setAskMic(true);
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }); }
+    catch (e: any) { endWith(e?.name === 'NotFoundError' ? t.calls.micUnavailable : t.calls.micDenied); return null; }
+    finally { setAskMic(false); }
   }
 
-  async function connection(call: string): Promise<RTCPeerConnection | null> {
-    const cfg = await api<{ iceServers: RTCIceServer[]; turn: boolean }>('/calls/ice').catch(() => null);
-    if (!cfg) { showNote(t.errors.network); return null; }
+  const float = useCallback((e: string, mine: boolean) => {
+    const id = Date.now() + Math.random();
+    setFloats(f => [...f.slice(-11), { id, e, mine, x: Math.round(Math.random() * 60 - 30) }]);
+    setTimeout(() => setFloats(f => f.filter(x => x.id !== id)), 2600);
+  }, []);
+
+  const iceConfig = () => api<{ iceServers: RTCIceServer[]; turn: boolean }>('/calls/ice').catch(() => null);
+  async function connection(call: string, early?: ReturnType<typeof iceConfig>): Promise<RTCPeerConnection | null> {
+    const cfg = await (early ?? iceConfig());
+    if (!cfg) { endWith(t.errors.network); return null; }
     turn.current = cfg.turn;
     const p = new RTCPeerConnection({ iceServers: cfg.iceServers });
+    // A small channel straight between the two browsers, agreed on both sides (id 0), for reactions. A phone that does not
+    // open it simply never sees them; the voice does not depend on it.
+    try {
+      const ch = p.createDataChannel('tamtim', { negotiated: true, id: 0 });
+      ch.onmessage = ev => {
+        try { const m = JSON.parse(String(ev.data)); if (m?.t === 'react' && typeof m.e === 'string' && m.e.length <= 16) float(m.e, false); } catch { /* not ours */ }
+      };
+      dc.current = ch;
+    } catch { /* no data channels here */ }
     p.onicecandidate = e => { send({ t: 'call_ice', call, candidate: e.candidate ? e.candidate.toJSON() : null }); };
     p.ontrack = e => { if (audio.current) { audio.current.srcObject = e.streams[0] ?? new MediaStream([e.track]); audio.current.play().catch(() => {}); } };
     p.onconnectionstatechange = () => {
@@ -115,6 +171,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   function connected() {
     clearTimeout(timers.current.guard);
+    stopRing.current?.(); stopRing.current = null;
     if (uiRef.current.phase === 'active') return;
     put({ ...uiRef.current, phase: 'active' });
     const t0 = Date.now();
@@ -125,42 +182,72 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }, 3000);
   }
   /** A connection that has not come up 25 s after the answer is given up on, with the reason shown. */
-  const guardConnect = () => { clearTimeout(timers.current.guard); timers.current.guard = setTimeout(() => { if (uiRef.current.phase !== 'active' && uiRef.current.phase !== 'idle') hangUp('failed'); }, 25_000); };
+  const guardConnect = () => { clearTimeout(timers.current.guard); timers.current.guard = setTimeout(() => { const ph = uiRef.current.phase; if (ph !== 'active' && ph !== 'idle' && ph !== 'ended') hangUp('failed'); }, 25_000); };
 
-  const start = useCallback(async (circle: number, name: string, peer?: { id: number; avatarAt?: string | null } | null) => {
-    if (uiRef.current.phase !== 'idle') return;
-    setNote(null);
-    if (!live.connected) return showNote(t.calls.notConnected);
+  const start = useCallback(async (circle: number, name: string, peer?: Peer) => {
+    const ph = uiRef.current.phase;
+    if (ph !== 'idle' && ph !== 'ended') return;
+    clearTimeout(timers.current.ended);
     const call = newId();
     put({ phase: 'calling', call, circle, name, answered: false, peer: peer ?? null });
-    const alive = () => uiRef.current.call === call;   // the person may cancel while a permission prompt or a request is still open
+    if (!calls.connected) return endWith(t.calls.notConnected);
+    const alive = () => uiRef.current.call === call && uiRef.current.phase !== 'ended';   // the person may cancel while a permission prompt or a request is still open
+    const ice = iceConfig();   // asked at the same time as the microphone
+    if (await micPermission() === 'granted') {
+      // The microphone is already allowed: ring the other side at once and open the microphone meanwhile (it takes a second or
+      // two on a Mac). The offer carries an empty audio sender; the microphone's track takes its place when it is ready.
+      const micP = mic();
+      const p = await connection(call, ice);
+      if (!p || !alive()) { p?.close(); if (pc.current === p) pc.current = null; micP.then(x => x?.getTracks().forEach(y => y.stop())); return; }
+      const tx = p.addTransceiver('audio', { direction: 'sendrecv' });
+      const offer = await p.createOffer();
+      await p.setLocalDescription(offer);
+      if (!alive()) { micP.then(x => x?.getTracks().forEach(y => y.stop())); return; }
+      offerSdp.current = offer.sdp ?? '';
+      if (!send({ t: 'call_offer', call, circle, sdp: offerSdp.current })) { micP.then(x => x?.getTracks().forEach(y => y.stop())); return endWith(t.calls.notConnected); }
+      put({ ...uiRef.current, rung: true });
+      stopRing.current = ring('out');
+      const s = await micP;
+      if (!s) { send({ t: 'call_end', call }); return; }   // mic() has already said why
+      if (uiRef.current.call !== call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') return s.getTracks().forEach(x => x.stop());
+      stream.current = s;
+      const tr = s.getAudioTracks()[0]!;
+      tr.enabled = !mutedRef.current;
+      await tx.sender.replaceTrack(tr).catch(() => {});
+      (tx.sender as RTCRtpSender & { setStreams?: (...x: MediaStream[]) => void }).setStreams?.(s);
+      return;
+    }
+    // The browser still has to ask: wait for the answer before ringing anyone (the "Allow microphone" screen is up meanwhile).
     const s = await mic();
-    if (!s) return alive() ? put(IDLE) : undefined;
+    if (!s) return;
     if (!alive()) return s.getTracks().forEach(x => x.stop());
     stream.current = s;
-    const p = await connection(call);
-    if (!p || !alive()) { p?.close(); if (pc.current === p) pc.current = null; if (stream.current === s) stream.current = null; s.getTracks().forEach(x => x.stop()); return !p && alive() ? put(IDLE) : undefined; }
+    const p = await connection(call, ice);
+    if (!p || !alive()) { p?.close(); if (pc.current === p) pc.current = null; if (stream.current === s) stream.current = null; s.getTracks().forEach(x => x.stop()); return; }
     s.getTracks().forEach(tr => p.addTrack(tr, s));
     const offer = await p.createOffer();
     await p.setLocalDescription(offer);
     if (!alive()) return;
     offerSdp.current = offer.sdp ?? '';
-    if (!send({ t: 'call_offer', call, circle, sdp: offerSdp.current })) { cleanup(); showNote(t.calls.notConnected); }
-  }, [t, cleanup, showNote]);
+    if (!send({ t: 'call_offer', call, circle, sdp: offerSdp.current })) return endWith(t.calls.notConnected);
+    put({ ...uiRef.current, rung: true });
+    stopRing.current = ring('out');
+  }, [t, endWith, put]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function accept() {
     const u = uiRef.current;
     if (u.phase !== 'incoming') return;
     stopRing.current?.(); stopRing.current = null;
     put({ ...u, phase: 'connecting', answered: true });
-    const alive = () => uiRef.current.call === u.call;   // the caller may give up while we wait for the microphone
+    const alive = () => uiRef.current.call === u.call && uiRef.current.phase === 'connecting';   // the caller may give up while we wait for the microphone
+    const ice = iceConfig();
     const s = await mic();
-    if (!alive()) return s?.getTracks().forEach(x => x.stop());
-    if (!s) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return cleanup(); }
+    if (!s) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return; }
+    if (!alive()) return s.getTracks().forEach(x => x.stop());
     stream.current = s;
-    const p = await connection(u.call);
-    if (!alive()) { p?.close(); if (pc.current === p) pc.current = null; return; }
-    if (!p) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return cleanup(); }
+    const p = await connection(u.call, ice);
+    if (!p) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return; }
+    if (!alive()) { p.close(); if (pc.current === p) pc.current = null; return; }
     s.getTracks().forEach(tr => p.addTrack(tr, s));
     await p.setRemoteDescription({ type: 'offer', sdp: offerSdp.current });
     remoteSet.current = true;
@@ -177,22 +264,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
     for (const c of pending.current.splice(0)) if (c) await p.addIceCandidate(c).catch(() => {});
   }
 
-  // Frames from the server. Kept in a ref-free effect: every handler reads the current call through uiRef.
-  useEffect(() => live.on(f => {
-    if (f.t === 'close') { if (uiRef.current.phase !== 'idle') finish('lost'); return; }
+  // Frames from the server. Every handler reads the current call through uiRef.
+  // The page listens for calls while it is open (signed in): one long-poll request at a time.
+  useEffect(() => { calls.start(); return () => calls.stop(); }, []);
+  useEffect(() => calls.on(f => {
     if (f.t === 'call_incoming') {
-      if (uiRef.current.phase !== 'idle') return;   // the server only rings a free person; this is another tab of ours that is already in a call
+      const ph = uiRef.current.phase;
+      if (ph !== 'idle' && ph !== 'ended') return;   // the server only rings a free person; this is another tab of ours that is already in a call
+      clearTimeout(timers.current.ended);
       offerSdp.current = f.sdp;
-      stopRing.current = ring();
-      setNote(null);
+      stopRing.current = ring('in');
       put({ phase: 'incoming', call: f.call, circle: f.circle, name: f.from?.name ?? '', answered: false, peer: Number.isInteger(f.from?.id) ? { id: f.from.id, avatarAt: f.from.avatarAt ?? null } : null });
       return;
     }
     const u = uiRef.current;
-    if (f.call !== u.call) return;
-    if (f.t === 'call_taken') { if (u.phase === 'incoming' || (u.phase === 'connecting' && !answerSdp.current.length)) { if (u.phase === 'connecting') cleanup(); stopRing.current?.(); stopRing.current = null; put(IDLE); } return; }
+    if (f.call !== u.call || u.phase === 'ended') return;
+    if (f.t === 'call_taken') { if (u.phase === 'incoming' || (u.phase === 'connecting' && !answerSdp.current.length)) cleanup(); return; }
     if (f.t === 'call_end') { if (u.phase !== 'idle') finish(f.reason); return; }
     if (f.t === 'call_answer' && u.phase === 'calling') {
+      stopRing.current?.(); stopRing.current = null;
       answerSdp.current = f.sdp;
       put({ ...u, phase: 'connecting', answered: true });
       const p = pc.current;
@@ -207,86 +297,314 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
   }), [finish, hangUp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Closing the page: the socket drops and the server tells the other side; this just makes it faster.
+  // Closing the page: the server tells the other side when this page stops asking; this just makes it faster.
   useEffect(() => {
-    const bye = () => { const u = uiRef.current; if (u.phase !== 'idle') send({ t: 'call_end', call: u.call }); };
+    const bye = () => { const u = uiRef.current; if (u.phase !== 'idle' && u.phase !== 'ended') send({ t: 'call_end', call: u.call }, true); };
     window.addEventListener('pagehide', bye);
     return () => window.removeEventListener('pagehide', bye);
   }, []);
   useEffect(() => () => { cleanup(); }, [cleanup]);
 
-  const toggleMute = () => { const on = !muted; stream.current?.getAudioTracks().forEach(x => { x.enabled = !on; }); setMuted(on); };
-  const ctx = useMemo(() => ({ start, busy: ui.phase !== 'idle' }), [start, ui.phase]);
-  const c = t.calls;
-  const q = quality ? { good: [c.qGood, 'text-green'], weak: [c.qWeak, 'text-gold-dark'], bad: [c.qBad, 'text-danger'] }[quality] : null;
+  const toggleMute = () => { const on = !muted; stream.current?.getAudioTracks().forEach(x => { x.enabled = !on; }); setMuted(on); mutedRef.current = on; };
+  /** Another microphone in the middle of a call: the new track takes the old one's place without a new offer. */
+  const pickMic = async (id: string) => {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).catch(() => null);
+    if (!s) return;
+    const tr = s.getAudioTracks()[0]!;
+    tr.enabled = !mutedRef.current;
+    const sender = pc.current?.getSenders().find(x => x.track?.kind === 'audio');
+    if (sender) await sender.replaceTrack(tr).catch(() => {});
+    stream.current?.getTracks().forEach(x => x.stop());
+    stream.current = s;
+  };
+  const pickSpeaker = (id: string) => { (audio.current as any)?.setSinkId?.(id).catch?.(() => {}); };
+  const react = (e: string) => {
+    float(e, true);
+    const ch = dc.current;
+    if (ch?.readyState === 'open') { try { ch.send(JSON.stringify({ t: 'react', e })); } catch { /* closing */ } }
+  };
+
+  const ctx = useMemo(() => ({ start, busy: ui.phase !== 'idle' && ui.phase !== 'ended' }), [start, ui.phase]);
 
   return (
     <CallCtx.Provider value={ctx}>
       {children}
       <audio ref={audio} autoPlay playsInline />
-      {note && ui.phase === 'idle' && <div role="alert" className="fixed z-50 inset-x-4 bottom-24 mx-auto max-w-md rounded-xl bg-ink text-paper text-body p-3 shadow-lg flex gap-3 items-start"><span className="flex-1">{note}</span><button className="underline" onClick={() => setNote(null)}>{c.close}</button></div>}
-      {ui.phase !== 'idle' && (() => {
-        const ringing = ui.phase === 'incoming' || ui.phase === 'calling';
-        const status = ui.phase === 'incoming' ? c.incoming : ui.phase === 'calling' ? c.calling : ui.phase === 'connecting' ? c.connecting : clock(secs);
-        // One round control with its word under it, as on a phone's call screen.
-        const ctl = (label: string, icon: Parameters<typeof Icon>[0]['name'], tone: string, onClick: () => void, extra: Record<string, unknown> = {}) => (
-          <div className="flex flex-col items-center gap-2 w-20">
-            <button type="button" aria-label={label} title={label} onClick={onClick} {...extra}
-              className={`w-16 h-16 rounded-full flex items-center justify-center shadow-lg transition-[transform,background-color] duration-[var(--dur-fast)] hover:scale-105 active:scale-95 ${tone}`}>
-              <Icon name={icon} className={`w-7 h-7 ${icon === 'call' && tone.includes('danger') ? 'rotate-[135deg]' : ''}`} />
-            </button>
-            <span className="text-preview text-white/80 select-none">{label}</span>
-          </div>
-        );
-        return (
-          // The whole screen becomes the call (as in every messenger): a deep green backdrop, the person's face in the middle,
-          // the state under their name, and the controls along the bottom. It stays above everything until the call ends.
-          <div role="dialog" aria-modal="true" aria-label={c.title}
-            className="fixed inset-0 z-[70] flex flex-col items-center text-white animate-fade-in select-none"
-            style={{ background: 'radial-gradient(120% 90% at 50% 25%, #2f6b57 0%, #1f4d3f 45%, #12302a 100%)' }}>
-            <div className="w-full flex items-center justify-center gap-2 pt-[max(1.5rem,env(safe-area-inset-top))] text-body text-white/75">
-              <Icon name="lock" className="w-3.5 h-3.5" />{c.title}
-            </div>
-            <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
-              <div className="relative flex items-center justify-center">
-                {ringing && <>
-                  <span aria-hidden className="absolute w-40 h-40 rounded-full bg-white/10 animate-ping [animation-duration:2.2s]" />
-                  <span aria-hidden className="absolute w-52 h-52 rounded-full border border-white/10" />
-                </>}
-                <span className="relative rounded-full ring-4 ring-white/15">
-                  <PersonAvatar id={ui.peer?.id ?? 0} name={ui.name || '?'} avatarAt={ui.peer?.avatarAt} className="w-32 h-32 text-5xl" />
-                </span>
-              </div>
-              <p className="mt-8 text-panel font-bold tracking-tight truncate max-w-full">{ui.name}</p>
-              <p role="status" className="mt-2 text-header text-white/80 tabular-nums" data-testid="call-status">{status}</p>
-              {ui.phase === 'active' && q && <p className="mt-2 inline-flex items-center gap-1.5 text-preview px-2.5 py-1 rounded-full bg-white/10" data-testid="call-quality"><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${quality === 'good' ? 'bg-green-300' : quality === 'weak' ? 'bg-amber-300' : 'bg-red-300'}`} />{q[0]}</p>}
-              {ui.phase === 'incoming' && <p className="mt-3 text-preview text-white/60 max-w-xs">{c.ringNote}</p>}
-              {code && (
-                <div className="mt-6 rounded-2xl bg-white/10 px-4 py-3 max-w-xs">
-                  <p className="text-caption text-white/70">{c.safety}</p>
-                  <p className="font-mono tracking-widest text-header mt-0.5" dir="ltr" data-testid="call-code">{code}</p>
-                  <p className="text-caption text-white/60 mt-1">{c.safetyNote}</p>
-                </div>
-              )}
-            </div>
-            <div className="w-full flex justify-center gap-10 pb-[max(2.5rem,env(safe-area-inset-bottom))] pt-4">
-              {ui.phase === 'incoming' ? (<>
-                {ctl(c.decline, 'call', 'bg-danger text-white', () => hangUp('decline'))}
-                {ctl(c.accept, 'call', 'bg-[#22a06b] text-white', accept, { 'data-testid': 'call-accept' })}
-              </>) : (<>
-                {ui.answered && ctl(muted ? c.unmute : c.mute, muted ? 'mic-off' : 'mic', muted ? 'bg-white text-[#1f4d3f]' : 'bg-white/15 text-white', toggleMute, { 'aria-pressed': muted, 'data-testid': 'call-mute' })}
-                {ctl(ui.phase === 'calling' ? c.cancel : c.hangUp, 'call', 'bg-danger text-white', () => hangUp(), { 'data-testid': 'call-hangup' })}
-              </>)}
-            </div>
-          </div>
-        );
-      })()}
+      {askMic && <AllowMic onOk={() => setAskMic(false)} />}
+      {ui.phase !== 'idle' && (
+        <CallWindow key={ui.call} ui={ui} secs={secs} muted={muted} quality={quality} code={code} floats={floats}
+          onAccept={accept} onDecline={() => hangUp('decline')} onHangUp={() => hangUp()} onMute={toggleMute}
+          onClose={cleanup} onAgain={() => start(ui.circle, ui.name, ui.peer)} onReact={react} onMic={pickMic} onSpeaker={pickSpeaker} />
+      )}
     </CallCtx.Provider>
   );
 }
 
+/** The dimmed screen shown while the browser asks for the microphone: an arrow points up at the browser's question. */
+function AllowMic({ onOk }: { onOk: () => void }) {
+  const { t } = useI18n();
+  const c = t.calls;
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="allow-mic-title" className="fixed inset-0 z-[80] bg-[#0b141a]/85 flex items-center justify-center p-6 animate-fade-in">
+      <div className="flex items-start gap-7 max-w-[680px] text-[#e9edef]">
+        <span aria-hidden className="shrink-0 w-[72px] h-[72px] rounded-full bg-[#2a3236] flex items-center justify-center"><Icon name="arrow-up-left" className="w-7 h-7 rtl:-scale-x-100" /></span>
+        <div>
+          <h2 id="allow-mic-title" className="text-[28px] leading-tight font-normal">{c.allowMic}</h2>
+          <p className="mt-4 text-[17px] leading-relaxed text-[#e9edef]/90">{c.allowMicBody}</p>
+          <button type="button" autoFocus onClick={onOk} className="mt-7 h-[46px] px-7 rounded-full bg-[#21c063] text-[#0b141a] text-[17px] font-medium hover:bg-[#1daa56] transition-colors">{c.ok}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type IconName = Parameters<typeof Icon>[0]['name'];
+
+interface WinProps {
+  ui: Ui; secs: number; muted: boolean; quality: Quality | null; code: string | null; floats: Float[];
+  onAccept(): void; onDecline(): void; onHangUp(): void; onMute(): void; onClose(): void; onAgain(): void;
+  onReact(e: string): void; onMic(id: string): void; onSpeaker(id: string): void;
+}
+
+const PANEL_W = 480;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** The call window: small and draggable, or large (the corner button). */
+function CallWindow(p: WinProps) {
+  const { t } = useI18n();
+  const c = t.calls;
+  const { ui } = p;
+  const [big, setBig] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);   // null: the default corner
+  const [pop, setPop] = useState<null | 'devices' | 'info' | 'react' | 'emoji'>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [devices, setDevices] = useState<{ mics: MediaDeviceInfo[]; outs: MediaDeviceInfo[] }>({ mics: [], outs: [] });
+  const [micId, setMicId] = useState('default');
+  const [outId, setOutId] = useState('default');
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ dx: number; dy: number; id: number } | null>(null);
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
+  // The chat list pane: the small window lies over its bottom, exactly as wide (less a margin), as on WhatsApp Web.
+  const [pane, setPane] = useState<{ left: number; width: number } | null>(null);
+  useEffect(() => {
+    const measure = () => { const r = document.querySelector('aside')?.getBoundingClientRect(); setPane(r && r.width >= 280 ? { left: r.left, width: r.width } : null); };
+    measure(); window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  // Keep a dragged window on screen when the browser window gets smaller.
+  useEffect(() => {
+    const fit = () => setPos(q => { const el = box.current; if (!q || !el) return q; return { x: clamp(q.x, 0, window.innerWidth - el.offsetWidth), y: clamp(q.y, 0, window.innerHeight - el.offsetHeight) }; });
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  // A click outside a small menu closes it.
+  useEffect(() => {
+    if (!pop) return;
+    const off = (e: PointerEvent) => { if (!(e.target as Element)?.closest?.('[data-call-pop]')) setPop(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setPop(null); };
+    window.addEventListener('pointerdown', off, true); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('pointerdown', off, true); window.removeEventListener('keydown', esc); };
+  }, [pop]);
+
+  const down = (e: RPointerEvent<HTMLDivElement>) => {
+    if (narrow && big) return;
+    if ((e.target as Element).closest('button,[data-call-pop],input')) return;
+    const r = box.current!.getBoundingClientRect();
+    drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
+    box.current!.setPointerCapture(e.pointerId);
+  };
+  const move = (e: RPointerEvent<HTMLDivElement>) => {
+    const d = drag.current, el = box.current;
+    if (!d || d.id !== e.pointerId || !el) return;
+    setPos({ x: clamp(e.clientX - d.dx, 0, window.innerWidth - el.offsetWidth), y: clamp(e.clientY - d.dy, 0, window.innerHeight - el.offsetHeight) });
+  };
+  const up = (e: RPointerEvent<HTMLDivElement>) => { if (drag.current?.id === e.pointerId) { drag.current = null; box.current?.releasePointerCapture(e.pointerId); } };
+
+  const openDevices = async () => {
+    if (pop === 'devices') return setPop(null);
+    setPop('devices');
+    const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
+    setDevices({ mics: all.filter(d => d.kind === 'audioinput'), outs: all.filter(d => d.kind === 'audiooutput') });
+  };
+  const toggleBig = () => { setBig(b => !b); setPos(null); setPop(null); };
+
+  const status = ui.phase === 'incoming' ? c.incomingVoice
+    : ui.phase === 'calling' ? (ui.rung ? c.ringing : c.calling)
+    : ui.phase === 'connecting' ? c.connecting
+    : ui.phase === 'ended' ? (ui.note ?? c.ended)
+    : clock(p.secs);
+  const inCall = ui.phase === 'calling' || ui.phase === 'connecting' || ui.phase === 'active';
+  const q = p.quality ? { good: c.qGood, weak: c.qWeak, bad: c.qBad }[p.quality] : null;
+
+  // Placement: dragged → there; large → the middle; small → the bottom corner beside the rail (on a phone, above the tabs).
+  const style: CSSProperties = big
+    ? (narrow ? { inset: 0 } : pos ? { left: pos.x, top: pos.y } : { left: 'max(0px, calc(50% - min(325px, 48vw)))', top: 'max(0px, calc(50% - min(295px, 46vh)))' })
+    : pos ? { left: pos.x, top: pos.y }
+    : narrow ? { left: 8, right: 8, bottom: 72 }
+    : pane ? { left: pane.left + 8, width: pane.width - 16, bottom: 8 } : { insetInlineStart: 76, bottom: 12, width: PANEL_W };
+
+  const pill = 'h-8 rounded-full flex items-center justify-center transition-colors duration-[var(--dur-instant)]';
+  const dark = 'bg-[#2e3030] text-[#e9edef] hover:bg-[#3b3d3d]';
+  const iconBtn = (label: string, icon: IconName, onClick: () => void, extra: Record<string, unknown> = {}) => (
+    <button type="button" aria-label={label} title={label} onClick={onClick} {...extra}
+      className="w-10 h-10 rounded-full flex items-center justify-center text-[#e9edef] hover:bg-white/10 transition-colors duration-[var(--dur-instant)]"><Icon name={icon} className="w-[22px] h-[22px]" /></button>
+  );
+  const endBtn = (label: string, onClick: () => void, testid: string) => (
+    <button type="button" aria-label={label} title={label} onClick={onClick} data-testid={testid}
+      className={`${pill} ${big ? 'h-10 w-[70px]' : 'w-16'} bg-[#e0303c] text-white hover:bg-[#c8232f]`}><Icon name="call-end" className="w-6 h-6" /></button>
+  );
+  // The camera stays off: Tamtim calls are voice only. The pill is there so the row reads as WhatsApp's, and says why when touched.
+  const videoPill = (
+    <button type="button" aria-disabled="true" aria-label={c.noVideo} title={c.noVideo} onClick={() => setPop(pop === 'info' ? null : 'info')}
+      className={`${pill} ${big ? 'h-10 w-[72px]' : 'w-[58px]'} gap-0.5 bg-white text-[#1d1f1f] cursor-not-allowed opacity-95`}>
+      <Icon name="video-off" className="w-5 h-5" /><Icon name="caret" className="w-4 h-4 opacity-40" />
+    </button>
+  );
+  const micPill = (
+    <span className={`${pill} ${big ? 'h-10' : ''} ${p.muted ? 'bg-white text-[#1d1f1f]' : 'bg-[#2e3030] text-[#e9edef]'} overflow-hidden`}>
+      <button type="button" onClick={p.onMute} aria-pressed={p.muted} aria-label={p.muted ? c.unmute : c.mute} title={p.muted ? c.unmute : c.mute} data-testid="call-mute"
+        className={`h-full ps-3 pe-1 flex items-center ${p.muted ? 'hover:bg-black/5' : 'hover:bg-white/10'}`}><Icon name={p.muted ? 'mic-off' : 'mic'} className="w-5 h-5" /></button>
+      <button type="button" onClick={openDevices} aria-label={c.devices} title={c.devices} aria-expanded={pop === 'devices'}
+        className={`h-full pe-2.5 ps-0.5 flex items-center ${p.muted ? 'hover:bg-black/5' : 'hover:bg-white/10'}`}><Icon name="caret" className="w-4 h-4" /></button>
+    </span>
+  );
+
+  const popBox = 'absolute z-10 rounded-2xl bg-[#232626] border border-white/10 shadow-[0_8px_28px_rgb(0_0_0/0.5)] text-[#e9edef] animate-scale-in';
+  const deviceList = (title: string, list: MediaDeviceInfo[], sel: string, pick: (id: string) => void) => list.length > 0 && (
+    <div className="py-1">
+      <p className="px-4 pt-2 pb-1 text-[13px] text-[#8d9598]">{title}</p>
+      {list.map((d, i) => (
+        <button key={d.deviceId || i} type="button" role="menuitemradio" aria-checked={sel === d.deviceId} onClick={() => { pick(d.deviceId); setPop(null); }}
+          className="w-full text-start px-4 py-2 text-[14px] flex items-center gap-3 hover:bg-white/5">
+          <span className="w-4 shrink-0">{sel === d.deviceId && <Icon name="check" className="w-4 h-4 text-[#21c063]" />}</span>
+          <span className="truncate">{d.label || (d.deviceId === 'default' ? c.sysDefault : `${title} ${i + 1}`)}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const pops = (
+    <>
+      {pop === 'devices' && (
+        <div data-call-pop role="menu" className={`${popBox} bottom-[calc(100%+8px)] start-3 w-[300px] max-h-[320px] overflow-auto py-1`}>
+          {deviceList(c.microphone, devices.mics, micId, id => { setMicId(id); p.onMic(id); })}
+          {deviceList(c.speaker, devices.outs, outId, id => { setOutId(id); p.onSpeaker(id); })}
+          {!devices.mics.length && !devices.outs.length && <p className="px-4 py-3 text-[14px] text-[#8d9598]">{c.sysDefault}</p>}
+        </div>
+      )}
+      {pop === 'info' && (
+        <div data-call-pop role="dialog" aria-label={c.encrypted} className={`${popBox} ${big ? 'top-14 end-4' : 'bottom-[calc(100%+8px)] end-3'} w-[300px] p-4 text-[14px]`}>
+          <p className="flex items-center gap-2 font-medium"><Icon name="lock" className="w-4 h-4" />{c.encrypted}</p>
+          <p className="mt-2 text-[#8d9598]">{c.noVideo}</p>
+          {p.code && <>
+            <p className="mt-3 text-[13px] text-[#8d9598]">{c.safety}</p>
+            <p className="font-mono tracking-widest text-[17px] mt-0.5" dir="ltr" data-testid="call-code">{p.code}</p>
+            <p className="text-[12px] text-[#8d9598] mt-1 leading-snug">{c.safetyNote}</p>
+          </>}
+          {q && <p className="mt-3 inline-flex items-center gap-1.5 text-[13px]" data-testid="call-quality"><span aria-hidden className={`w-1.5 h-1.5 rounded-full ${p.quality === 'good' ? 'bg-green-400' : p.quality === 'weak' ? 'bg-amber-400' : 'bg-red-400'}`} />{q}</p>}
+        </div>
+      )}
+      {pop === 'react' && (
+        <div data-call-pop role="menu" aria-label={c.react} className={`${popBox} bottom-[76px] left-1/2 -translate-x-1/2 rounded-full px-2 py-1.5 flex items-center gap-1 !animate-none`}>
+          {QUICK.map(e => (
+            <button key={e} type="button" role="menuitem" aria-label={e} onClick={() => { setPicked(e); p.onReact(e); }}
+              className={`w-12 h-12 rounded-full text-[28px] leading-none flex items-center justify-center hover:bg-white/10 transition-transform active:scale-90 ${picked === e ? 'bg-white/15' : ''}`}>{e}</button>
+          ))}
+          <button type="button" aria-label={c.moreEmoji} title={c.moreEmoji} onClick={() => setPop('emoji')} className="w-12 h-12 rounded-full flex items-center justify-center hover:bg-white/10"><Icon name="plus" className="w-6 h-6" /></button>
+        </div>
+      )}
+      {pop === 'emoji' && (
+        <div data-call-pop className={`${popBox} bottom-[76px] left-1/2 -translate-x-1/2 w-[340px] h-[340px] overflow-hidden !animate-none bg-[var(--color-panel)] text-ink`}>
+          <EmojiTab onPick={e => { setPicked(e); p.onReact(e); setPop(null); }} />
+        </div>
+      )}
+    </>
+  );
+
+  const face = (size: string) => <PersonAvatar id={ui.peer?.id ?? 0} name={ui.name || '?'} avatarAt={ui.peer?.avatarAt} className={size} />;
+  const floating = (
+    <span aria-hidden className="pointer-events-none absolute inset-0">
+      {p.floats.map(f => (
+        <span key={f.id} className={`absolute left-1/2 ${big ? 'bottom-1/3 text-[44px]' : 'bottom-2 text-[30px]'} leading-none`}
+          style={{ marginLeft: f.x + (f.mine ? 40 : -40), animation: 'float-up 2.5s ease-out forwards' }}>{f.e}</span>
+      ))}
+    </span>
+  );
+
+  const ended = ui.phase === 'ended';
+  const controls = ui.phase === 'incoming' ? (
+    <div className="flex items-center justify-end gap-3">
+      <button type="button" onClick={p.onDecline} aria-label={c.decline} title={c.decline} className={`${pill} w-16 bg-[#e0303c] text-white hover:bg-[#c8232f]`}><Icon name="call-end" className="w-6 h-6" /></button>
+      <button type="button" onClick={p.onAccept} aria-label={c.accept} title={c.accept} data-testid="call-accept" className={`${pill} w-16 bg-[#21c063] text-[#0b141a] hover:bg-[#1daa56]`}><Icon name="call" className="w-5 h-5" /></button>
+    </div>
+  ) : ended ? (
+    <div className="flex items-center justify-end gap-2">
+      <button type="button" onClick={p.onClose} className={`${pill} ${dark} px-4 text-[14px]`}>{c.close}</button>
+      {!ui.ok && <button type="button" onClick={p.onAgain} className={`${pill} px-4 gap-2 text-[14px] font-medium bg-[#21c063] text-[#0b141a] hover:bg-[#1daa56]`}><Icon name="call" className="w-4 h-4" />{c.callAgain}</button>}
+    </div>
+  ) : big ? (
+    <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div className="flex items-center gap-2">{videoPill}{micPill}</div>
+      <button type="button" aria-label={c.react} title={c.react} aria-expanded={pop === 'react' || pop === 'emoji'} onClick={() => setPop(pop ? null : 'react')}
+        className={`w-12 h-12 rounded-[14px] flex items-center justify-center text-[#e9edef] hover:bg-white/10 ${pop === 'react' || pop === 'emoji' ? 'bg-[#2e3030]' : ''}`}>
+        {picked ? <span className="text-[26px] leading-none">{picked}</span> : <Icon name="smile" className="w-[26px] h-[26px]" />}
+      </button>
+      <div className="flex items-center justify-end gap-2">
+        {iconBtn(c.shrink, 'shrink', toggleBig)}
+        {endBtn(ui.phase === 'calling' ? c.cancel : c.hangUp, p.onHangUp, 'call-hangup')}
+      </div>
+    </div>
+  ) : (
+    <div className="flex items-center gap-2">
+      {videoPill}{micPill}
+      <span className="flex-1" />
+      {!narrow && iconBtn(c.expand, 'expand', toggleBig)}
+      {iconBtn(c.more, 'more', () => setPop(pop === 'info' ? null : 'info'), { 'aria-expanded': pop === 'info' })}
+      {endBtn(ui.phase === 'calling' ? c.cancel : c.hangUp, p.onHangUp, 'call-hangup')}
+    </div>
+  );
+
+  return (
+    <div ref={box} role="dialog" aria-label={`${c.title}: ${ui.name}`} data-testid="call-window"
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      className={`fixed z-[70] select-none touch-none text-[#e9edef] bg-[#1d1f1f] border border-white/10 shadow-[0_12px_40px_rgb(0_0_0/0.45)] animate-scale-in
+        ${big ? (narrow ? 'flex flex-col' : 'w-[min(650px,96vw)] h-[min(590px,92vh)] rounded-[22px] flex flex-col') : `${narrow ? '' : `w-[${PANEL_W}px]`} rounded-[22px] p-4`}
+        ${drag.current ? 'cursor-grabbing' : 'cursor-grab'}`}
+      style={{ ...(big || narrow ? {} : { width: pane ? pane.width - 16 : PANEL_W, maxWidth: 'calc(100vw - 16px)' }), ...style }}>
+      {pops}
+      {big ? (<>
+        <div className="flex justify-end p-4">
+          <button type="button" aria-label={c.encrypted} title={c.encrypted} onClick={() => setPop(pop === 'info' ? null : 'info')} className="w-10 h-10 rounded-full flex items-center justify-center text-[#8d9598] hover:bg-white/10"><Icon name="lock" className="w-[22px] h-[22px]" /></button>
+        </div>
+        <div className="relative flex-1 flex flex-col items-center justify-center px-6 text-center">
+          {face('w-[110px] h-[110px] text-5xl')}
+          {floating}
+          <p className="mt-4 text-[17px] font-medium truncate max-w-full">{ui.name}</p>
+          <p role="status" className="mt-1 text-[15px] text-[#8d9598] tabular-nums" data-testid="call-status">{status}</p>
+          {ui.phase === 'incoming' && <p className="mt-2 text-[13px] text-[#8d9598] max-w-xs">{c.ringNote}</p>}
+        </div>
+        <div className="p-3">{controls}</div>
+      </>) : (<>
+        <div className="relative flex items-start gap-4 mb-3">
+          <span className="relative shrink-0">{face('w-12 h-12 text-xl')}</span>
+          <div className="flex-1 min-w-0 pt-0.5">
+            <p className="text-[16px] truncate">{ui.name}</p>
+            <p role="status" className={`text-[14px] tabular-nums ${ended && !ui.ok ? 'text-[#e9edef]/80 leading-snug' : 'text-[#8d9598] truncate'}`} data-testid="call-status">{status}</p>
+            {ui.phase === 'incoming' && <p className="mt-1 text-[12px] text-[#8d9598] leading-snug">{c.ringNote}</p>}
+          </div>
+          {inCall && ui.phase !== 'calling' && (
+            <button type="button" aria-label={c.encrypted} title={c.encrypted} onClick={() => setPop(pop === 'info' ? null : 'info')} className="w-9 h-9 -mt-1 rounded-full flex items-center justify-center text-[#8d9598] hover:bg-white/10"><Icon name="lock" className="w-5 h-5" /></button>
+          )}
+          {floating}
+        </div>
+        {controls}
+      </>)}
+    </div>
+  );
+}
+
 /** The call button of a private chat's header. */
-export function CallButton({ circle, name, peer }: { circle: number; name: string; peer?: { id: number; avatarAt?: string | null } | null }) {
+export function CallButton({ circle, name, peer }: { circle: number; name: string; peer?: Peer }) {
   const { t } = useI18n();
   const { start, busy } = useCalls();
   return <button className="w-9 h-9 rounded-full flex items-center justify-center text-muted hover:bg-green-soft/60 hover:text-green disabled:opacity-50 transition-colors duration-[var(--dur-instant)]" disabled={busy} onClick={() => start(circle, name, peer)} aria-label={t.calls.call} title={t.calls.call} data-testid="call-button"><Icon name="call" className="w-5 h-5" /></button>;
