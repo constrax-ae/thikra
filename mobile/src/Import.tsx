@@ -138,21 +138,78 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
       <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
         <PageBar title={t.importButton} onBack={close} />
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: inset.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
-          <View style={{ flexDirection: 'row', gap: space.md, paddingHorizontal: space.xs }}>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Txt weight="medium">{t.importWhatsapp}</Txt>
-              <Muted style={{ lineHeight: 19 }}>{t.importPrivacy}</Muted>
-              <Muted style={{ fontSize: 12, lineHeight: 18 }}>{t.importHow}</Muted>
-            </View>
-          </View>
+          {/* Before a file is chosen: what this does, in pictures (WhatsApp, into the family's archive), that it stays private,
+              and how to get the file out of WhatsApp, step by step. */}
+          {!parsed && (
+            <>
+              <View style={{ alignItems: 'center', gap: 10, paddingTop: space.sm }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                  <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: '#25d366' }}>
+                    <Icon name="chats" size={30} color="#fff" />
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 4 }}>
+                    {[0.35, 0.6, 1].map((o, i) => <View key={i} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.muted, opacity: o }} />)}
+                  </View>
+                  <View style={{ width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', backgroundColor: p.gold }}>
+                    <Icon name="archive" size={28} color="#fff" />
+                  </View>
+                </View>
+                <Txt weight="heavy" style={{ fontSize: 22, lineHeight: 28, textAlign: 'center', marginTop: 4 }}>{t.importWhatsapp}</Txt>
+                <Muted style={{ fontSize: 14, lineHeight: 20, textAlign: 'center', paddingHorizontal: space.md }}>{t.impLead}</Muted>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', padding: 14, borderRadius: 16, backgroundColor: p.greenSoft }}>
+                <Icon name="lock" size={20} color={p.onSoft} />
+                <Txt style={{ flex: 1, fontSize: 13, lineHeight: 19, color: p.onSoft }}>{t.importPrivacy}</Txt>
+              </View>
+
+              <View style={{ borderRadius: 18, backgroundColor: p.card, paddingVertical: 6 }}>
+                <Txt weight="bold" style={{ fontSize: 15, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 }}>{t.impStepsHead}</Txt>
+                {[t.impStep1, t.impStep2, t.impStep3].map((step, i) => (
+                  <View key={i} style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'flex-start' }}>
+                    <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
+                      <Txt weight="bold" style={{ fontSize: 13, color: p.onBrand }}>{String(i + 1)}</Txt>
+                    </View>
+                    <Txt style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>{step}</Txt>
+                  </View>
+                ))}
+                <Muted style={{ fontSize: 12, lineHeight: 17, paddingHorizontal: 16, paddingBottom: 10 }}>{t.impQuarrels}</Muted>
+              </View>
+            </>
+          )}
 
           {/* The export to read: a .txt (events only) or a .zip with media (album and events). */}
           <Pressable onPress={busy ? undefined : () => { void pick(); }} accessibilityRole="button" accessibilityLabel={t.importPick}
-            style={({ pressed }) => [{ alignItems: 'center', gap: space.sm, paddingVertical: space.xl, borderRadius: 14, backgroundColor: pressed ? p.pressed : p.card, opacity: busy ? 0.6 : 1 }]}>
-            <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="file" size={24} color={p.green} /></View>
-            <Txt weight="heavy" color="green" numberOfLines={1} style={{ paddingHorizontal: space.lg }}>{fileName || t.importPick}</Txt>
-            <Muted style={{ fontSize: 12 }}>.txt · .zip</Muted>
+            style={({ pressed }) => ({ alignItems: 'center', gap: 10, paddingVertical: 26, paddingHorizontal: space.lg, borderRadius: 20, borderWidth: 1.5, borderStyle: 'dashed',
+              borderColor: fileName ? p.green : p.line, backgroundColor: pressed ? p.pressed : p.card, opacity: busy ? 0.6 : 1 })}>
+            <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={fileName ? 'file' : 'upload'} size={26} color={p.onSoft} />
+            </View>
+            <Txt weight="heavy" color="green" numberOfLines={1} style={{ fontSize: 17 }}>{fileName || t.importPick}</Txt>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {[['.txt', t.impTxtIs], ['.zip', t.impZipIs]].map(([ext, what]) => (
+                <View key={ext} style={{ flexDirection: 'row', gap: 5, alignItems: 'center', height: 26, paddingHorizontal: 10, borderRadius: 13, backgroundColor: p.inset }}>
+                  <Txt weight="bold" style={{ fontSize: 12 }}>{ext}</Txt>
+                  <Muted style={{ fontSize: 12 }}>{what}</Muted>
+                </View>
+              ))}
+            </View>
           </Pressable>
+
+          {/* What comes out of it. */}
+          {!parsed && (
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {([['calendar', t.impGetEvents, t.impGetEventsLine, p.gold], ['image', t.impGetAlbum, t.impGetAlbumLine, p.green]] as const).map(([icon, head, line, accent]) => (
+                <View key={head} style={{ flex: 1, padding: 14, gap: 6, borderRadius: 18, backgroundColor: p.card }}>
+                  <View style={{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: `${accent}2e` }}>
+                    <Icon name={icon} size={18} color={accent} />
+                  </View>
+                  <Txt weight="bold" style={{ fontSize: 14 }}>{head}</Txt>
+                  <Muted style={{ fontSize: 12, lineHeight: 17 }}>{line}</Muted>
+                </View>
+              ))}
+            </View>
+          )}
           {!!error && <Txt size="small" color="danger">{error}</Txt>}
           {!!result && <Txt size="small" color="green">{result}</Txt>}
 

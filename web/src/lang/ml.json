@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "മിസ്ഡ് വോയ്സ് കോൾ",
 "calls.clickBack": "തിരികെ വിളിക്കാൻ ക്ലിക്ക് ചെയ്യുക",
 "calls.declinedShort": "നിരസിച്ചു",
-"calls.secs": "{n} സെക്കൻഡ്"
+"calls.secs": "{n} സെക്കൻഡ്",
+"gifsTrending": "ട്രെൻഡിംഗ്",
+"calls.groupTitle": "ഗ്രൂപ്പ് വോയ്‌സ് കോൾ",
+"calls.groupMissed": "മിസ്ഡ് ഗ്രൂപ്പ് വോയ്‌സ് കോൾ",
+"calls.groupIncoming": "ഇൻകമിംഗ് ഗ്രൂപ്പ് വോയ്‌സ് കോൾ",
+"calls.groupFrom": "{name} വിളിക്കുന്നു",
+"calls.join": "ചേരുക",
+"calls.waiting": "മറ്റുള്ളവർ ചേരുന്നതിനായി കാത്തിരിക്കുന്നു…",
+"calls.inCallN": "കോളിൽ {n} പേർ",
+"calls.addPeople": "പങ്കാളിയെ ചേർക്കുക",
+"calls.groupFull": "ഈ കോൾ നിറഞ്ഞു",
+"calls.groupOff": "ഗ്രൂപ്പ് കോളുകൾ ഇതുവരെ ലഭ്യമല്ല",
+"calls.everyoneIn": "ഈ ചാറ്റിലെ എല്ലാവരും കോളിലാണ് അല്ലെങ്കിൽ അവരെ വിളിക്കുന്നു",
+"calls.you": "നിങ്ങൾ",
+"sys.groupCallEnded": "ഗ്രൂപ്പ് വോയ്‌സ് കോൾ, {dur}",
+"sys.groupCallMissed": "മിസ്ഡ് ഗ്രൂപ്പ് വോയ്‌സ് കോൾ",
+"calls.joinedN": "{n} പേർ ചേർന്നു"
 }

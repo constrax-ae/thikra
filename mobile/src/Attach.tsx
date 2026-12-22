@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Animated, I18nManager, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
@@ -6,18 +6,20 @@ import Reanimated, { interpolate, useAnimatedStyle } from 'react-native-reanimat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { Paths } from 'expo-file-system';
+import { File as FsFile, Paths } from 'expo-file-system';
 import { ApiError } from './api';
 import { enqueue } from './uploads';
 import { getE2ee } from './e2ee';
 import { preparePhoto, readQuality, saveQuality, toPlainFile, videoThumb, type Quality } from './media';
 import { CropEditor, type Crop } from './CropEditor';
 import { MarkupEditor, type Tool } from './MarkupEditor';
+import { canTrim, trimVideo } from './videoTrim';
 import { GrowIn } from './GrowIn';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEvent } from 'expo';
-import { toast } from './feedback';
+import { askConfirm, toast } from './feedback';
+import { useLightStatusBar } from './immersive';
 import { ltr, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { elevation, font, space, usePalette } from './theme';
@@ -70,7 +72,7 @@ export async function pickMedia(kind: Source): Promise<Picked[]> {
     if (!hasCamera()) throw new Error('no_camera');
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) throw new Error('denied');
-    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images', 'videos'], quality: 0.8, videoMaxDuration: 120 })
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images', 'videos'], quality: Platform.OS === 'android' ? 1 : 0.8, videoMaxDuration: 120 })
       .catch((e: Error) => { throw new Error(/simulator|not available|unavailable/i.test(String(e?.message)) ? 'no_camera' : String(e?.message ?? e)); });
     if (r.canceled) return [];
     return Promise.all(r.assets.map(toPicked));
@@ -83,7 +85,10 @@ export async function pickMedia(kind: Source): Promise<Picked[]> {
   }
   // The library needs no permission on iOS 14+ (the system picker shows only what is chosen).
   const r = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: kind === 'library' ? ['images', 'videos'] : [kind], quality: 0.8,
+    // Android: the file as it is (quality 1 only copies it). Below 1 the picker decoded and re-encoded every photo before
+    // handing it over (1.4 s on the Oppo for a small one), and preparePhoto() re-draws it before sending anyway, which also
+    // leaves its EXIF and GPS behind. The iPhone keeps 0.8 with "compatible" below (HEIC to JPEG).
+    mediaTypes: kind === 'library' ? ['images', 'videos'] : [kind], quality: Platform.OS === 'android' ? 1 : 0.8,
     // iPhones keep photos as HEIC, which no browser shows and the server files as a document:
     // "compatible" makes iOS hand back a JPEG (and an H.264 video), smaller as well.
     preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
@@ -95,6 +100,26 @@ export async function pickMedia(kind: Source): Promise<Picked[]> {
   });
   if (r.canceled) return [];
   return Promise.all(r.assets.map(toPicked));
+}
+
+/**
+ * The photos picked in a chat, kept outside the chat screen's own state. Held there, picking a photo redrew every message
+ * of the chat (0.6 s on the Oppo) before the preview could even start to open; now only the preview hears of it.
+ */
+export type PickedBox = { get: () => Picked[]; set: (next: Picked[] | ((cur: Picked[]) => Picked[])) => void; on: (f: () => void) => () => void };
+export function pickedBox(): PickedBox {
+  let items: Picked[] = [];
+  const subs = new Set<() => void>();
+  return {
+    get: () => items,
+    set: next => { items = typeof next === 'function' ? next(items) : next; subs.forEach(f => f()); },
+    on: f => { subs.add(f); return () => { subs.delete(f); }; },
+  };
+}
+/** The preview of what is in `box`, redrawn by itself when something is picked or thrown away. */
+export function PickedTray({ box, ...rest }: { box: PickedBox } & Omit<Parameters<typeof AttachTray>[0], 'items'>) {
+  const items = useSyncExternalStore(box.on, box.get);
+  return <AttachTray {...rest} items={items} />;
 }
 
 /**
@@ -218,12 +243,35 @@ export function AttachTray(
     try { const more = await pickMedia('library'); if (more.length) onAdd?.(more); }
     catch (e) { console.warn('[attach] add failed', (e as Error)?.message); }
   }
+  const droid = Platform.OS === 'android';
+  const barGone = useLightStatusBar(items.length > 0);
+  // Android, as WhatsApp: closing after cropping, turning or drawing asks first, so the edits are not lost by a slip.
+  function leave() {
+    if (!droid || ![...crops, ...edited].some(Boolean) && !turns.some(Boolean)) { onClose(); return; }
+    void askConfirm({ title: '', body: shownItems.length > 1 ? t.discardPhotos : t.discardPhoto, ok: t.upl.discard }).then(yes => { if (yes) onClose(); });
+  }
   const tools: Array<{ icon: IconName; label: string; on?: boolean; run: () => void }> = [
-    { icon: 'crop', label: t.crop, on: !!crops[sel], run: () => setCropping(sel) },
-    { icon: 'refresh', label: t.rotate, on: !!turn, run: () => { setTurns(c => { const n = [...c]; n[sel] = ((n[sel] ?? 0) + 90) % 360; return n; }); setCrops(c => { const n = [...c]; n[sel] = undefined; return n; }); } },
+    // Android, as WhatsApp: one crop-and-turn tool (the turn is on the crop screen), and drawing holds the mosaic brush too.
+    { icon: droid ? 'crop-rotate' : 'crop', label: t.crop, on: !!crops[sel] || (droid && !!turn), run: () => setCropping(sel) },
+    ...(droid ? [] : [{ icon: 'refresh' as IconName, label: t.rotate, on: !!turn, run: () => { setTurns(c => { const n = [...c]; n[sel] = ((n[sel] ?? 0) + 90) % 360; return n; });
+      // The crop turns with the photo, as on WhatsApp (it is in the turned photo's pixels: a quarter turn clockwise takes
+      // a point x,y of a photo `tall` high to tall - y, x).
+      const tall = (turn % 180 !== 0 ? cur?.w : cur?.h) ?? 0;
+      setCrops(c => { const n = [...c], k = n[sel]; n[sel] = k && tall ? { x: tall - (k.y + k.h), y: k.x, w: k.h, h: k.w } : undefined; return n; }); } }]),
     { icon: 'pen', label: t.draw, run: () => { void startMarkup(sel, 'draw'); } },
-    { icon: 'mosaic', label: t.hide, run: () => { void startMarkup(sel, 'hide'); } },
+    ...(droid ? [] : [{ icon: 'mosaic' as IconName, label: t.hide, run: () => { void startMarkup(sel, 'hide'); } }]),
   ];
+
+  // Trim the video shown (always from the one picked, so trimming again starts from the whole video).
+  async function trimCur() {
+    const i = sel, base = shownBase[i];
+    if (!base?.isVideo) return;
+    const r = await trimVideo(base.uri);
+    if (!r) return;
+    let size: number | undefined;
+    try { size = new FsFile(r.uri).size || undefined; } catch { size = undefined; }
+    setEdited(cur => { const n = [...cur]; n[i] = { ...base, uri: r.uri, size, type: 'video/mp4', name: base.name.replace(/\.[^.]+$/, '') + '.mp4', ms: r.ms, blob: undefined }; return n; });
+  }
 
   const oneShot = shownItems.length === 1 && !shownItems[0].isFile;
   // The room under the bar is for the navigation bar; the keyboard covers that bar, so as it rises the room goes, and the
@@ -233,7 +281,6 @@ export function AttachTray(
   const barPad = useAnimatedStyle(() => ({ paddingBottom: interpolate(kb.progress.value, [0, 1], [restPad, space.sm]) }));
   // Android, as WhatsApp: the picture fills the screen and never moves; the tools float over its top, and the caption with the
   // send strip floats over its bottom, sitting on the navigation bar and riding up on the keyboard (glued to it every frame).
-  const droid = Platform.OS === 'android';
   // A sideways swipe over the picture goes to the next or the one before, following the finger (the photo viewer's way; not
   // a horizontal list, which mirrors itself on Android in Arabic).
   const slide = useRef(new Animated.Value(0)).current;
@@ -267,7 +314,7 @@ export function AttachTray(
   /** WhatsApp for Android's round dark disc behind each top tool. */
   const disc = (on?: boolean) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: on ? '#ffffff' : 'rgba(9,14,17,0.92)' });
   return (
-    <Modal visible={items.length > 0} animationType={droid ? 'fade' : 'slide'} onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={items.length > 0 && barGone} animationType={droid ? 'fade' : 'slide'} onRequestClose={leave} statusBarTranslucent navigationBarTranslucent>
       <StatusBar barStyle="light-content" />
       <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardAvoidingView behavior="padding" enabled={!droid} style={{ flex: 1, backgroundColor: '#000' }}>
@@ -275,7 +322,7 @@ export function AttachTray(
         <View style={droid
           ? { position: 'absolute', top: 0, start: 0, end: 0, zIndex: 2, paddingTop: inset.top + 5, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center' }
           : { paddingTop: inset.top + 4, paddingHorizontal: space.sm, flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: inset.top + 52 }}>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6} style={droid ? roundTool : [roundTool, { backgroundColor: 'rgba(255,255,255,0.14)' }]}>
+          <Pressable onPress={leave} accessibilityRole="button" accessibilityLabel={t.cancel} hitSlop={6} style={droid ? roundTool : [roundTool, { backgroundColor: 'rgba(255,255,255,0.14)' }]}>
             {droid ? <View style={disc()}><Icon name="x" size={22} color="#fff" /></View> : <Icon name="x" size={22} color="#fff" />}
           </Pressable>
           <View style={{ flex: 1 }} />
@@ -285,6 +332,15 @@ export function AttachTray(
               {droid
                 ? <View style={disc(quality === 'original')}><View style={{ borderWidth: 1.6, borderColor: quality === 'original' ? '#000' : '#fff', borderRadius: 3, paddingHorizontal: 2, opacity: quality === 'original' ? 1 : 0.8 }}><Text style={{ ...font.heavy, fontSize: 10, lineHeight: 13, color: quality === 'original' ? '#000' : '#fff' }}>HD</Text></View></View>
                 : <Text style={{ ...font.heavy, fontSize: 15, color: quality === 'original' ? '#000' : '#fff' }}>HD</Text>}
+            </Pressable>
+          )}
+          {/* A video: trim it first, as WhatsApp's video editor (TAM-12). */}
+          {!!cur?.isVideo && canTrim() && (
+            <Pressable onPress={() => { void trimCur(); }} accessibilityRole="button" accessibilityLabel={t.trimVideo} accessibilityState={{ selected: !!edited[sel] }}
+              style={({ pressed }) => [roundTool, !droid && (pressed || !!edited[sel]) && { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
+              {({ pressed }) => droid
+                ? <View style={[disc(), (pressed || !!edited[sel]) && { backgroundColor: '#2c3439' }]}><Icon name="scissors" size={21} color={edited[sel] ? '#21c063' : '#fff'} /></View>
+                : <Icon name="scissors" size={23} color="#fff" />}
             </Pressable>
           )}
           {isPhoto(cur) && !!cur?.w && !!cur.h && tools.map(x => (
@@ -308,6 +364,7 @@ export function AttachTray(
             </View>
           ) : cur && (
             cur.isVideo ? <TrayVideo key={cur.uri} item={cur} top={inset.top + 5 + 48 + 10} /> :
+            crops[sel] && cur.w && cur.h && box.w ? <Cropped item={cur} crop={crops[sel]!} turn={turn} box={box} /> :
             <Image source={{ uri: cur.uri }} accessibilityLabel={cur.name} resizeMode="contain"
               style={turned && box.w
                 ? { position: 'absolute', width: box.h, height: box.w, left: (box.w - box.h) / 2, top: (box.h - box.w) / 2, transform: [{ rotate: `${turn}deg` }] }
@@ -330,6 +387,7 @@ export function AttachTray(
                   ? { width: 48, height: 48, borderRadius: 4, overflow: 'hidden' }
                   : { width: 52, height: 52, borderRadius: 6, overflow: 'hidden', borderWidth: 2, borderColor: i === sel ? '#21c063' : 'transparent' }}>
                 {it.isFile ? <View style={{ flex: 1, backgroundColor: '#242626', alignItems: 'center', justifyContent: 'center' }}><Icon name="file" size={20} color="#fff" /></View>
+                  : !it.isVideo && crops[i] && it.w && it.h ? <Cropped item={it} crop={crops[i]!} turn={turns[i] ?? 0} box={{ w: 48, h: 48 }} fill />
                   : <Image source={{ uri: it.isVideo ? frames[it.uri] ?? it.uri : it.uri }} style={{ flex: 1, transform: [{ rotate: `${turns[i] ?? 0}deg` }] }} resizeMode="cover" />}
                 {bin && <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }]}><Icon name="trash" size={24} color="#fff" /></View>}
                 {droid && i === sel && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: 4, borderWidth: 2, borderColor: '#ffffff' }]} />}
@@ -351,7 +409,8 @@ export function AttachTray(
                 style={{ flex: 1, minHeight: droid ? 48 : 40, maxHeight: 110, paddingHorizontal: canAdd ? 4 : space.md, paddingTop: droid ? 12 : 9, paddingBottom: droid ? 12 : 9, fontSize: droid ? 17 : 16.5, lineHeight: 21, ...font.regular, color: '#fff', textAlignVertical: 'center' }} />
             )}
             {oneShot && <Pressable onPress={() => setOnce(v => !v)} accessibilityRole="switch" accessibilityLabel={t.priv.viewOnce} accessibilityState={{ checked: once }} style={[roundTool, !droid && once && { backgroundColor: '#21c063' }]}>
-              {droid ? <View style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: once ? '#21c063' : 'transparent' }}><Icon name="once" size={24} color={once ? '#0a0a0a' : '#fff'} /></View>
+              {/* Drawn afresh when it switches: Android kept the corners square when the colour came on later. */}
+              {droid ? <View key={once ? 'on' : 'off'} style={{ width: 36, height: 36, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: once ? '#21c063' : 'transparent' }}><Icon name="once" size={24} color={once ? '#0a0a0a' : '#fff'} /></View>
                 : <Icon name="once" size={23} color={once ? '#0a0a0a' : '#fff'} />}
             </Pressable>}
           </View>
@@ -379,9 +438,30 @@ export function AttachTray(
       {cropping !== null && shownItems[cropping] && (
         <CropEditor uri={shownItems[cropping].uri} imgW={shownItems[cropping].w ?? 1} imgH={shownItems[cropping].h ?? 1} rotate={turns[cropping] ?? 0} start={crops[cropping]}
           onCancel={() => setCropping(null)}
-          onDone={c => { setCrops(cur => { const n = [...cur]; n[cropping] = c; return n; }); setCropping(null); }} />
+          onDone={(c, r) => { setCrops(cur => { const n = [...cur]; n[cropping] = c; return n; }); setTurns(cur => { const n = [...cur]; n[cropping] = r; return n; }); setCropping(null); }} />
       )}
     </Modal>
+  );
+}
+
+/** A cropped photo in the tray, as it will be sent (WhatsApp shows the crop at once, not the whole photo). The crop is in
+ *  the turned photo's own pixels: the turned photo is drawn at the scale that fits the crop into the box, shifted so only
+ *  the crop shows through a window of the crop's shape. */
+function Cropped({ item, crop, turn, box, fill }: { item: Picked; crop: Crop; turn: number; box: { w: number; h: number }; fill?: boolean }) {
+  const w = item.w ?? 1, h = item.h ?? 1, turned = turn % 180 !== 0;
+  const pw = turned ? h : w, ph = turned ? w : h;
+  // `fill` (a thumbnail): the crop covers the box, as a cover-sized picture would.
+  const s = (fill ? Math.max : Math.min)(box.w / crop.w, box.h / crop.h);
+  const win = fill ? box : { w: crop.w * s, h: crop.h * s };
+  // The image before its turn, centred on where the turned photo's centre falls inside the window.
+  const cx = (pw / 2 - crop.x) * s - (crop.w * s - win.w) / 2, cy = (ph / 2 - crop.y) * s - (crop.h * s - win.h) / 2;
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: win.w, height: win.h, overflow: 'hidden' }}>
+        <Image source={{ uri: item.uri }} accessibilityLabel={item.name}
+          style={{ position: 'absolute', width: w * s, height: h * s, left: cx - (w * s) / 2, top: cy - (h * s) / 2, transform: [{ rotate: `${turn}deg` }] }} />
+      </View>
+    </View>
   );
 }
 

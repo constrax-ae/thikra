@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Chiamata vocale persa",
 "calls.clickBack": "Fai clic per richiamare",
 "calls.declinedShort": "Rifiutata",
-"calls.secs": "{n} s"
+"calls.secs": "{n} s",
+"gifsTrending": "Di tendenza",
+"calls.groupTitle": "Chiamata vocale di gruppo",
+"calls.groupMissed": "Chiamata vocale di gruppo persa",
+"calls.groupIncoming": "Chiamata vocale di gruppo in arrivo",
+"calls.groupFrom": "{name} sta chiamando",
+"calls.join": "Partecipa",
+"calls.waiting": "In attesa che altri si uniscano…",
+"calls.inCallN": "{n} nella chiamata",
+"calls.addPeople": "Aggiungi partecipante",
+"calls.groupFull": "Questa chiamata è al completo",
+"calls.groupOff": "Le chiamate di gruppo non sono ancora disponibili",
+"calls.everyoneIn": "Tutti in questa chat sono nella chiamata o stanno squillando",
+"calls.you": "Tu",
+"sys.groupCallEnded": "Chiamata vocale di gruppo, {dur}",
+"sys.groupCallMissed": "Chiamata vocale di gruppo persa",
+"calls.joinedN": "{n} partecipanti"
 }

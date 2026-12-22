@@ -45,6 +45,7 @@ import { hideLocked } from '../../core/e2ee-device/view.ts';
 import { ChatSecuritySheet, ChatTypeNote, MediaFile, MediaImg, MediaVideo, NoticeLine, useMediaUrl, useNotices } from './E2eeUi';
 import { ChatOptions, type ChatOptionsPart, PinGate, ViewOnceBubble, timerWord, useLock, wallProps } from './Privacy';
 import { CallButton, useCalls } from './CallUi';
+import { GroupCallButton, useGroupCalls } from './GroupCall';
 import { CallNoteBubble, callNotice } from './CallNote';
 import { CALLS_IN_UI } from './calls';
 
@@ -57,6 +58,10 @@ export type Panel = null | 'search' | 'starred' | 'media';
 
 /** Delivery state, drawn the way a chat app draws it: one check sent, two delivered,
  *  two in the accent colour once everyone has read it. */
+// A typed text comes back from the server as plain text, or with a link card when it holds a link (the preview): either
+// is the real copy of a bubble still drawn as "sending". (Before, a link's sending copy stayed beside it for 20 s.)
+const plainOrLink = (x: Message) => !x.card || x.card.type === 'link';
+
 function Ticks({ kind, t }: { kind: 'pending' | 'sent' | 'delivered' | 'read'; t: { tickPending: string; tickSent: string; tickDelivered: string; tickRead: string } }) {
   // The marks everyone already reads: a clock while it leaves this device, one tick sent, two delivered, two in the accent colour read.
   const label = { pending: t.tickPending, sent: t.tickSent, delivered: t.tickDelivered, read: t.tickRead }[kind];
@@ -282,6 +287,7 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
           </div>
         )}
         {CALLS_IN_UI && other && !blocked && <CallButton circle={circle.id} name={other.name} peer={{ id: other.id, avatarAt: other.avatarAt }} />}
+        {CALLS_IN_UI && circle.kind !== 'direct' && <GroupCallButton circle={circle.id} title={circle.name} kind={circle.kind} photo={circle.photo} />}
         {!!circle.disappearSeconds && <button type="button" className="hidden sm:inline-flex shrink-0 items-center gap-1 text-caption px-2 py-0.5 rounded-full bg-green-soft text-green" title={t.priv.timerBadge.replace('{when}', timerWord(circle.disappearSeconds, t))} onClick={() => setOptions(true)}><Icon name="clock" className="w-3.5 h-3.5" />{timerWord(circle.disappearSeconds, t)}</button>}
         {circle.kind === 'circle' && sealedTotal > 0 && <span className="hidden sm:inline-flex shrink-0 text-caption px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.sealedCount.replace('{n}', String(sealedTotal))}><span className="inline-flex items-center gap-1"><Icon name="envelope" className="w-3.5 h-3.5" />{sealedTotal}</span></span>}
         {circle.kind === 'circle' && !!circle.agentActive && <span className="hidden sm:inline-flex shrink-0 text-caption px-2 py-0.5 rounded-full bg-gold/20 text-gold-dark" title={t.agentModeHelp}><span className="inline-flex items-center gap-1"><Icon name="sparkle" className="w-3.5 h-3.5" />{t.agentOn}</span></span>}
@@ -555,6 +561,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const [safety, setSafety] = useState(false);
   // The last page seen of a chat is kept for this tab (in memory, never in storage) so opening it paints at once, as WhatsApp.
   const [msgs, setMsgs] = useState<Message[]>(() => pageCache.get(circle.id) ?? []);
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
   // False until the first page has arrived: an empty list before that means "loading",
   // not "this chat has no messages", and must not say so.
   const [loaded, setLoaded] = useState(() => pageCache.has(circle.id));
@@ -626,6 +634,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const names = useMemo(() => new Map(circle.members.map(x => [x.id, x.name])), [circle.members]);
   const memberById = useMemo(() => new Map(marks.map(x => [x.id, x])), [marks]);
   const { start: startCall, busy: inCall } = useCalls();
+  const { start: startGroupCall, busy: inGroupCall } = useGroupCalls();
   // Everyone ever heard in this chat, members first: a notice about someone who has since left still says who it was.
   const seenNames = useRef(new Map<number, string>());   // every member this screen has shown, kept after they leave
   const everyName = useMemo(() => {
@@ -711,6 +720,29 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     hasAudio: 0, archiveStatus: 'none', score: null, category: null, reason: null, createdAt: new Date(i.at).toISOString(), deleted: 0, deletedBy: null,
     replyTo: i.quote ? { ...i.quote, deleted: false } : null,
   })), [box, circle.id, me.id, me.name, boxTurn]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // A message just sent stays on screen as it was drawn (a "ghost") until the real one is here: the outbox lets go of a text
+  // as soon as the server confirms it, and a GIF or sticker has no outbox at all, so without this the bubble vanished and
+  // came back a moment later. The real message then takes the ghost's place without moving or animating again.
+  type Ghost = { m: Message; after: number; match: (x: Message) => boolean; preview?: string; until: number };
+  const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  const quietIds = useRef(new Set<number>());           // real messages that replaced a ghost: no slide-in
+  const landed = useRef(new Map<number, number>());     // ghost id -> the real message that replaced it
+  const riseFrom = useRef(new Map<number, { at: number; into: number }>());   // real message -> when its bubble began to rise, and how far in it was when it took over
+  const gifPreview = useRef(new Map<number, string>()); // real GIF message -> the preview already shown, under the full GIF while it loads
+  const newestId = () => msgsRef.current.reduce((a, x) => (x.id > a ? x.id : a), 0);
+  const addGhost = (g: Omit<Ghost, 'after' | 'until'>) => setGhosts(p => [...p, { ...g, after: newestId(), until: Date.now() + 20_000 }]);
+  useEffect(() => {
+    if (!ghosts.length) return;
+    const t = setTimeout(() => setGhosts(p => {
+      const keep = p.filter(g => !landed.current.has(g.m.id) && g.until > Date.now());
+      for (const g of p) if (!keep.includes(g) && g.m.cid) queuedAfter.current.delete(g.m.cid);
+      return keep;
+    }), 1500);
+    return () => clearTimeout(t);
+  }, [ghosts, msgs]);
+  const queuedAfter = useRef(new Map<string, number>());   // outbox id -> the newest message on screen when it was written
+  const waitingRef = useRef<Message[]>([]);
+  waitingRef.current = waiting;
   const uploads = uploader.list(circle.id);            // photos, files and voice notes on their way (read on every redraw, like `waiting`)
   const oldestLoaded = useRef(0);                     // the seq this screen's window of history starts at (0 = the whole chat is loaded)
   const nearBottom = useRef(true);                    // is the person looking at the newest messages (then new ones keep the view down)
@@ -769,6 +801,13 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     const off = sender.subscribe(e => {
       turnBox(n => n + 1);
       if (e.circle !== circle.id) return;
+      if (e.type === 'sent') {
+        const w = waitingRef.current.find(x => x.cid === e.cid);
+        if (w && !landed.current.has(w.id)) {
+          const after = queuedAfter.current.get(e.cid!) ?? 0;
+          setGhosts(p => [...p, { m: w, after, until: Date.now() + 20_000, match: x => x.kind === 'text' && plainOrLink(x) && x.body === w.body }]);
+        }
+      }
       if (e.type === 'sent' && e.via === 'http') refresh().catch(() => {});
       if (e.type === 'failed') { const code = box.list(circle.id).find(i => i.cid === e.cid)?.failed ?? 'generic'; setError(t.errors[code] ?? t.errors.generic); }
     });
@@ -936,13 +975,39 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
   // New messages keep the view at the bottom. An older page added at the top must NOT: the person stays exactly where they were reading.
+  const lastHeight = useRef(0);
+  const glide = useRef({ on: false, raf: 0 });   // the conversation is gliding to a new message: nothing else scrolls meanwhile
   useLayoutEffect(() => {
     const el = wall.current;
     // Set the position outright (where it was + how much taller the list became): some browsers already shift it by themselves and some do not.
-    if (anchor.current && el) { el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height); anchor.current = null; return; }
+    if (anchor.current && el) { el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height); anchor.current = null; lastHeight.current = el.scrollHeight; return; }
     // Someone reading older messages is left where they are; only a person already at the bottom follows the conversation down.
-    if (nearBottom.current) toBottom(false);
-  }, [msgs.length, waiting.length, uploads.length]);
+    if (!el) return;
+    const grew = lastHeight.current ? el.scrollHeight - lastHeight.current : 0;
+    lastHeight.current = el.scrollHeight;
+    if (!nearBottom.current) return;
+    // As WhatsApp: the conversation glides up by the new bubble's height (instead of jumping), so the message rises in from
+    // the bottom. The view starts where it was and the scroll position is eased down to the new bottom.
+    const target = el.scrollHeight - el.clientHeight;
+    const from = Math.max(0, Math.min(el.scrollTop, target - grew));
+    if (grew > 0 && grew < 700 && target - from > 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // The browser's own smooth scroll runs off the main thread: it stays smooth while the page is busy drawing the new message.
+      clearTimeout(glide.current.raf);
+      glide.current.on = true;
+      el.scrollTop = from;
+      el.scrollTo({ top: target, behavior: 'smooth' });
+      const began = performance.now();
+      const end = (e?: Event) => {
+        // The jump to the starting point also ends a scroll: only the glide's own end (or the time running out) counts.
+        if (e && performance.now() - began < 400 && Math.abs(el.scrollTop - (el.scrollHeight - el.clientHeight)) > 2) return;
+        el.removeEventListener('scrollend', end); clearTimeout(glide.current.raf);
+        if (!glide.current.on) return;
+        glide.current.on = false; if (nearBottom.current) toBottom(false);
+      };
+      el.addEventListener('scrollend', end);
+      glide.current.raf = window.setTimeout(() => end(), 600);   // a browser without "scrollend"
+    } else if (!glide.current.on) toBottom(false);
+  }, [msgs.length, waiting.length, uploads.length, ghosts.length]);
   /** Scrolling up: fetch the 50 messages before the oldest one this screen has loaded. */
   const loadOlder = useCallback(async () => {
     if (olderRef.current !== 'idle') return;
@@ -986,7 +1051,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   useEffect(() => {
     const el = content.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => { if (nearBottom.current && !anchor.current) toBottom(false); });
+    const ro = new ResizeObserver(() => { if (nearBottom.current && !anchor.current && !glide.current.on) toBottom(false); if (wall.current) lastHeight.current = wall.current.scrollHeight; });
     ro.observe(el);
     // The wall itself also shrinks when a bar opens above it (the pinned bar, a reply strip, the emoji panel):
     // the thread is no taller, but the newest message would slide under the composer.
@@ -1048,8 +1113,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       return;
     }
     // Into the outbox (saved on this device) and on screen at once; the app's sender takes it from there, now or when the connection returns.
+    const cid = crypto.randomUUID();
+    queuedAfter.current.set(cid, newestId());
     box.add({
-      cid: crypto.randomUUID(), circle: circle.id, body, replyTo: quote?.id ?? null, at: Date.now(),
+      cid, circle: circle.id, body, replyTo: quote?.id ?? null, at: Date.now(),
       mentions: circle.kind === 'direct' ? [] : mentionedIds(body, circle.members.filter(x => x.id !== me.id)),
       preview: linkPreview.found && body.includes(linkPreview.found.asked) ? linkPreview.found.asked : undefined,
       quote: quote ? { id: quote.id, author: quote.author, kind: quote.kind, text: (quote.kind === 'voice' ? quote.transcript : quote.body)?.slice(0, 120) ?? '' } : undefined,
@@ -1123,8 +1190,23 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       catch (err) { setError(encFail(err)); } finally { setEncBusy(false); }
       return;
     }
-    try { await api(`/circles/${circle.id}/cards`, { body: { ...card, client_msg_id: crypto.randomUUID(), reply_to: quote?.id ?? null } }); follow(); await refresh(); }
-    catch (err) { fail(err instanceof ApiError ? err.code : 'generic'); }
+    // A GIF or a sticker is on screen at once, as in WhatsApp; the server's copy replaces it when it lands.
+    const at = Date.now(), gid = card.type === 'gif' ? String(card.id) : '';
+    const ghost: Message | null = card.type === 'gif' || card.type === 'sticker' ? {
+      id: at - 7e15, pending: true, failed: undefined, userId: me.id, author: me.name, kind: 'text', body: '', transcript: null,
+      hasAudio: 0, archiveStatus: 'none', score: null, category: null, reason: null, createdAt: new Date(at).toISOString(), deleted: 0, deletedBy: null,
+      replyTo: null,
+      card: card.type === 'gif' ? { type: 'gif', provider: 'giphy', title: '' } : { type: 'sticker', pack: String(card.pack), id: String(card.id) },
+      attachments: card.type === 'gif' ? [{ id: -1, kind: 'image', mime: 'image/gif', name: 'gif', size: 0, w: Number(card.w) || 1, h: Number(card.h) || 1, thumb: null }] : [],
+    } as unknown as Message : null;
+    const body = { ...card }; delete body.w; delete body.h;
+    if (ghost) {
+      addGhost({ m: ghost, preview: gid ? `/api/gifs/${gid}/preview` : undefined,
+        match: x => x.card?.type === card.type && (card.type !== 'sticker' || (x.card as any).pack === card.pack && (x.card as any).id === card.id) });
+      follow(); setAtBottom(true);
+    }
+    try { await api(`/circles/${circle.id}/cards`, { body: { ...body, client_msg_id: crypto.randomUUID(), reply_to: quote?.id ?? null } }); follow(); await refresh(); }
+    catch (err) { if (ghost) setGhosts(p => p.filter(g => g.m.id !== ghost.id)); fail(err instanceof ApiError ? err.code : 'generic'); }
   }
 
   /**
@@ -1311,7 +1393,27 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   };
 
   // What is drawn: the messages, then those still in the outbox, without the ones whose time ran out, with the device's notices slotted in.
-  const thread = withNotices([...msgs, ...waiting].filter(m => !m.expired && !(m.expiresAt && toDate(m.expiresAt).getTime() <= clock)), notices);
+  // Ghosts whose real message has arrived are dropped here, in the same drawing that shows the real one.
+  const liveGhosts: Message[] = [];
+  for (const g of ghosts) {
+    if (landed.current.has(g.m.id)) continue;
+    const taken = new Set(landed.current.values());
+    const real = msgs.find(x => x.id > g.after && x.userId === me.id && !taken.has(x.id) && g.match(x));
+    if (real) { landed.current.set(g.m.id, real.id); quietIds.current.add(real.id); { const at = toDate(g.m.createdAt).getTime(); if (!riseFrom.current.has(real.id)) riseFrom.current.set(real.id, { at, into: Math.max(1, Date.now() - at) }); } if (g.preview) gifPreview.current.set(real.id, g.preview); }
+    else if (g.until > Date.now()) liveGhosts.push(g.m);
+  }
+  // The same for a text still in the outbox whose real message came over the live connection just before the server's "got it".
+  const takenNow = new Set(landed.current.values());
+  const waitingShown = waiting.filter(w => {
+    const after = w.cid ? queuedAfter.current.get(w.cid) : undefined;
+    if (after === undefined || w.failed) return true;
+    if (landed.current.has(w.id)) return false;   // matched already (React may draw the same screen twice)
+    const real = msgs.find(x => x.id > after && x.userId === me.id && x.kind === 'text' && plainOrLink(x) && x.body === w.body && !takenNow.has(x.id));
+    if (!real) return true;
+    landed.current.set(w.id, real.id); quietIds.current.add(real.id); takenNow.add(real.id); { const at = toDate(w.createdAt).getTime(); if (!riseFrom.current.has(real.id)) riseFrom.current.set(real.id, { at, into: Math.max(1, Date.now() - at) }); }
+    return false;
+  });
+  const thread = withNotices([...msgs, ...liveGhosts, ...waitingShown].filter(m => !m.expired && !(m.expiresAt && toDate(m.expiresAt).getTime() <= clock)), notices);
   const chosenMsgs = chosen ? thread.filter(m => chosen.has(m.id)) : [];
 
   // Where the "unread messages" line goes, and how many sit below it. Only other people's messages count: your own,
@@ -1398,8 +1500,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           )}
         </div>
       )}
-      <div ref={wall} data-chat-wall {...wallProps(circle.wallpaper, me.wallpaper)} className="chat-wall flex-1 overflow-y-auto pb-3" onScroll={e => onWallScroll(e.currentTarget)}
-        onWheel={() => { followUntil.current = 0; }} onTouchMove={() => { followUntil.current = 0; }} onKeyDown={() => { followUntil.current = 0; }}>
+      <div ref={wall} data-chat-wall {...wallProps(circle.wallpaper, me.wallpaper)} className="chat-wall flex-1 overflow-y-auto [overflow-anchor:none] pb-3" onScroll={e => onWallScroll(e.currentTarget)}
+        onWheel={() => { followUntil.current = 0; glide.current.on = false; }} onTouchMove={() => { followUntil.current = 0; glide.current.on = false; }} onKeyDown={() => { followUntil.current = 0; }}>
         {/* Messages start at the top of the thread. (Bottom-anchoring was tried and
             reverted: on a tall desktop window it left a large void above a short chat.) */}
         <div className="sticky top-1.5 z-[5] h-0 flex justify-center pointer-events-none" aria-hidden="true">
@@ -1443,7 +1545,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             const other = circle.kind === 'direct' ? marks.find(x => x.id !== me.id) : undefined;
             const note = cn
               ? <CallNoteBubble key={m.id} n={cn} mine={cn.caller === me.id} time={toDate(m.createdAt).toLocaleTimeString(intlLocale(lang), { hour: 'numeric', minute: '2-digit' })}
-                  onCall={CALLS_IN_UI && other && !blocked && !inCall ? () => startCall(circle.id, other.name, { id: other.id, avatarAt: (other as { avatarAt?: string | null }).avatarAt ?? null }) : undefined} />
+                  onCall={!CALLS_IN_UI || inCall || inGroupCall ? undefined : cn.group ? () => startGroupCall(circle.id, { title: circle.name, kind: circle.kind, photo: circle.photo }) : other && !blocked ? () => startCall(circle.id, other.name, { id: other.id, avatarAt: (other as { avatarAt?: string | null }).avatarAt ?? null }) : undefined} />
               : <p key={m.id} className="wa-pill wa-pill-note select-none text-center mx-auto w-fit max-w-[min(100%,36rem)] my-2">{systemText(m.body, t)}</p>;
             return dayStart ? <Fragment key={`d${m.id}`}><DayDivider iso={m.createdAt} lang={lang} t={t} />{note}</Fragment> : note;
           }
@@ -1472,9 +1574,9 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           // A new calendar day gets a divider, so scrolling back has landmarks.
           const newDay = !prev || toDate(prev.createdAt).toDateString() !== toDate(m.createdAt).toDateString();
           const unreadHere = m.id === unreadId;
-          const withDay = (node: React.ReactNode) => newDay || unreadHere
-            ? <Fragment key={`d${m.id}`}>{newDay && <DayDivider iso={m.createdAt} lang={lang} t={t} />}{unreadHere && <UnreadLine count={unreadCount} t={t} />}{node}</Fragment>
-            : node;
+          // Always the same wrapper: switching between a bare row and a wrapped one (when a day line or the unread line comes
+          // or goes above it) made React build the bubble again, which restarted its entrance halfway.
+          const withDay = (node: React.ReactNode) => <Fragment key={`d${m.id}`}>{newDay && <DayDivider iso={m.createdAt} lang={lang} t={t} />}{unreadHere && <UnreadLine count={unreadCount} t={t} />}{node}</Fragment>;
           // As in WhatsApp: the FIRST bubble of a block carries the tail, at its top corner on the side it is anchored to
           // (styles.css draws it; logical sides, so it mirrors in Arabic). The rest of the block keeps four round corners.
           const tail = !grouped ? 'bubble-tail' : '';
@@ -1528,6 +1630,9 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
             </button>
           );
           const media = !m.viewOnce && !!m.attachments?.some(x => x.kind === 'image' || x.kind === 'video');
+          // A GIF keeps its own shape, never cropped: a tall one is narrower (at most 22rem high), a wide one fills 20.5rem.
+          const gifAtt = m.card?.type === 'gif' && m.attachments?.length === 1 && m.attachments[0].kind === 'image' && m.attachments[0].w && m.attachments[0].h ? m.attachments[0] : null;
+          const gifRatio = gifAtt ? gifAtt.w! / gifAtt.h! : 0;
           // WhatsApp's photo without a caption: the picture fills the bubble inside a 3px frame, and the time and ticks
           // sit on the picture's bottom corner in white, rather than on a strip of bubble under it.
           const photoOnly = media && !shown && !m.poll && !m.failed && !m.replyTo && !m.sealedOn && !m.forwardCount
@@ -1536,6 +1641,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
           // A sticker stands on its own, without a bubble round it (a bubble made it look like a pasted image).
           const bare = m.card?.type === 'sticker' && !m.replyTo && !m.forwardCount && !shown && !m.sealedOn;
           const pickable = inPick && !m.pending && m.id > 0 && !m.deleted;
+          // A bubble that replaced the one drawn when it was sent carries on that bubble's rise from where it had got to.
+          const risen = riseFrom.current.get(m.id), rising = risen && Date.now() - risen.at < 400 && risen.into < 280 ? risen.into : 0;
           return withDay(
             <div key={m.id} id={`m${m.id}`} onClick={pickable ? () => togglePick(m.id) : undefined}
               onContextMenu={m.pending || inPick ? undefined : e => {
@@ -1544,7 +1651,8 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                 if ((e.target as HTMLElement).closest('a, video, audio, input, textarea')) return;
                 e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY });
               }}
-              className={`group/row relative flex gap-2 ${gap} ${m.reactions?.length ? 'mb-[18px]' : ''} animate-slide-up ${mine ? 'justify-end' : 'justify-start'} ${inPick ? 'ps-12 -mx-[var(--wall-pad)] px-[var(--wall-pad)] py-0.5' : ''} ${pickable ? 'cursor-pointer hover:bg-[rgb(194_189_184/0.12)]' : ''} ${chosen?.has(m.id) ? 'msg-picked' : ''}`}>
+              style={rising ? { animationDelay: `-${rising}ms` } : undefined}
+              className={`group/row relative flex gap-2 ${gap} ${m.reactions?.length ? 'mb-[18px]' : ''} ${rising ? 'animate-msg-in origin-bottom-right rtl:origin-bottom-left' : quietIds.current.has(m.id) ? '' : m.pending && mine ? 'animate-msg-in origin-bottom-right rtl:origin-bottom-left' : 'animate-slide-up'} ${mine ? 'justify-end' : 'justify-start'} ${inPick ? 'ps-12 -mx-[var(--wall-pad)] px-[var(--wall-pad)] py-0.5' : ''} ${pickable ? 'cursor-pointer hover:bg-[rgb(194_189_184/0.12)]' : ''} ${chosen?.has(m.id) ? 'msg-picked' : ''}`}>
               {/* Selecting, as in WhatsApp: every row gets a box at the inline start of the pane, the chosen row is tinted edge to edge. */}
               {pickable && (
                 <input type="checkbox" className="check absolute start-[calc(var(--wall-pad)+0.5rem)] top-1/2 -translate-y-1/2" checked={chosen!.has(m.id)} aria-label={t.pick.one}
@@ -1554,7 +1662,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               {mine && !inPick && actions}
               {/* A photo or video message has a fixed width, as in WhatsApp Web: across a wide desktop pane, 85% made a
                   single photo the size of the screen. Text keeps the flexible 85%. */}
-              <div className={`group/msg relative text-body ${media ? 'w-[min(65%,20.5rem)]' : voiceCard ? 'w-[min(80%,21.5rem)]' : 'max-w-[65%]'} ${bare ? 'bubble-bare w-fit' : `${tail} ${voiceCard ? 'px-2.5 pt-2 pb-1.5' : photoOnly ? 'p-[3px]' : 'pt-1.5 pb-2 ps-[9px] pe-[7px]'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.pending ? 'opacity-60' : ''}
+              <div className={`group/msg relative text-body ${gifAtt ? 'w-fit max-w-[65%]' : media ? 'w-[min(65%,20.5rem)]' : voiceCard ? 'w-[min(80%,21.5rem)]' : 'max-w-[65%]'} ${bare ? 'bubble-bare w-fit' : `${tail} ${voiceCard ? 'px-2.5 pt-2 pb-1.5' : photoOnly ? 'p-[3px]' : 'pt-1.5 pb-2 ps-[9px] pe-[7px]'} ${mine ? 'bubble-mine' : 'bubble-other'}`} ${m.failed ? 'opacity-80' : ''}
                 transition-opacity duration-[var(--dur-base)] ease-[var(--ease-standard)]`}>
                 {!bare && chevron}
                 {!mine && !grouped && !bare && circle.kind !== 'direct' && <div className="text-sender font-medium mb-0.5 select-none" style={{ color: nameColour(m.userId ?? 0) }}>{m.author}</div>}
@@ -1583,9 +1691,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                     {m.attachments.map(x => x.kind === 'image' ? (
                       // Always the bubble's full width, as WhatsApp: a very tall photo is cropped to 4:5 and a very wide one
                       // to 2:1, instead of capping the height (which also shrank the width and left an empty strip beside it).
-                      <button key={x.id} type="button" onClick={() => setLight(x.id)} className={`relative block w-full overflow-hidden bg-black/10 ${photoOnly ? 'rounded-[6px]' : 'rounded-lg'}`}
-                        style={{ aspectRatio: x.w && x.h ? String(Math.min(2, Math.max(0.8, x.w / x.h))) : '1' }}>
+                      <button key={x.id} type="button" onClick={() => x.id > 0 && setLight(x.id)} className={`relative block w-full overflow-hidden bg-black/10 bg-cover bg-center ${photoOnly ? 'rounded-[6px]' : 'rounded-lg'}`}
+                        style={gifAtt ? { aspectRatio: String(gifRatio), width: `min(20.5rem, ${(22 * gifRatio).toFixed(2)}rem)`, maxWidth: '100%', ...(gifPreview.current.has(m.id) ? { backgroundImage: `url(${gifPreview.current.get(m.id)})` } : {}) }
+                          : { aspectRatio: x.w && x.h ? String(Math.min(2, Math.max(0.8, x.w / x.h))) : '1' }}>
                         {enc ? <MediaImg att={x} thumb alt={x.name ?? ''} className="w-full h-full object-cover" />
+                          : x.id < 0 ? <img alt="" className="w-full h-full object-cover" src={ghosts.find(g => g.m.id === m.id)?.preview} />
                           : <img alt={x.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(x, '(min-width: 1024px) 22rem, 80vw')} />}
                         {m.card?.type === 'gif' && <span className="absolute bottom-1 start-1 rounded bg-black/60 text-white text-caption font-bold px-1" dir="ltr">GIF</span>}
                       </button>
@@ -1898,7 +2008,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
               ))}
             </ul>
           )}
-          {sharing === 'panel' && <div className="pointer-events-auto self-start w-[min(30rem,100%)]"><SharePanel emojiOnly={!!editing} onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={id => (enc ? void sendGifEncrypted(id) : sendCard({ type: 'gif', id }))} /></div>}
+          {sharing === 'panel' && <div className="pointer-events-auto self-start w-[min(30rem,100%)]"><SharePanel emojiOnly={!!editing} onClose={() => setSharing(null)} onEmoji={insertEmoji} onSticker={(pack, id) => sendCard({ type: 'sticker', pack, id })} onGif={(id, w, h) => (enc ? void sendGifEncrypted(id) : sendCard({ type: 'gif', id, w, h }))} /></div>}
           </div>
           {/* WhatsApp Web's message box, measured: one 52px pill (radius 26, padding 5) 12px in from the pane's edges,
               holding 40px round buttons with 24px icons in the text colour: attach and emoji at the start, the text,

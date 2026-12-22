@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Verpasster Sprachanruf",
 "calls.clickBack": "Zum Zurückrufen klicken",
 "calls.declinedShort": "Abgelehnt",
-"calls.secs": "{n} Sek."
+"calls.secs": "{n} Sek.",
+"gifsTrending": "Im Trend",
+"calls.groupTitle": "Gruppen-Sprachanruf",
+"calls.groupMissed": "Verpasster Gruppen-Sprachanruf",
+"calls.groupIncoming": "Eingehender Gruppen-Sprachanruf",
+"calls.groupFrom": "{name} ruft an",
+"calls.join": "Beitreten",
+"calls.waiting": "Warten, bis andere beitreten…",
+"calls.inCallN": "{n} im Anruf",
+"calls.addPeople": "Teilnehmer hinzufügen",
+"calls.groupFull": "Dieser Anruf ist voll",
+"calls.groupOff": "Gruppenanrufe sind noch nicht verfügbar",
+"calls.everyoneIn": "Alle in diesem Chat sind im Anruf oder werden angerufen",
+"calls.you": "Du",
+"sys.groupCallEnded": "Gruppen-Sprachanruf, {dur}",
+"sys.groupCallMissed": "Verpasster Gruppen-Sprachanruf",
+"calls.joinedN": "{n} beigetreten"
 }

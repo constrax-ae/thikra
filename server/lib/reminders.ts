@@ -1,13 +1,15 @@
 // Reminders kept by the server (TAM-03..05). Made by hand, or suggested from what people say in a chat ("call me
 // tomorrow at 5", "العشاء يوم الجمعة الساعة 7"): a suggestion waits for its person to confirm or dismiss it. A confirmed
 // one is delivered when due (push + live), also with the app closed; a repeating one moves on to its next time.
-// Suggestions are rule-based for now (English via chrono-node, Arabic by the patterns below); an AI model takes over
-// once there is a key. Nothing is suggested from an encrypted, disappearing, view-once or locked chat, nor for someone
+// Suggestions come from rules (English via chrono-node, Arabic by the patterns below); with a language model configured
+// (lib/ai.ts) the model then reads the same message once, in the background, to name the plan in a few words, to catch a
+// plan the rules missed, and to withdraw a suggestion that was not a plan. The rules stay the fallback. Nothing is suggested from an encrypted, disappearing, view-once or locked chat, nor for someone
 // who turned suggestions off.
 import * as chrono from 'chrono-node';
 import { all, one, run, type Row } from '../db.ts';
 import { live } from '../live.ts';
 import { pushToUser } from '../push.ts';
+import { callModel, configured as aiConfigured, jsonFromText } from './ai.ts';
 
 export const DEFAULT_TZ = 'Asia/Dubai';
 export const REPEATS = ['daily', 'weekly', 'monthly', 'yearly'] as const;
@@ -141,19 +143,27 @@ function earlierOne(uid: number, circleId: number, text: string) {
  * Never from a disappearing or view-once message, never into a chat someone locked, never for someone who turned
  * suggestions off.
  */
-export function suggestFromMessage(circleId: number, senderId: number, text: string, messageId: number) {
+/** Who may get a suggestion from this message: nobody from an encrypted, disappearing, view-once or deleted chat; in a
+ *  one-to-one chat both people, else the writer; never someone who turned suggestions off or locked this chat. */
+function eligible(circleId: number, senderId: number, messageId: number): number[] {
   const chat = one('SELECT kind, encrypted, disappear_seconds FROM circles WHERE id = ? AND deleted_at IS NULL', circleId);
-  if (!chat || chat.encrypted || chat.disappear_seconds) return;
-  if (one('SELECT 1 FROM messages WHERE id = ? AND (view_once = 1 OR enc_kind IS NOT NULL)', messageId)) return;
+  if (!chat || chat.encrypted || chat.disappear_seconds) return [];
+  if (one('SELECT 1 FROM messages WHERE id = ? AND (view_once = 1 OR enc_kind IS NOT NULL)', messageId)) return [];
   const people = chat.kind === 'direct'
     ? all('SELECT user_id FROM circle_members WHERE circle_id = ? AND request = 0', circleId).map(r => r.user_id as number)
     : [senderId];
+  return people.filter(uid => {
+    const u = one('SELECT reminder_suggestions FROM users WHERE id = ?', uid);
+    return !!u?.reminder_suggestions && !one('SELECT 1 FROM chat_prefs WHERE user_id = ? AND circle_id = ? AND locked = 1', uid, circleId);
+  });
+}
+
+export function suggestFromMessage(circleId: number, senderId: number, text: string, messageId: number) {
+  const people = eligible(circleId, senderId, messageId);
+  if (!people.length) return;
   const title = text.replace(/\s+/g, ' ').trim().slice(0, 120);
   const told = new Set<number>();
   for (const uid of people) {
-    const u = one('SELECT reminder_suggestions FROM users WHERE id = ?', uid);
-    if (!u || !u.reminder_suggestions) continue;
-    if (one('SELECT 1 FROM chat_prefs WHERE user_id = ? AND circle_id = ? AND locked = 1', uid, circleId)) continue;
     const tz = tzOf(uid);
     const when = whenIn(text, tz);
     // It is off: a suggestion is withdrawn; a confirmed one waits for its person to say (it is marked, not deleted).
@@ -183,6 +193,80 @@ export function suggestFromMessage(circleId: number, senderId: number, text: str
     const r = run(`INSERT OR IGNORE INTO reminders (owner_id, title, due_at, tz, repeat, state, source, circle_id, message_id)
                    VALUES (?, ?, ?, ?, ?, ?, 'ai', ?, ?)`, uid, title, when.at.toISOString(), tz, repeatIn(text), state, circleId, messageId);
     if (r.changes) told.add(uid);
+  }
+  if (told.size) live.publishTo([...told], { t: 'reminders' });
+  if (aiConfigured() && worthAsking(text)) void refineWithModel(circleId, senderId, text, messageId).catch(e => console.error('[reminders ai]', e?.message ?? e));
+}
+
+// ---- the language model (when one is configured) ------------------------------------------------------------------
+/** Only a message that could name a time is sent to the model: a digit, a day or month word, or one of the usual words. */
+const MAYBE_TIME = /\d|[٠-٩]|\b(today|tonight|tomorrow|morning|evening|afternoon|noon|midnight|week|weekend|month|year|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|eid|ramadan|birthday|anniversary|remind|later|next|after|before)/i;
+const MAYBE_TIME_AR = /اليوم|الليلة|بكرة|بكره|غدا|غداً|بعد|قبل|الساعة|الساعه|صباح|مساء|العصر|الظهر|المغرب|العشاء|الفجر|أسبوع|اسبوع|شهر|سنة|عيد|رمضان|الأحد|الاحد|الإثنين|الاثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|الجمعه|السبت|ذكرني|فكرني|نبهني|موعد|ميلاد/;
+export const worthAsking = (text: string) => { const t = text.trim(); return t.length >= 6 && t.length <= 600 && (MAYBE_TIME.test(t) || MAYBE_TIME_AR.test(t)); };
+
+/** A ceiling on model calls a day for reminders, whatever happens (THIKRA_AI_REMINDERS_DAILY, default 1000). */
+let budget = { day: '', used: 0 };
+const takeBudget = () => {
+  const day = new Date().toISOString().slice(0, 10), cap = Number(process.env.THIKRA_AI_REMINDERS_DAILY) || 1000;
+  if (budget.day !== day) budget = { day, used: 0 };
+  if (budget.used >= cap) return false;
+  budget.used++; return true;
+};
+export const resetReminderBudget = () => { budget = { day: '', used: 0 }; };
+
+interface ModelPlan { plan: boolean; title?: string; when?: string | null; hasTime?: boolean; repeat?: string | null }
+const PROMPT = `You read one message from a family chat and decide whether it names a plan or task that a person would want a reminder for (an appointment, a visit, a call, a dinner, a payment, a birthday, "remind me…"). Messages are in Arabic (any dialect) or English.
+Answer with a JSON object only:
+{"plan": true|false, "title": "a short label of the plan, 2-6 words, in the message's language, without the date or time", "when": "YYYY-MM-DD HH:mm" or null, "hasTime": true|false, "repeat": "daily"|"weekly"|"monthly"|"yearly"|null}
+"when" is the local date and time in the zone given, resolved against "now" (for example "tomorrow" or "يوم الخميس" means the coming one). If only a day is named, use 09:00 and hasTime false. If the time has already passed, or nothing in the message names a time, use null. A message that only mentions a past event, a greeting, or a general question is not a plan.`;
+
+/**
+ * The model's reading of one message, then: the rules' suggestion gets the model's short title, or is withdrawn when the
+ * model says it is no plan (only while it is still a suggestion); a plan the rules missed becomes a suggestion with the
+ * same checks as above. Anything unexpected from the model leaves the rules' result as it is.
+ */
+export async function refineWithModel(circleId: number, senderId: number, text: string, messageId: number, fetchFn: typeof fetch = fetch) {
+  if (!takeBudget()) return;
+  const tz = tzOf(senderId), now = new Date(), w = wall(tz, now);
+  const nowText = `${w.y}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')} ${String(w.h).padStart(2, '0')}:${String(w.min).padStart(2, '0')}`;
+  const turn = await callModel({
+    system: PROMPT, json: true, maxTokens: 300,
+    messages: [{ role: 'user', text: `Zone: ${tz}\nNow: ${nowText} (${new Intl.DateTimeFormat('en', { weekday: 'long', timeZone: tz }).format(now)})\nMessage: ${text.slice(0, 600)}` }],
+  }, fetchFn);
+  const m = jsonFromText<ModelPlan>(turn.text);
+  if (typeof m?.plan !== 'boolean') return;
+  const title = typeof m.title === 'string' ? m.title.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  const made = all("SELECT id, owner_id, state, due_at FROM reminders WHERE message_id = ? AND source = 'ai' AND state IN ('suggested','scheduled')", messageId);
+  const told = new Set<number>();
+  const p = m.plan && typeof m.when === 'string' ? /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec(m.when.trim()) : null;
+  const modelAt = p ? fromWall(tz, +p[1], +p[2], +p[3], +p[4], +p[5]) : null;   // the writer's wall clock: the moment is the same for everyone
+  const inRange = (at: Date) => { const ahead = at.getTime() - Date.now(); return ahead > 60_000 && ahead < 366 * 86_400_000; };
+  if (made.length) {
+    // The rules got there first. The model's words are better, and so is its time when it read one: the rules put a day
+    // without an hour at 9:00, and "Thursday evening around 6" is 18:00.
+    const betterAt = m.hasTime === true && modelAt && inRange(modelAt) ? modelAt.toISOString() : null;
+    for (const r of made) {
+      if (!m.plan && r.state === 'suggested' && !explicitAsk(text)) run("UPDATE reminders SET state = 'dismissed', updated_at = datetime('now') WHERE id = ?", r.id);
+      else if (m.plan && (title || (betterAt && betterAt !== r.due_at))) {
+        const at = betterAt && betterAt !== r.due_at ? betterAt : r.due_at;
+        run("UPDATE reminders SET title = COALESCE(NULLIF(?, ''), title), due_at = ?, updated_at = datetime('now') WHERE id = ?", title, at, r.id);
+      }
+      else continue;
+      told.add(r.owner_id as number);
+    }
+  } else if (p && modelAt) {
+    {
+      const repeat = (REPEATS as readonly string[]).includes(String(m.repeat)) ? m.repeat as Repeat : repeatIn(text);
+      for (const uid of eligible(circleId, senderId, messageId)) {
+        const at = modelAt;
+        if (!inRange(at)) continue;
+        if (one(`SELECT 1 FROM reminders WHERE owner_id = ? AND circle_id = ? AND state IN ('suggested','scheduled') AND due_at = ?`, uid, circleId, at.toISOString())) continue;
+        const state = explicitAsk(text) && uid === senderId ? 'scheduled' : 'suggested';
+        const r = run(`INSERT OR IGNORE INTO reminders (owner_id, title, due_at, tz, repeat, state, source, circle_id, message_id)
+                       VALUES (?, ?, ?, ?, ?, ?, 'ai', ?, ?)`, uid, title || text.replace(/\s+/g, ' ').trim().slice(0, 120), at.toISOString(), tzOf(uid), repeat, state, circleId, messageId);
+        if (r.changes) told.add(uid);
+      }
+    }
   }
   if (told.size) live.publishTo([...told], { t: 'reminders' });
 }

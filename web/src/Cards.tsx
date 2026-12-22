@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Card, type LinkPreview } from './api';
 import { intlLocale, useI18n } from './i18n';
 import { Dialog, SheetHead } from './Dialog';
@@ -81,7 +81,7 @@ const remember = <T,>(key: string, item: T, same: (a: T, b: T) => boolean) => { 
 // Whether this server has a GIF provider: asked once per page load, so the GIF tab is not offered as a dead end.
 let gifsOn: boolean | null = null;
 
-export function SharePanel({ onEmoji, onSticker, onGif, onClose, emojiOnly = false }: { emojiOnly?: boolean; onEmoji: (emoji: string) => void; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void; onClose: () => void }) {
+export function SharePanel({ onEmoji, onSticker, onGif, onClose, emojiOnly = false }: { emojiOnly?: boolean; onEmoji: (emoji: string) => void; onSticker: (pack: string, id: string) => void; onGif: (id: string, w?: number, h?: number) => void; onClose: () => void }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'emoji' | 'stickers' | 'gifs'>('emoji');
   const [q, setQ] = useState('');
@@ -93,20 +93,68 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose, emojiOnly = fal
     if (gifsOn !== null) return;
     api<{ configured: boolean }>('/gifs').then(r => { gifsOn = r.configured; setGifTab(r.configured); }).catch(() => undefined);
   }, []);
+  // GIFs come 24 at a time; scrolling near the end of the list loads the next page (GIPHY allows up to offset 500).
+  const [more, setMore] = useState<'idle' | 'busy' | 'end'>('idle');
+  const asked = useRef('');
   useEffect(() => {
     if (tab !== 'gifs') return;
     let gone = false;
-    const timer = setTimeout(() => api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(q.trim())}`).then(r => { if (!gone) setGifs(r); }).catch(() => { if (!gone) setGifs({ configured: true, items: [] }); }), q ? 350 : 0);
+    setMore('idle');
+    const query = q.trim();
+    const timer = setTimeout(() => api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(query)}`).then(r => {
+      if (gone) return;
+      asked.current = query; setGifs(r); if (r.items.length < 24) setMore('end');
+    }).catch(() => { if (!gone) { setGifs({ configured: true, items: [] }); setMore('end'); } }), q ? 350 : 0);
     return () => { gone = true; clearTimeout(timer); };
   }, [tab, q]);
+  const loadMore = useCallback(() => {
+    if (more !== 'idle' || !gifs?.items.length) return;
+    const query = asked.current, offset = gifs.items.length;
+    if (offset >= 500) { setMore('end'); return; }
+    setMore('busy');
+    api<{ configured: boolean; items: GifItem[] }>(`/gifs?q=${encodeURIComponent(query)}&offset=${offset}`).then(r => {
+      if (asked.current !== query) return;
+      setGifs(g => { if (!g) return g; const seen = new Set(g.items.map(x => x.id)); return { ...g, items: [...g.items, ...r.items.filter(x => !seen.has(x.id))] }; });
+      setMore(r.items.length < 24 ? 'end' : 'idle');
+    }).catch(() => setMore('idle'));
+  }, [more, gifs]);
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || tab !== 'gifs') return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { rootMargin: '0px 0px 240px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [tab, loadMore, gifs]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const sticker = (pack: string, id: string) => { remember('thikra_recent_stickers', { pack, id }, (a, b) => a.pack === b.pack && a.id === b.id); onSticker(pack, id); };
-  const gif = (g: GifItem) => { remember('thikra_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id); };
-  const gifGrid = (list: GifItem[]) => (
-    <ul className="grid grid-cols-3 gap-1">
-      {list.map(g => <li key={g.id}><button type="button" aria-label={g.title || 'GIF'} className="block w-full aspect-square overflow-hidden rounded-xl bg-line transition-opacity duration-[var(--dur-instant)] hover:opacity-90" onClick={() => gif(g)}><img alt="" loading="lazy" className="w-full h-full object-cover" src={`/api/gifs/${g.id}/preview`} /></button></li>)}
-    </ul>
-  );
+  const gif = (g: GifItem) => { remember('thikra_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id, g.w, g.h); };
+  // A masonry of two columns, as WhatsApp: every GIF at its own shape (nothing cropped), each one put in the shorter column.
+  const gifGrid = (list: GifItem[]) => {
+    const cols: GifItem[][] = [[], []], height = [0, 0];
+    for (const g of list) {
+      const r = g.w && g.h ? Math.min(3, Math.max(0.33, g.h / g.w)) : 1;
+      const c = height[0] <= height[1] ? 0 : 1;
+      cols[c].push(g); height[c] += r;
+    }
+    return (
+      <div className="flex gap-1 items-start">
+        {cols.map((col, i) => (
+          <ul key={i} className="flex-1 min-w-0 flex flex-col gap-1">
+            {col.map(g => (
+              <li key={g.id}>
+                <button type="button" aria-label={g.title || 'GIF'} onClick={() => gif(g)}
+                  className="block w-full overflow-hidden rounded-lg bg-line transition-opacity duration-[var(--dur-instant)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-green"
+                  style={{ aspectRatio: g.w && g.h ? `${g.w} / ${g.h}` : '1' }}>
+                  <img alt="" loading="lazy" decoding="async" className="w-full h-full object-contain" src={`/api/gifs/${g.id}/preview`} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    );
+  };
   // A sticker with words is a tile in a 4-across grid; an emoji-only sticker (the "faces" pack) is a small square in a tight grid.
   const grid = (pack: string, items: Array<{ id: string; text?: string }>) => {
     const words = items.some(x => x.text);
@@ -145,8 +193,18 @@ export function SharePanel({ onEmoji, onSticker, onGif, onClose, emojiOnly = fal
               <Icon name="search" className="w-4 h-4 text-muted" />
               <input className="bare-input flex-1 bg-transparent text-body" value={q} placeholder={t.searchGifs} aria-label={t.searchGifs} onChange={e => setQ(e.target.value)} />
             </label>
-            {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<div className="mb-2">{gifGrid(recentGifs)}</div></>}
+            {/* Recently used: one short row that scrolls sideways, each GIF at its own shape and the same height. */}
+            {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<ul className="flex gap-1 overflow-x-auto pb-1 mb-2">{recentGifs.slice(0, 20).map(g => (
+              <li key={g.id} className="shrink-0">
+                <button type="button" aria-label={g.title || 'GIF'} onClick={() => gif(g)} className="block h-24 overflow-hidden rounded-lg bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]"
+                  style={{ aspectRatio: g.w && g.h ? `${Math.min(2.5, Math.max(0.4, g.w / g.h))}` : '1' }}>
+                  <img alt="" loading="lazy" decoding="async" className="w-full h-full object-contain" src={`/api/gifs/${g.id}/preview`} />
+                </button>
+              </li>))}</ul>{head(t.gifsTrending ?? 'Trending')}</>}
             {gifs && (gifs.items.length ? gifGrid(gifs.items) : <p className="text-body text-muted p-2">{t.noResults}</p>)}
+            {!gifs && <div className="flex gap-1" aria-hidden>{[0, 1].map(i => <div key={i} className="flex-1 flex flex-col gap-1">{[1.2, 0.8, 1].map((h, j) => <div key={j} className="rounded-lg bg-line animate-pulse" style={{ aspectRatio: `1 / ${i ? 1.8 - h : h}` }} />)}</div>)}</div>}
+            <div ref={sentinel} className="h-px" />
+            {more === 'busy' && <div className="flex justify-center py-3" role="status" aria-label={t.loading ?? '…'}><span className="w-5 h-5 rounded-full border-2 border-line border-t-green animate-spin" /></div>}
             <p className="text-caption text-muted mt-2 text-center" dir="ltr">{t.poweredByGiphy}</p>
           </div>
         )}

@@ -93,4 +93,5 @@ export interface ArchiveEntry {
 }
 
 /** SQLite stores UTC without a zone marker. */
-export const toDate = (s: string) => new Date(s.replace(' ', 'T') + 'Z');
+/** The server's "YYYY-MM-DD HH:MM:SS" (UTC, no zone); a full ISO time (one made on this device) is read as it is. */
+export const toDate = (s: string) => new Date(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');

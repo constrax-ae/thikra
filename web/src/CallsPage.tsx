@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type CircleSummary } from './api';
 import { useI18n } from './i18n';
 import { Icon } from './icons';
-import { PersonAvatar } from './Groups';
+import { Avatar, PersonAvatar } from './Groups';
+import { GroupCallButton } from './GroupCall';
 import { CallButton, useCalls } from './CallUi';
 import { live } from './live';
 import { clock } from './calls';
@@ -15,6 +16,7 @@ import { PaneHead, HeadButton, PaneSearch, SectionTitle, WaRow, PaneWelcome, lis
 export interface CallRow {
   id: number; circleId: number; peer: { id: number; name: string; avatarAt: string | null };
   direction: 'in' | 'out'; outcome: 'answered' | 'missed' | 'declined'; secs: number | null; at: string;
+  /** A group call: the group, shown instead of the person who started it. */ group?: { name: string; kind: string; photo: number | null };
 }
 
 export function CallsPane() {
@@ -29,7 +31,7 @@ export function CallsPane() {
     // A call that just ended leaves a line in its chat: that message is the cue to look again.
     return live.on(f => { if (f.t === 'message' || f.t === 'messages') void load(); });
   }, []);
-  const shown = useMemo(() => (rows ?? []).filter(c => !q.trim() || c.peer.name.toLowerCase().includes(q.trim().toLowerCase())), [rows, q]);
+  const shown = useMemo(() => (rows ?? []).filter(c => !q.trim() || (c.group?.name ?? c.peer.name).toLowerCase().includes(q.trim().toLowerCase())), [rows, q]);
   return (
     <div className="flex flex-col min-h-0 flex-1">
       <PaneHead title={t.cl.title}>
@@ -55,15 +57,17 @@ export function CallsPane() {
                 const what = c.outcome === 'answered' ? (c.direction === 'in' ? t.cl.incoming : t.cl.outgoing) : c.outcome === 'declined' ? t.cl.declined : c.direction === 'in' ? t.cl.missed : t.cl.noAnswer;
                 return (
                   <WaRow key={c.id}
-                    avatar={<PersonAvatar id={c.peer.id} name={c.peer.name} avatarAt={c.peer.avatarAt} className="w-[49px] h-[49px] text-title" />}
-                    title={<span className={missed && c.direction === 'in' ? 'text-danger' : ''}><bdi>{c.peer.name}</bdi></span>}
+                    avatar={c.group ? <Avatar name={c.group.name} kind={c.group.kind} photo={c.group.photo} className="w-[49px] h-[49px] text-title" />
+                      : <PersonAvatar id={c.peer.id} name={c.peer.name} avatarAt={c.peer.avatarAt} className="w-[49px] h-[49px] text-title" />}
+                    title={<span className={missed && c.direction === 'in' ? 'text-danger' : ''}><bdi>{c.group?.name ?? c.peer.name}</bdi></span>}
                     meta={listTime(c.at, lang, t)}
                     sub={<>
                       <Icon name="arrow-out" className={`w-4 h-4 shrink-0 ${c.direction === 'in' ? 'rotate-180' : ''} ${missed ? 'text-danger' : 'text-green'}`} />
                       <span className="truncate">{what}{c.outcome === 'answered' && c.secs ? ` · ${clock(c.secs)}` : ''}</span>
                     </>}
                     onClick={() => { location.hash = `#/circle/${c.circleId}`; }}
-                    end={<CallButton circle={c.circleId} name={c.peer.name} peer={{ id: c.peer.id, avatarAt: c.peer.avatarAt }} />}
+                    end={c.group ? <GroupCallButton circle={c.circleId} title={c.group.name} kind={c.group.kind} photo={c.group.photo} watch={false} />
+                      : <CallButton circle={c.circleId} name={c.peer.name} peer={{ id: c.peer.id, avatarAt: c.peer.avatarAt }} />}
                   />
                 );
               })}

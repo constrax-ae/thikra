@@ -17,7 +17,8 @@ import { api, ApiError, mediaSource } from './api';
 import { Storage } from 'expo-sqlite/kv-store';
 import { toast } from './feedback';
 import { openWeb } from './browser';
-import { locale, ltr, t } from './i18n';
+import { ltr, t } from './i18n';
+import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { BACKGROUNDS } from './statusColors';
 import { isSharing, onShareChange, stopSharing } from './livelocation';
@@ -25,7 +26,7 @@ import { Sheet } from './ui';
 import { elevation, font, radius, space, usePalette, type Palette } from './theme';
 
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
-const hhmm = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
+const hhmm = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : fmtDate(d, { hour: '2-digit', minute: '2-digit' }); };
 
 function CardButton({ label, onPress, p, mine, danger }: { label: string; onPress: () => void; p: Palette; mine: boolean; danger?: boolean }) {
   return (

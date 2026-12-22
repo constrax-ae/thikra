@@ -4,7 +4,7 @@
 // What the device sends (offer, answer, ICE candidates, hang up) goes in an ordinary POST. To lib/calls.ts such a device
 // is a socket like any other: it is attached once and detached when it stops asking, so ringing, busy, "offline" and
 // the end of a call it was in behave exactly as with a socket.
-import { attachCalls, callFrame, type Sink } from './calls.ts';
+import { attachCalls, callFrame, setLiveCheck, type Sink } from './calls.ts';
 
 const WAIT_MS = () => Math.max(50, Number(process.env.THIKRA_CALL_POLL_MS) || 25_000);   // how long one events request waits
 const GONE_MS = () => Math.max(100, Number(process.env.THIKRA_CALL_GONE_MS) || 45_000);  // no request for this long: the device has gone
@@ -13,6 +13,10 @@ export const CLIENT = /^[A-Za-z0-9_-]{8,64}$/;
 
 interface Client { userId: number; sink: Sink; queue: unknown[]; wake?: () => void; detach: () => void; lastSeen: number; waiting: number }
 const clients = new Map<string, Client>();
+const bySink = new Map<Sink, Client>();
+// A device is really there while it has a request waiting, or asked a moment ago. One whose app went to the background
+// may still look attached for a while: a call to it rings by VoIP push instead (lib/calls.ts).
+setLiveCheck(s => { const c = bySink.get(s); return !c || c.waiting > 0 || Date.now() - c.lastSeen < 4_000; });
 const key = (userId: number, client: string) => `${userId}:${client}`;
 
 /** The device's place in the call relay, attached on its first request. */
@@ -25,8 +29,9 @@ function clientOf(userId: number, client: string): Client {
       userId, queue, lastSeen: Date.now(), waiting: 0, detach: () => {},
       sink: e => { if (queue.length < MAX_QUEUE) queue.push(e); me.wake?.(); },
     };
-    me.detach = attachCalls(userId, me.sink);
     clients.set(k, (c = me));
+    bySink.set(me.sink, me);
+    me.detach = attachCalls(userId, me.sink);
   }
   c.lastSeen = Date.now();
   return c;
@@ -60,11 +65,18 @@ export function sweepPollClients(now = Date.now()): number {
   let n = 0;
   for (const [k, c] of clients) {
     if (c.waiting || now - c.lastSeen < GONE_MS()) continue;
-    clients.delete(k); c.detach(); n++;
+    clients.delete(k); bySink.delete(c.sink); c.detach(); n++;
   }
   return n;
 }
 setInterval(() => sweepPollClients(), 5_000).unref();
 
 /** For tests: forget every device. */
-export function resetPollClients() { for (const c of clients.values()) c.detach(); clients.clear(); }
+export function resetPollClients() { for (const c of clients.values()) c.detach(); clients.clear(); bySink.clear(); }
+
+/** The app went to the background: it is not there to be rung any more (a call to it now rings by VoIP push). */
+export function leavePoll(userId: number, client: string) {
+  const k = key(userId, client), c = clients.get(k);
+  if (!c) return;
+  clients.delete(k); bySink.delete(c.sink); c.wake?.(); c.detach();
+}

@@ -9,11 +9,13 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "family.tamtim.app",
+      "appleTeamId": "R2237SVCMQ",
       "buildNumber": "1",
       "userInterfaceStyle": "automatic",
       "infoPlist": {
         "UIBackgroundModes": [
-          "audio"
+          "audio",
+          "voip"
         ],
         "CFBundleAllowMixedLocalizations": true
       }

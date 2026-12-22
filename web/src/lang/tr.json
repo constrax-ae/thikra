@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Cevapsız sesli arama",
 "calls.clickBack": "Geri aramak için tıklayın",
 "calls.declinedShort": "Reddedildi",
-"calls.secs": "{n} sn"
+"calls.secs": "{n} sn",
+"gifsTrending": "Gündemdekiler",
+"calls.groupTitle": "Grup sesli araması",
+"calls.groupMissed": "Cevapsız grup sesli araması",
+"calls.groupIncoming": "Gelen grup sesli araması",
+"calls.groupFrom": "{name} arıyor",
+"calls.join": "Katıl",
+"calls.waiting": "Diğerlerinin katılması bekleniyor…",
+"calls.inCallN": "Aramada {n} kişi",
+"calls.addPeople": "Katılımcı ekle",
+"calls.groupFull": "Bu arama dolu",
+"calls.groupOff": "Grup aramaları henüz kullanılamıyor",
+"calls.everyoneIn": "Bu sohbetteki herkes aramada veya aranıyor",
+"calls.you": "Sen",
+"sys.groupCallEnded": "Grup sesli araması, {dur}",
+"sys.groupCallMissed": "Cevapsız grup sesli araması",
+"calls.joinedN": "{n} kişi katıldı"
 }

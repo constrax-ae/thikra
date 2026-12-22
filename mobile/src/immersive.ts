@@ -4,7 +4,7 @@
 // shows the bar for a moment. iPhone: nothing to do (no bar there).
 import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Platform } from 'react-native';
+import { Platform, StatusBar } from 'react-native';
 import { setVisibilityAsync } from 'expo-navigation-bar';
 
 /** True once the bar is out of the way and the full-screen window may open. */
@@ -21,6 +21,21 @@ export function useImmersive(on: boolean): boolean {
   return ready || Platform.OS !== 'android';
 }
 
+
+/** A dark full-screen window (the photo preview) needs white status-bar icons, and Android gives the window the icons the
+ *  app window has when it opens: on a light chat they were dark on black, so only coloured app icons showed. White icons
+ *  are set first, and the window opens a frame later; the chat's own come back when it closes. */
+export function useLightStatusBar(on: boolean): boolean {
+  const [ready, setReady] = useState(Platform.OS !== 'android');
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (!on) { setReady(false); return; }
+    const entry = StatusBar.pushStackEntry({ barStyle: 'light-content', animated: false });
+    const t = setTimeout(() => setReady(true), 16);
+    return () => { clearTimeout(t); StatusBar.popStackEntry(entry); };
+  }, [on]);
+  return ready || Platform.OS !== 'android';
+}
 
 // While the bar is hidden for a full-screen window, Android tells the app there is no room at the bottom, and the chat
 // behind was laid out again without it; after closing, its message box sat under the bar for most of a second (the room

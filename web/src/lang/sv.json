@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Missat röstsamtal",
 "calls.clickBack": "Klicka för att ringa tillbaka",
 "calls.declinedShort": "Avvisat",
-"calls.secs": "{n} s"
+"calls.secs": "{n} s",
+"gifsTrending": "Trendar",
+"calls.groupTitle": "Röstsamtal i grupp",
+"calls.groupMissed": "Missat röstsamtal i grupp",
+"calls.groupIncoming": "Inkommande röstsamtal i grupp",
+"calls.groupFrom": "{name} ringer",
+"calls.join": "Gå med",
+"calls.waiting": "Väntar på att andra ska gå med…",
+"calls.inCallN": "{n} i samtalet",
+"calls.addPeople": "Lägg till deltagare",
+"calls.groupFull": "Det här samtalet är fullt",
+"calls.groupOff": "Gruppsamtal är inte tillgängliga än",
+"calls.everyoneIn": "Alla i den här chatten är med i samtalet eller blir uppringda",
+"calls.you": "Du",
+"sys.groupCallEnded": "Röstsamtal i grupp, {dur}",
+"sys.groupCallMissed": "Missat röstsamtal i grupp",
+"calls.joinedN": "{n} anslöt"
 }

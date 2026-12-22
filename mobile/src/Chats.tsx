@@ -30,6 +30,7 @@ import { RequestsSheet } from './Requests';
 import { ListsSheet, loadLists, type ChatListRow } from './Lists';
 import { plainText } from '../../core/format';
 import { isRtl, iso, locale, ltr, t, cardWord, systemText } from './i18n';
+import { fmtDate } from './fmt';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
 import { hasCamera, usePick, type Picked } from './Attach';
@@ -60,10 +61,10 @@ function listTime(iso: string) {
   if (Number.isNaN(d.getTime())) return '';
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(now) - day(d)) / 86_400_000);
-  if (diff <= 0) return d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  if (diff <= 0) return fmtDate(d, { hour: '2-digit', minute: '2-digit' });
   if (diff === 1) return t.yesterday;
-  if (diff < 7) return d.toLocaleDateString(locale(), { weekday: 'long' });
-  return d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+  if (diff < 7) return fmtDate(d, { weekday: 'long' });
+  return fmtDate(d, { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 const ios = Platform.OS !== 'android';   // WhatsApp lays the list out differently on each phone
@@ -88,7 +89,9 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
   const kind = enc ? dp?.kind ?? 'encrypted' : c.lastKind;
   const who = enc ? (dp && dp.userId === meId ? t.you : '') : c.lastFromMe ? t.you : c.lastAuthor && c.kind !== 'direct' ? c.lastAuthor : '';
   const body = enc ? (dp ? (dp.text && plainText(dp.text)) || kindWord(dp.kind) : t.encNewMessage)
-    : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo
+    : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice
+    // A photo or video with a caption reads as its caption beside the icon (WhatsApp: "📷 At the beach"), else "Photo" / "Video".
+    : c.lastKind === 'image' ? plainText(c.lastText ?? '') || t.photo : c.lastKind === 'video' ? plainText(c.lastText ?? '') || t.attachVideo
     : c.lastKind === 'file' ? t.attachFile : cardWord(c.lastKind) ? (plainText(c.lastText ?? '') || cardWord(c.lastKind))
     : (c.lastText ?? '').startsWith('sys:') ? systemText(c.lastText, meId) : plainText(c.lastText ?? '');   // a notice in words, as the web shows it
   const strong = unread && !c.muted;
@@ -296,16 +299,24 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   // If this phone cannot read them (encryption not set up yet), the placeholder gives way to the usual words.
   useEffect(() => { if (readOnce) return; const tm = setTimeout(() => setReadOnce(true), 4000); return () => clearTimeout(tm); }, [readOnce]);
 
+  // The same answer as last time (the 15-second poll, mostly) changes nothing: no redraw of every row, no fetching the first
+  // chats again, no saving. On the Oppo each needless round held the app up for a quarter of a second.
+  const lastList = useRef(''), lastPeople = useRef('');
   const load = useCallback(async () => {
     try {
       const rows = await api<Chat[]>('/circles');
-      setList(rows); setFailed(false);
-      rows.forEach(rememberChat);   // a chat opened from elsewhere (a star, a search hit) then draws at once, with no loader
-      // The first chats are fetched ahead, so opening one shows its messages at once (plain chats; encrypted ones need the device).
-      rows.filter(c => !c.encrypted && !c.archived && !c.request).slice(0, 8).forEach(c => { void prefetchChat(c.id); });
-      Storage.setItem(LIST_KEY, JSON.stringify({ user: me?.id, rows })).catch(() => {});
-      // The badge on the tab bar counts what a muted chat does not shout about.
-      onUnread?.(rows.filter(c => !c.muted && !c.archived && !c.request).reduce((n, c) => n + (c.unread || 0), 0));
+      const sig = JSON.stringify(rows);
+      setFailed(false);
+      if (sig !== lastList.current) {
+        lastList.current = sig;
+        setList(rows);
+        rows.forEach(rememberChat);   // a chat opened from elsewhere (a star, a search hit) then draws at once, with no loader
+        // The first chats are fetched ahead, so opening one shows its messages at once (plain chats; encrypted ones need the device).
+        rows.filter(c => !c.encrypted && !c.archived && !c.request).slice(0, 8).forEach(c => { void prefetchChat(c.id); });
+        Storage.setItem(LIST_KEY, JSON.stringify({ user: me?.id, rows })).catch(() => {});
+        // The badge on the tab bar counts what a muted chat does not shout about.
+        onUnread?.(rows.filter(c => !c.muted && !c.archived && !c.request).reduce((n, c) => n + (c.unread || 0), 0));
+      }
     } catch {
       // No connection: the list this phone saw last, so an offline start shows the person's chats (#14), never the
       // "start your family" screen as if there were none. Nothing saved: the skeleton stays, with the offline line.
@@ -317,7 +328,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         } catch { /* nothing saved */ }
       }
     }
-    api<Person[]>('/people').then(setPeople).catch(() => {});
+    api<Person[]>('/people').then(ps => { const sig = JSON.stringify(ps); if (sig !== lastPeople.current) { lastPeople.current = sig; setPeople(ps); } }).catch(() => {});
   }, [onUnread, me?.id]);
   useEffect(() => {
     load();

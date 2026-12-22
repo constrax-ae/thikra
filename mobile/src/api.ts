@@ -271,6 +271,22 @@ export async function openRemote(path: string, name: string, cacheKey: string) {
   await Sharing.shareAsync(target.uri, { dialogTitle: name });
 }
 
+/**
+ * A voice note as text (the web's "Show as text"): the recording is downloaded with the session and sent, alone, to the
+ * server's speech-to-text (/api/transcribe). The caller keeps the text on this phone only.
+ */
+export async function transcribeVoice(messageId: number): Promise<string> {
+  const { File, Directory, Paths } = await import('expo-file-system');
+  const dir = new Directory(Paths.cache, 'transcribe');
+  if (!dir.exists) dir.create({ intermediates: true });
+  const target = new File(dir, `voice-${messageId}.m4a`);
+  if (!target.exists) await File.downloadFileAsync(`${API_URL}/api/messages/${messageId}/audio`, target, { headers: sessionHeaders() ?? {} });
+  const form = new FormData();
+  form.append('audio', { uri: target.uri, name: 'voice.m4a', type: 'audio/mp4' } as unknown as Blob);
+  const r = await upload('/transcribe', form) as { text?: string };
+  return String(r.text ?? '');
+}
+
 /** A person's profile picture, for an <Image>: only when they have one (`at` is their avatar_at / avatarAt, which also busts caches). */
 export const avatarSource = (userId: number, at: string | null | undefined) =>
   (at ? mediaSource(`/api/users/${userId}/avatar?v=${encodeURIComponent(at)}`) : undefined);

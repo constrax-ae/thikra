@@ -24,8 +24,11 @@ import { Text } from './Text';
 import { Notices } from './Notices';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, mediaSource, type Chat } from './api';
-import { openNewChat, openSealed } from './nav';
+import { openFamily, openNewChat } from './nav';
+import { FamilyCard, NewFamilyCard } from './FamilyPage';
+import { AgentDot, FamilyRow, Mark, lastLine, whenShort } from './familyBits';
 import { cardWord, locale, t } from './i18n';
+import { fmtDate } from './fmt';
 import { AppSwitch, Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
 import { useMotion } from './prefs';
@@ -125,24 +128,14 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
       {/* No family yet: the same welcome as the chat list (create one, or join with an invite). */}
       {!memory && list !== null && circles.length === 0 && <FamilyEmpty />}
 
-      {families && circles.map(c => (
-        // Android (WhatsApp for Android's communities): each family is its own full-width white block, without lines.
-        <View key={c.id} style={[{ gap: space.xs }, droid && { marginHorizontal: -space.lg, paddingHorizontal: space.lg, paddingBottom: space.sm, backgroundColor: p.card }]}>
-          {/* The family's name, and "See all": its page, with everything it holds. */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm }}>
-            <Txt weight="bold" numberOfLines={1} accessibilityRole="header" style={{ flex: 1, fontSize: droid ? 19 : 22, lineHeight: 28 }}>{c.name}</Txt>
-            <Pressable onPress={() => onOpenCircle?.({ ...c, openInfo: true })} accessibilityRole="button" accessibilityLabel={`${t.seeAll}, ${c.name}`} hitSlop={6}
-              style={({ pressed }) => ({ height: 34, paddingHorizontal: 16, borderRadius: 17, justifyContent: 'center', backgroundColor: pressed ? p.line : p.inset === p.fill ? p.line : p.fill })}>
-              <Txt weight="medium" style={{ fontSize: 15 }}>{t.seeAll}</Txt>
-            </Pressable>
-          </View>
-          <FamilyRow face={<Avatar name={c.name} kind="circle" size={50} photo={c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />}
-            title={c.name} line={lastLine(c)} time={c.lastAt ? whenShort(c.lastAt) : ''} unread={c.unread || 0} muted={!!c.muted} onPress={() => onOpenCircle?.(c)} />
-          <FamilyRow face={<Mark icon="envelope" />} title={t.sealedTitle} line={t.familySealedLine} onPress={() => openSealed(c.id)} />
-          <FamilyRow face={<Mark icon="archive" />} title={t.archiveTab} line={c.agentActive ? t.memAgentOnShort : t.memoryAgentOff} dot={!!c.agentActive}
-            onPress={() => onOpenCircle?.({ ...c, openArchive: true })} last />
+      {/* Each family once, as WhatsApp lists communities (Nabeel, 22 Dec): its face, name and last message; it opens on its
+          own page, which holds its chat, sealed letters, archive and people (FamilyPage). */}
+      {families && circles.length > 0 && (
+        <View style={{ gap: 14 }}>
+          {circles.map(c => <FamilyCard key={c.id} c={c} onOpen={() => openFamily(c)} />)}
+          <NewFamilyCard onPress={() => openNewChat('circle')} />
         </View>
-      ))}
+      )}
       {/* Another family's invite code: here with the families, not in the chat list's menus (WhatsApp has none there). */}
       {families && circles.length > 0 && (
         <Pressable onPress={() => openNewChat('join')} accessibilityRole="button" hitSlop={6}
@@ -283,22 +276,6 @@ export function Summary({ entries }: { entries: Array<{ category: string | null;
   );
 }
 
-/** A dot that breathes while the agent is documenting, and sits still and grey when it is off. */
-function AgentDot({ on }: { on: boolean }) {
-  const p = usePalette();
-  const [v] = useState(() => new Animated.Value(1));
-  const moving = useMotion();
-  useEffect(() => {
-    if (!on || !moving) { v.setValue(1); return; }   // off, or animations off: a steady dot
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(v, { toValue: 0.35, duration: 900, useNativeDriver: true }),   // endless: kept off the JS thread
-      Animated.timing(v, { toValue: 1, duration: 900, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => loop.stop();
-  }, [on, v, moving]);
-  return <Animated.View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: on ? p.brand : p.line, opacity: on ? v : 1 }} />;
-}
 
 /** Nothing documented yet: what this page will hold, and the three steps that fill it. */
 /**
@@ -458,7 +435,7 @@ function FamilyEmpty() {
 }
 
 /** Three example moments on the gold rail, each fainter than the one above: a preview, not real entries (no text). */
-function ExampleTimeline() {
+export function ExampleTimeline() {
   const p = usePalette();
   const day = (m: number, d: number) => new Date(new Date().getFullYear(), m, d).toLocaleDateString(locale(), { month: 'short', day: 'numeric' });
   const rows: Array<[IconName, string, string, number]> = [
@@ -492,52 +469,6 @@ function ExampleTimeline() {
   );
 }
 
-/** One line of a family's section, as a community's groups are drawn: picture, name, a grey line, the time. */
-function FamilyRow({ face, title, line, time, unread = 0, muted, dot, onPress, last }: { face: ReactNode; title: string; line: string; time?: string; unread?: number; muted?: boolean; dot?: boolean; onPress: () => void; last?: boolean }) {
-  const p = usePalette();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: pressed ? p.pressed : undefined, borderRadius: 12 })}>
-      {face}
-      <View style={{ flex: 1, minWidth: 0, minHeight: 72, justifyContent: 'center', gap: 2, borderBottomWidth: last || Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Txt weight="medium" numberOfLines={1} style={{ flex: 1, fontSize: 17 }}>{title}</Txt>
-          {!!time && <Txt style={{ fontSize: 14, color: unread && !muted ? p.green : p.muted }}>{time}</Txt>}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {dot !== undefined && <AgentDot on={dot} />}
-          <Muted numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>{line}</Muted>
-          {muted && <Icon name="mute" size={16} color={p.muted} />}
-          {unread > 0 && (
-            <View style={{ minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: muted ? p.mutedFill : p.tick }}>
-              <Txt style={{ fontSize: 12, color: p.onBrand, ...font.bold }}>{unread > 99 ? '99+' : unread}</Txt>
-            </View>
-          )}
-        </View>
-      </View>
-    </Pressable>
-  );
-}
 
-/** The round mark of a family's own part (its letters, its archive), as WhatsApp marks a community's announcements. */
-function Mark({ icon }: { icon: IconName }) {
-  const p = usePalette();
-  return <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={24} color={p.onSoft} /></View>;
-}
 
-/** The family chat's last message in a few words. An encrypted one cannot be read here, so it says only that there is one. */
-function lastLine(c: Chat): string {
-  if (!c.lastKind) return (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`;
-  const who = c.lastFromMe ? `${t.you}: ` : c.lastAuthor ? `${c.lastAuthor}: ` : '';
-  const what = c.lastKind === 'encrypted' ? t.encNewMessage : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice
-    : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo : c.lastKind === 'file' ? t.attachFile : plainText(c.lastText ?? '') || cardWord(c.lastKind) || '';
-  return c.lastKind === 'encrypted' ? what : who + what;
-}
 
-/** Today's time, a weekday this week, else the date, as the chat list writes it. */
-function whenShort(iso: string): string {
-  const d = new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
-  if (now.getTime() - d.getTime() < 6 * 864e5) return d.toLocaleDateString(locale(), { weekday: 'long' });
-  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric', year: 'numeric' });
-}

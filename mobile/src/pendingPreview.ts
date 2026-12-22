@@ -15,23 +15,28 @@ function newestIn(circle: number): Pending | null {
   return all.sort((a, b) => b.at - a.at)[0] ?? null;
 }
 
-/** The newest unsent message of each of these chats; redrawn as the queues move. */
+/**
+ * The newest unsent message of each of these chats; redrawn as the queues move. The queues are looked at outside React and
+ * the list is told only when what it shows has changed: a tick held in its state redrew the whole chat list (behind an open
+ * chat as well) every 3 seconds and at every upload event, up to 0.75 s on the Oppo each time.
+ */
 export function usePending(circles: number[]): Map<number, Pending> {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setTick(n => n + 1);
-    const offs = [onUploadsChange(bump), getSending()?.sender.subscribe(bump)];
-    const timer = setInterval(bump, 3000);   // the typed outbox also changes from the sender's own timer
-    return () => { offs.forEach(o => o?.()); clearInterval(timer); };
-  }, []);
   const [map, setMap] = useState(new Map<number, Pending>());
   const key = circles.join();
   useEffect(() => {
-    const next = new Map<number, Pending>();
-    for (const c of circles) { const p = newestIn(c); if (p) next.set(c, p); }
-    // Only a real change replaces the map, so the list's rows do not redraw every few seconds.
-    const same = next.size === map.size && [...next].every(([c, p]) => { const o = map.get(c); return o && o.at === p.at && o.failed === p.failed && o.text === p.text; });
-    if (!same) setMap(next);
-  }, [tick, key]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const ids = key ? key.split(',').map(Number) : [];
+    const look = () => {
+      const next = new Map<number, Pending>();
+      for (const c of ids) { const p = newestIn(c); if (p) next.set(c, p); }
+      setMap(cur => {
+        const same = next.size === cur.size && [...next].every(([c, p]) => { const o = cur.get(c); return o && o.at === p.at && o.failed === p.failed && o.text === p.text && o.kind === p.kind; });
+        return same ? cur : next;
+      });
+    };
+    look();
+    const offs = [onUploadsChange(look), getSending()?.sender.subscribe(look)];
+    const timer = setInterval(look, 3000);   // the typed outbox also changes from the sender's own timer
+    return () => { offs.forEach(o => o?.()); clearInterval(timer); };
+  }, [key]);
   return map;
 }

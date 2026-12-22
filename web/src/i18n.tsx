@@ -71,6 +71,11 @@ export function systemText(body: string, t: { sys: Record<string, string>; calls
       if (a.caller !== me) return c.missedVoice;
       return `${c.title} · ${k === 'callDeclined' ? c.declinedShort : c.noAnswer}`;
     }
+    if (c && me && Number.isInteger(a.caller) && (k === 'groupCallEnded' || k === 'groupCallMissed')) {
+      const s = Math.max(0, Math.round(Number(a.secs) || 0));
+      if (k === 'groupCallEnded') return `${c.groupTitle} · ${s < 60 ? c.secs.replace('{n}', String(s)) : clock(s)}${Number(a.n) > 1 ? ` · ${c.joinedN.replace('{n}', String(a.n))}` : ''}`;
+      return a.caller === me ? `${c.groupTitle} · ${c.noAnswer}` : c.groupMissed;
+    }
     // One and two have their own forms where the language has them ("1 events"; Arabic also says حدثين). A pack that
     // has not translated that form yet would show English there, so its plain sentence is kept instead.
     const en = dict.en.sys as Record<string, string>;
@@ -78,7 +83,7 @@ export function systemText(body: string, t: { sys: Record<string, string>; calls
     const tpl = (a.n === 1 && own(`${k}One`)) || (a.n === 2 && own(`${k}Two`)) || t.sys[k];
     if (!tpl) return '';
     const vals: Record<string, string | number> = { ...a };
-    if (a.secs !== undefined) vals.dur = k === 'callEnded' ? clock(Number(a.secs)) : t.sys[`dur${a.secs}`] ?? '';
+    if (a.secs !== undefined) vals.dur = k === 'callEnded' || k === 'groupCallEnded' ? clock(Number(a.secs)) : t.sys[`dur${a.secs}`] ?? '';
     if (a.n !== undefined && a.u) vals.wait = t.sys[a.u === 'h' ? 'waitH' : 'waitD'].replace('{n}', String(a.n));
     return tpl.replace(/\{(\w+)\}/g, (_, n) => String(vals[n] ?? ''));
   } catch { return ''; }
@@ -332,11 +337,12 @@ export const dict = {
       ringing: 'يرنّ…', incomingVoice: 'مكالمة صوتية واردة', allowMic: 'اسمح باستخدام الميكروفون', allowMicBody: 'لإجراء المكالمات، اضغط «سماح» في الأعلى ليصل تمتم إلى ميكروفون جهازك.', ok: 'حسنًا', expand: 'تكبير', shrink: 'تصغير', more: 'خيارات أخرى', react: 'إرسال تفاعل', moreEmoji: 'رموز تعبيرية أخرى', noVideo: 'مكالمات تمتم صوتية فقط: لا فيديو.', devices: 'الميكروفون والسماعة', microphone: 'الميكروفون', speaker: 'السماعة', sysDefault: 'الافتراضي للنظام', callAgain: 'اتصل مرة أخرى', encrypted: 'الصوت مشفّر بين جهازيكما',
       missedVoice: 'مكالمة صوتية فائتة', clickBack: 'اضغط لمعاودة الاتصال', declinedShort: 'مرفوضة', secs: '{n} ث',
       blocked: 'لا يمكن الاتصال: المحادثة محظورة', frozen: 'هذه المحادثة موقوفة مؤقتًا', maintenance: 'التطبيق في صيانة الآن', inCall: 'أنت في مكالمة بالفعل', rateLimited: 'محاولات كثيرة. انتظر قليلًا ثم حاول.', notAllowed: 'لا يمكن الاتصال هنا',
+      groupTitle: 'مكالمة صوتية جماعية', joinedN: 'انضم {n}', groupMissed: 'مكالمة صوتية جماعية فائتة', groupIncoming: 'مكالمة صوتية جماعية واردة', groupFrom: '{name} يتصل', join: 'انضمام', waiting: 'بانتظار انضمام الآخرين…', inCallN: '{n} في المكالمة', addPeople: 'إضافة مشارك', groupFull: 'هذه المكالمة ممتلئة', groupOff: 'المكالمات الجماعية غير متاحة بعد', everyoneIn: 'كل من في هذه المحادثة في المكالمة أو يتم الاتصال به', you: 'أنت',
     },
     sys: {
       photoChanged: '{name} غيّر صورة المجموعة', photoRemoved: '{name} حذف صورة المجموعة', descChanged: '{name} غيّر وصف المجموعة', nameChanged: '{name} غيّر اسم المجموعة إلى «{to}»', sendAdmins: '{name} جعل الإرسال للمشرفين فقط', sendAll: '{name} سمح لكل الأعضاء بالإرسال',
       groupToCircle: '{name} حوّل المجموعة إلى دائرة', joined: '{name} انضم', added: '{name} أضاف {who}', removed: '{name} أزال {who}', left: '{name} غادر', encrypted: 'الرسائل في هذه المحادثة صارت مشفّرة من طرف إلى طرف. الرسائل السابقة بقيت كما كانت.',
- disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية، {dur}', oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
+ disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية، {dur}', groupCallEnded: 'مكالمة صوتية جماعية، {dur}', groupCallMissed: 'مكالمة صوتية جماعية فائتة', oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
       agentOn: 'فعّل {name} حافظ الذكريات. من الآن تُحفظ لحظات العائلة المهمة التي تُشارَك هنا في الأرشيف.', agentOff: 'أوقف {name} حافظ الذكريات مؤقتاً. لم تعد الرسائل الجديدة تُحفظ في الأرشيف.',
       deathOpened: 'رحم الله {who}. فُتحت رسائله المختومة وحُفظت في أرشيف العائلة.',
       deathAgent: 'فهم الوكيل من رسائل الدائرة أن {who} قد توفي. ستُفتح رسائله المختومة بعد {wait}، ما لم يعترض {who} نفسه أو مشرف الدائرة.',
@@ -503,7 +509,7 @@ export const dict = {
     uploadingPct: 'جارٍ الرفع {pct}%', waitingNetwork: 'بانتظار الاتصال… سيُكمل من حيث توقف', uploadFailed: 'لم تُرسل', cancelUpload: 'إلغاء الرفع', sendingVoice: 'جارٍ إرسال التسجيل…',
     uploadLimitReason: 'الحد الأقصى {max}', videoNotCompressed: 'الفيديو يُرسل كما هو (حتى 100 ميغابايت).',
     linkPreviews: 'معاينة الروابط', linkPreviewsNote: 'تظهر بطاقة بعنوان الرابط وصورته. تمتم هو الذي يفتح الصفحة لا جهازك، فلا يعرف الموقع من أنت. عند الإيقاف لا يفتح الخادم الصفحة أبداً ولا تُعرض البطاقات، والإعداد يتبع حسابك على كل أجهزتك.', removePreview: 'إزالة المعاينة',
-    stickersAndGifs: 'ملصقات وصور متحركة', stickersTab: 'ملصقات', gifsTab: 'GIF', emojiTab: 'إيموجي', skinTone: 'لون البشرة', emojiCats: { smileys: 'الوجوه والمشاعر', people: 'الأشخاص', hands: 'أيدي', hearts: 'قلوب', nature: 'الحيوانات والطبيعة', food: 'الطعام والشراب', travel: 'السفر والأماكن', activities: 'الأنشطة', objects: 'الأشياء', symbols: 'الرموز', flags: 'الأعلام' } as Record<string, string> as Record<string, string>, searchGifs: 'ابحث عن صورة متحركة', gifsNotSetUp: 'البحث عن الصور المتحركة غير مفعّل بعد.',
+    stickersAndGifs: 'ملصقات وصور متحركة', stickersTab: 'ملصقات', gifsTab: 'GIF', gifsTrending: 'الأكثر رواجًا', emojiTab: 'إيموجي', skinTone: 'لون البشرة', emojiCats: { smileys: 'الوجوه والمشاعر', people: 'الأشخاص', hands: 'أيدي', hearts: 'قلوب', nature: 'الحيوانات والطبيعة', food: 'الطعام والشراب', travel: 'السفر والأماكن', activities: 'الأنشطة', objects: 'الأشياء', symbols: 'الرموز', flags: 'الأعلام' } as Record<string, string> as Record<string, string>, searchGifs: 'ابحث عن صورة متحركة', gifsNotSetUp: 'البحث عن الصور المتحركة غير مفعّل بعد.',
     recentlyUsed: 'المستخدمة مؤخراً', poweredByGiphy: 'من GIPHY', stickerWord: 'ملصق', gifWord: 'صورة متحركة', contactWord: 'جهة اتصال', locationWord: 'موقع',
     liveWord: 'موقع مباشر', shareLive: 'مشاركة مباشرة', liveFor: 'شارك موقعك مباشرة لمدة', liveMins: ['15 دقيقة', 'ساعة', '8 ساعات'],
     liveUntil: 'مباشر حتى {time}', liveEnded: 'انتهت المشاركة', liveUpdated: 'آخر تحديث {time}', liveStop: 'إيقاف المشاركة',
@@ -810,11 +816,12 @@ export const dict = {
       ringing: 'Ringing…', incomingVoice: 'Incoming voice call', allowMic: 'Allow microphone', allowMicBody: 'To make calls, click Allow above to give Tamtim access to your computer\'s microphone.', ok: 'OK', expand: 'Expand', shrink: 'Minimise', more: 'More options', react: 'Send a reaction', moreEmoji: 'More emoji', noVideo: 'Tamtim calls are voice only: no video.', devices: 'Microphone and speaker', microphone: 'Microphone', speaker: 'Speaker', sysDefault: 'System default', callAgain: 'Call again', encrypted: 'The voice is encrypted between your two devices',
       missedVoice: 'Missed voice call', clickBack: 'Click to call back', declinedShort: 'Declined', secs: '{n} sec',
       blocked: 'You cannot call: this chat is blocked', frozen: 'This chat is on hold', maintenance: 'The app is in maintenance now', inCall: 'You are already in a call', rateLimited: 'Too many tries. Wait a moment and try again.', notAllowed: 'You cannot call here',
+      groupTitle: 'Group voice call', joinedN: '{n} joined', groupMissed: 'Missed group voice call', groupIncoming: 'Incoming group voice call', groupFrom: '{name} is calling', join: 'Join', waiting: 'Waiting for others to join…', inCallN: '{n} in the call', addPeople: 'Add participant', groupFull: 'This call is full', groupOff: 'Group calls are not available yet', everyoneIn: 'Everyone in this chat is in the call or being rung', you: 'You',
     },
     sys: {
       photoChanged: '{name} changed the group photo', photoRemoved: '{name} removed the group photo', descChanged: '{name} changed the group description', nameChanged: '{name} changed the group name to "{to}"', sendAdmins: '{name} allowed only admins to send messages', sendAll: '{name} allowed all members to send messages',
       groupToCircle: '{name} turned the group into a family circle', joined: '{name} joined', added: '{name} added {who}', removed: '{name} removed {who}', left: '{name} left', encrypted: 'Messages in this chat are now end-to-end encrypted. Earlier messages stay as they were.',
- disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callDeclined: '{name} declined the voice call', callEnded: 'Voice call, {dur}', oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
+ disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callDeclined: '{name} declined the voice call', callEnded: 'Voice call, {dur}', groupCallEnded: 'Group voice call, {dur}', groupCallMissed: 'Missed group voice call', oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
       agentOn: '{name} turned on the Memory keeper. From now on, the family\u2019s important moments shared here are saved to the archive.', agentOff: '{name} paused the Memory keeper. New messages are no longer saved to the archive.',
       deathOpened: 'May {who} rest in peace. Their sealed messages were opened and kept in the family archive.',
       deathAgent: 'The agent understood from the circle\'s messages that {who} has passed away. Their sealed messages will open after {wait}, unless {who} or a circle manager objects.',
@@ -981,7 +988,7 @@ export const dict = {
     uploadingPct: 'Uploading {pct}%', waitingNetwork: 'Waiting for the connection… it will continue where it stopped', uploadFailed: 'Not sent', cancelUpload: 'Cancel upload', sendingVoice: 'Sending the recording…',
     uploadLimitReason: 'The limit is {max}', videoNotCompressed: 'Videos are sent as they are (up to 100 MB).',
     linkPreviews: 'Link previews', linkPreviewsNote: 'Shows a card with the title and picture of a link. Tamtim opens the page, not your device, so the site does not learn who you are. With it off the server never opens the page and no cards are shown, and the setting follows your account on every device.', removePreview: 'Remove preview',
-    stickersAndGifs: 'Stickers and GIFs', stickersTab: 'Stickers', gifsTab: 'GIF', emojiTab: 'Emoji', skinTone: 'Skin tone', emojiCats: { smileys: 'Smileys & emotion', people: 'People', hands: 'Hands', hearts: 'Hearts', nature: 'Animals & nature', food: 'Food & drink', travel: 'Travel & places', activities: 'Activities', objects: 'Objects', symbols: 'Symbols', flags: 'Flags' } as Record<string, string> as Record<string, string>, searchGifs: 'Search GIFs', gifsNotSetUp: 'GIF search is not set up yet.',
+    stickersAndGifs: 'Stickers and GIFs', stickersTab: 'Stickers', gifsTab: 'GIF', gifsTrending: 'Trending', emojiTab: 'Emoji', skinTone: 'Skin tone', emojiCats: { smileys: 'Smileys & emotion', people: 'People', hands: 'Hands', hearts: 'Hearts', nature: 'Animals & nature', food: 'Food & drink', travel: 'Travel & places', activities: 'Activities', objects: 'Objects', symbols: 'Symbols', flags: 'Flags' } as Record<string, string> as Record<string, string>, searchGifs: 'Search GIFs', gifsNotSetUp: 'GIF search is not set up yet.',
     recentlyUsed: 'Recently used', poweredByGiphy: 'Powered by GIPHY', stickerWord: 'Sticker', gifWord: 'GIF', contactWord: 'Contact', locationWord: 'Location',
     liveWord: 'Live location', shareLive: 'Share live', liveFor: 'Share where you are, live, for', liveMins: ['15 minutes', '1 hour', '8 hours'],
     liveUntil: 'Live until {time}', liveEnded: 'Sharing ended', liveUpdated: 'Updated {time}', liveStop: 'Stop sharing',

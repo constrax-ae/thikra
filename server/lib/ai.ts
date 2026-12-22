@@ -58,7 +58,7 @@ export const configured = () => provider() !== null;
 
 const KEY: Record<Provider, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
 // A starting point only; THIKRA_AI_MODEL overrides it and should always be set in production.
-const DEFAULT_MODEL: Record<Provider, string> = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5' };
+const DEFAULT_MODEL: Record<Provider, string> = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.4-mini' };
 const DEFAULT_BASE: Record<Provider, string> = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com' };
 /** Dollars per million tokens: the guide for the owner's budget screen, not a bill. Rates change; THIKRA_AI_USD_IN/_OUT override. */
 const DEFAULT_PRICE: Record<Provider, { in: number; out: number }> = { anthropic: { in: 3, out: 15 }, openai: { in: 1.25, out: 10 } };

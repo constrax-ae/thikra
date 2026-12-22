@@ -81,6 +81,8 @@ import './routes/privacy.ts';
 import './routes/keys.ts';
 import './routes/e2ee.ts';
 import './routes/calls.ts';
+import './routes/agora.ts';   // Agora tokens for call audio
+import './routes/groupCalls.ts';   // group voice calls (TAM-09)
 import './routes/deletes.ts';
 import './routes/archive.ts';
 import './routes/admin.ts';

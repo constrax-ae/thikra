@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "मिस्ड वॉइस कॉल",
 "calls.clickBack": "वापस कॉल करने के लिए क्लिक करें",
 "calls.declinedShort": "अस्वीकार",
-"calls.secs": "{n} सेकंड"
+"calls.secs": "{n} सेकंड",
+"gifsTrending": "ट्रेंडिंग",
+"calls.groupTitle": "ग्रुप वॉइस कॉल",
+"calls.groupMissed": "मिस्ड ग्रुप वॉइस कॉल",
+"calls.groupIncoming": "आने वाली ग्रुप वॉइस कॉल",
+"calls.groupFrom": "{name} कॉल कर रहे हैं",
+"calls.join": "जुड़ें",
+"calls.waiting": "दूसरों के जुड़ने का इंतज़ार…",
+"calls.inCallN": "कॉल में {n}",
+"calls.addPeople": "प्रतिभागी जोड़ें",
+"calls.groupFull": "यह कॉल भर गई है",
+"calls.groupOff": "ग्रुप कॉल अभी उपलब्ध नहीं हैं",
+"calls.everyoneIn": "इस चैट में सभी कॉल में हैं या उन्हें कॉल की जा रही है",
+"calls.you": "आप",
+"sys.groupCallEnded": "ग्रुप वॉइस कॉल, {dur}",
+"sys.groupCallMissed": "मिस्ड ग्रुप वॉइस कॉल",
+"calls.joinedN": "{n} जुड़े"
 }

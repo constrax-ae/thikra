@@ -3,8 +3,9 @@
 // list, so nothing is uploaded and nothing outside the app is fetched (and an encrypted chat can send it inside the
 // encrypted message). GIF search goes through our own server; without a provider key it says so; encrypted chats
 // cannot send GIFs (the server would have to fetch them), as on the web.
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { memo, useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { Text, TextInput } from './Text';
 import { EmojiTab } from './EmojiTab';
 import { Storage } from 'expo-sqlite/kv-store';
@@ -15,10 +16,26 @@ import { Icon } from './icons';
 import { elevation, font, radius, space, usePalette } from './theme';
 
 /** A sticker: a greeting badge (emoji over the words), or one large face. */
+// The nine drawn stickers of the "tamtim" pack: the web draws them in code (web/src/StickerArt.tsx); these are the same
+// drawings as pictures (480 px, transparent, made from that file with the Tajawal font), so the phone shows exactly what
+// the web shows. Redraw them from StickerArt.tsx when its artwork changes.
+const TAMTIM_ART: Record<string, number> = {
+  sabah: require('../assets/stickers/sabah.png'), mabrook: require('../assets/stickers/mabrook.png'),
+  shukran: require('../assets/stickers/shukran.png'), wahashtoni: require('../assets/stickers/wahashtoni.png'),
+  yalla: require('../assets/stickers/yalla.png'), tosbah: require('../assets/stickers/tosbah.png'),
+  hamdulillah: require('../assets/stickers/hamdulillah.png'), jumaa: require('../assets/stickers/jumaa.png'),
+  eid: require('../assets/stickers/eid.png'),
+};
+
 export function StickerView({ pack, id, small }: { pack: string; id: string; small?: boolean }) {
   const p = usePalette();
   const s = findSticker(pack, id);
   if (!s) return <Icon name="sticker" size={24} color={p.muted} />;
+  const art = pack === 'tamtim' ? TAMTIM_ART[id] : undefined;
+  if (art) {
+    const size = small ? 76 : 160;   // the web's w-[4.5rem] / w-40
+    return <Image source={art} accessibilityRole="image" accessibilityLabel={s.text ?? s.id} style={{ width: size, height: size }} contentFit="contain" />;
+  }
   if (!s.text) return <Text accessibilityRole="image" accessibilityLabel={s.id} style={{ fontSize: small ? 30 : 76, lineHeight: small ? 36 : 90 }}>{s.emoji}</Text>;
   // As in WhatsApp: a cut-out on the chat's own background, no card behind it. The words carry a white edge (the die-cut
   // sticker look), so they read on the light and the dark wallpaper alike.
@@ -53,6 +70,21 @@ const remember = <T,>(key: string, item: T, same: (a: T, b: T) => boolean) => {
 };
 
 /** Under the message box, where the keyboard was, so the chat stays in view. */
+/**
+ * One GIF in the grid. expo-image decodes the animation off the main thread, caches it (memory and disk) and recycles
+ * the view as the list scrolls; `playing` stops every animation while the grid is moving, as WhatsApp's does, so
+ * scrolling stays smooth, and they carry on the moment it stops.
+ */
+const GifCell = memo(function GifCell({ g, size, playing, bg, onPick }: { g: GifItem; size: number; playing: boolean; bg: string; onPick: (g: GifItem) => void }) {
+  return (
+    <Pressable onPress={() => onPick(g)} accessibilityRole="button" accessibilityLabel={g.title || 'GIF'}
+      style={({ pressed }) => ({ width: size, height: size, borderRadius: radius.md, overflow: 'hidden', backgroundColor: bg, opacity: pressed ? 0.8 : 1 })}>
+      <Image source={mediaSource(`/api/gifs/${g.id}/preview`)} style={{ width: '100%', height: '100%' }} contentFit="cover"
+        autoplay={playing} recyclingKey={g.id} cachePolicy="memory-disk" transition={120} priority="normal" />
+    </Pressable>
+  );
+});
+
 export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
   { height: number; enc: boolean; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void;
     /** An emoji goes into the message box (the panel stays open for more), as on the web. */ onEmoji: (e: string) => void }) {
@@ -72,6 +104,26 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
     }, q ? 350 : 0);
     return () => { gone = true; clearTimeout(timer); };
   }, [tab, q]);
+  // More as the grid nears its end (24 at a time, as GIPHY pages), until the provider has no more (or 500).
+  const [more, setMore] = useState<'idle' | 'busy' | 'end'>('idle');
+  useEffect(() => { setMore('idle'); }, [q]);
+  const loadMore = () => {
+    if (!gifs?.configured || more !== 'idle' || gifs.items.length < 24 || gifs.items.length >= 500) return;
+    setMore('busy');
+    const asked = q;
+    api<{ items: GifItem[] }>(`/gifs?q=${encodeURIComponent(q.trim())}&offset=${gifs.items.length}`)
+      .then(r => {
+        if (asked !== q) return;
+        setGifs(g => {
+          if (!g) return g;
+          const have = new Set(g.items.map(x => x.id));
+          const fresh = r.items.filter(x => !have.has(x.id));
+          if (!fresh.length) setMore('end'); else setMore('idle');
+          return { ...g, items: [...g.items, ...fresh] };
+        });
+      })
+      .catch(() => setMore('idle'));
+  };
 
   const sticker = (pack: string, id: string) => { remember('tamtim_recent_stickers', { pack, id }, (a, b) => a.pack === b.pack && a.id === b.id); onSticker(pack, id); };
   const gif = (g: GifItem) => { remember('tamtim_recent_gifs', g, (a, b) => a.id === b.id); onGif(g.id); };
@@ -84,15 +136,13 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
       <StickerView pack={pack} id={id} small />
     </Pressable>
   );
-  const gifCell = inner / 3 - 4;
+  const gifCell = Math.floor((inner - 12) / 3);
+  // Animations pause while the grid scrolls (and during the fling after it), then play again.
+  const [moving, setMoving] = useState(false);
+  const pickGif = useCallback((g: GifItem) => gif(g), [onGif]);   // eslint-disable-line react-hooks/exhaustive-deps
   const gifGrid = (list: GifItem[]) => (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {list.map(g => (
-        <Pressable key={g.id} onPress={() => gif(g)} accessibilityRole="button" accessibilityLabel={g.title || 'GIF'}
-          style={({ pressed }) => ({ width: gifCell, height: gifCell, borderRadius: radius.md, overflow: 'hidden', backgroundColor: p.line, opacity: pressed ? 0.8 : 1 })}>
-          <Image source={mediaSource(`/api/gifs/${g.id}/preview`)} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
-        </Pressable>
-      ))}
+      {list.map(g => <GifCell key={g.id} g={g} size={gifCell} playing={!moving} bg={p.line} onPick={pickGif} />)}
     </View>
   );
 
@@ -113,6 +163,42 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
   return (
     <View style={{ height, backgroundColor: p.tray }}>
       {!bottomTabs && tabs}
+      {tab === 'gifs' ? (gifs && !gifs.configured ? (
+        <View accessibilityRole="text" style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl * 2, paddingHorizontal: space.xl }}>
+          <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="image" size={26} color={p.green} /></View>
+          <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', lineHeight: 22 }}>{t.gifsNotSetUp}</Text>
+        </View>
+      ) : (
+        // A real list: only the rows near the screen exist, three GIFs to a row.
+        <FlatList
+          data={gifs?.items ?? []} keyExtractor={g => g.id} numColumns={3} style={{ flex: 1 }}
+          columnWrapperStyle={{ gap: 6 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl, gap: 6 }}
+          renderItem={({ item }) => <GifCell g={item} size={gifCell} playing={!moving} bg={p.line} onPick={pickGif} />}
+          getItemLayout={(_, i) => ({ length: gifCell + 6, offset: (gifCell + 6) * Math.floor(i / 3), index: i })}
+          initialNumToRender={12} maxToRenderPerBatch={9} windowSize={5} removeClippedSubviews
+          keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+          onScrollBeginDrag={() => setMoving(true)}
+          onScrollEndDrag={e => { if (!e.nativeEvent.velocity || Math.abs(e.nativeEvent.velocity.y) < 0.05) setMoving(false); }}
+          onMomentumScrollEnd={() => setMoving(false)}
+          onEndReached={loadMore} onEndReachedThreshold={0.6}
+          ListHeaderComponent={
+            <View style={{ paddingTop: space.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 40, paddingHorizontal: space.md, borderRadius: 12, backgroundColor: p.composer, marginBottom: space.sm }}>
+                <Icon name="search" size={18} color={p.muted} />
+                <TextInput value={q} onChangeText={setQ} placeholder={t.searchGifs} placeholderTextColor={p.muted} accessibilityLabel={t.searchGifs}
+                  style={{ flex: 1, fontSize: 16, ...font.regular, color: p.ink }} returnKeyType="search" autoCorrect={false} />
+              </View>
+              {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<View style={{ marginBottom: space.sm }}>{gifGrid(recentGifs.slice(0, 6))}</View></>}
+              {!gifs && <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />}
+              {!!gifs && !gifs.items.length && <Text style={{ ...font.regular, color: p.muted, padding: space.sm }}>{t.noResults}</Text>}
+            </View>
+          }
+          ListFooterComponent={<View style={{ alignItems: 'center', gap: space.sm, marginTop: space.sm }}>
+            {more === 'busy' && <ActivityIndicator color={p.green} />}
+            <Text style={{ fontSize: 10, ...font.regular, color: p.muted, textAlign: 'center' }}>{t.poweredByGiphy}</Text>
+          </View>}
+        />
+      )) : (
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
         {tab === 'emoji' ? <EmojiTab onPick={onEmoji} width={inner} /> : tab === 'stickers' ? (
           <>
@@ -129,25 +215,9 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
               );
             })}
           </>
-        ) : gifs && !gifs.configured ? (
-          <View accessibilityRole="text" style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl * 2, paddingHorizontal: space.xl }}>
-            <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="image" size={26} color={p.green} /></View>
-            <Text style={{ ...font.regular, fontSize: 15, color: p.muted, textAlign: 'center', lineHeight: 22 }}>{t.gifsNotSetUp}</Text>
-          </View>
-        ) : (
-          <View style={{ paddingTop: space.md }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 40, paddingHorizontal: space.md, borderRadius: 12, backgroundColor: p.composer, marginBottom: space.sm }}>
-              <Icon name="search" size={18} color={p.muted} />
-              <TextInput value={q} onChangeText={setQ} placeholder={t.searchGifs} placeholderTextColor={p.muted} accessibilityLabel={t.searchGifs}
-                style={{ flex: 1, fontSize: 16, ...font.regular, color: p.ink }} returnKeyType="search" autoCorrect={false} />
-            </View>
-            {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<View style={{ marginBottom: space.sm }}>{gifGrid(recentGifs)}</View></>}
-            {!gifs ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />
-              : gifs.items.length ? gifGrid(gifs.items) : <Text style={{ ...font.regular, color: p.muted, padding: space.sm }}>{t.noResults}</Text>}
-            <Text style={{ fontSize: 10, ...font.regular, color: p.muted, textAlign: 'center', marginTop: space.sm }}>{t.poweredByGiphy}</Text>
-          </View>
-        )}
+        ) : null}
       </ScrollView>
+      )}
       {bottomTabs && tabs}
     </View>
   );

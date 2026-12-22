@@ -30,6 +30,12 @@ export function openNewChat(start?: import('./Contacts').StartAt): void {
   router.push(start ? { pathname: '/contacts', params: { start } } : '/contacts');
 }
 
+/** A family's own page (the Family tab): its chat, its sealed letters, its archive and its people. */
+export function openFamily(c: Chat): void {
+  rememberChat(c);
+  router.push({ pathname: '/family/[id]', params: { id: String(c.id) } });
+}
+
 /** Sealed letters, optionally starting on one circle. */
 export function openSealed(circleId?: number): void {
   router.push(circleId ? { pathname: '/sealed', params: { circleId: String(circleId) } } : '/sealed');

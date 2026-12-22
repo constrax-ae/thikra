@@ -20,6 +20,7 @@ import { CircleView } from './CircleView';
 import { ScreenGuard } from './ScreenGuard';
 import { Notices } from './Notices';
 import { CallProvider } from './CallUi';
+import { GroupCallProvider } from './GroupCall';
 import { Icon, Wordmark, type IconName } from './icons';
 import { ReminderAlarm } from './RemindersUi';
 import { startReminders } from './reminderSync';
@@ -334,5 +335,5 @@ function App() {
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><I18nProvider><CallProvider><App /></CallProvider></I18nProvider></StrictMode>,
+  <StrictMode><I18nProvider><CallProvider><GroupCallProvider><App /></GroupCallProvider></CallProvider></I18nProvider></StrictMode>,
 );

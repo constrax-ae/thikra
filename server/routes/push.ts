@@ -1,4 +1,6 @@
 import { app } from '../app.ts';
+import { setPushRinger } from '../lib/calls.ts';
+import { canRingByPush, removeVoipToken, ringByPush, saveVoipToken } from '../lib/voip.ts';
 import { one } from '../db.ts';
 import { phoneFromRequest, phonePushReady, removePhone, removeSubscription, savePhone, saveSubscription, vapidPublicKey } from '../push.ts';
 
@@ -32,3 +34,17 @@ app.delete('/api/push/device', async c => {
   return c.json({ ok: true });
 });
 app.get('/api/push/status', c => c.json({ devices: one('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?', c.get('user').id)!.n }));
+
+// ---- calls with the app closed (TAM-08) ------------------------------------------------------------------------------
+// The iPhone's VoIP token (Apple PushKit): { token, env: 'production' | 'sandbox' }. Used only to ring a call.
+app.post('/api/push/voip', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  if (!saveVoipToken(c.get('user').id, b.token, b.env)) return c.json({ error: 'invalid_request' }, 400);
+  return c.json({ ok: true });
+});
+app.delete('/api/push/voip', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  removeVoipToken(c.get('user').id, b.token);
+  return c.json({ ok: true });
+});
+setPushRinger({ can: canRingByPush, ring: ringByPush });

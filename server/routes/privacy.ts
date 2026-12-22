@@ -1,3 +1,4 @@
+import { isAdts } from '../../core/aac-join.ts';
 import { UNOPENED_DAYS } from '../lib/viewonce.ts';
 import { bodyLimit } from 'hono/body-limit';
 import { app } from '../app.ts';
@@ -6,7 +7,7 @@ import { announceUpdate, circleAccess, isManager, limited, membership, systemMes
 import { bumpRev } from '../lib/polls.ts';
 import { directChat } from '../lib/circles.ts';
 import { e2eeEnabled } from '../lib/e2ee.ts';
-import { AUDIO_MIME, MAX_AUDIO, isFile } from '../lib/moments.ts';
+import { AUDIO_ALIAS, AUDIO_MIME, MAX_AUDIO, isFile } from '../lib/moments.ts';
 import { transcriber } from '../lib/transcribe.ts';
 
 // ---- 18. disappearing messages ---------------------------------------------------------------------
@@ -128,12 +129,16 @@ app.post('/api/transcribe', bodyLimit({ maxSize: MAX_AUDIO + 64 * 1024, onError:
   if (!t) return c.json({ error: 'transcribe_off' }, 503);
   const form = await c.req.parseBody().catch(() => null);
   const file = form?.audio;
-  const mime = isFile(file) ? file.type.split(';')[0].trim().toLowerCase() : '';
-  // Not ADTS (audio/aac, a voice note joined from pieces): the speech provider takes MP4, not bare AAC.
-  if (!isFile(file) || file.size === 0 || file.size > MAX_AUDIO || !AUDIO_MIME.has(mime) || mime === 'audio/aac') return c.json({ error: 'invalid_audio' }, 400);
+  if (!isFile(file) || file.size === 0 || file.size > MAX_AUDIO) return c.json({ error: 'invalid_audio' }, 400);
+  // The phone's own names for the same formats (an iPhone sends an .m4a as audio/x-m4a), as the voice-note upload reads them.
+  // Not ADTS (bare AAC, a voice note joined from pieces): the speech provider takes MP4, not bare AAC.
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const raw = file.type.split(';')[0].trim().toLowerCase();
+  const mime = isAdts(bytes) ? 'audio/aac' : AUDIO_ALIAS[raw] ?? raw;
+  if (!AUDIO_MIME.has(mime) || mime === 'audio/aac') return c.json({ error: 'invalid_audio' }, 400);
   // The provider costs money and sees the audio: a few a day per person.
   if (await limited(`transcribe:${c.get('user').id}`, 10, 24 * 3600_000)) return c.json({ error: 'too_many_requests' }, 429);
   const lang = typeof form?.lang === 'string' ? form.lang.slice(0, 3).toLowerCase() : undefined;
-  try { return c.json({ text: await t.transcribe(Buffer.from(await file.arrayBuffer()), mime, lang) }); }
+  try { return c.json({ text: await t.transcribe(bytes, mime, lang) }); }
   catch (e) { console.error('[transcribe]', e instanceof Error ? e.message : e); return c.json({ error: 'transcribe_failed' }, 502); }
 });

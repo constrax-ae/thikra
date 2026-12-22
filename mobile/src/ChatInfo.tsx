@@ -12,6 +12,7 @@ import { DeleteCircleSheet, EncTile, InviteCard, InviteLife, MemberSheet, PhotoV
 import { GroupFace, GroupRules } from './Groups';
 import { ReportPage, WallpaperPage } from './ChatOptions';
 import { Viewer, type ViewerItem } from './Viewer';
+import { exportChat } from './exportChat';
 import { askConfirm, toast } from './feedback';
 import { iso, isRtl, lang, t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -60,6 +61,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
     Animated.timing(slide, { toValue: 0, duration: dur.quick, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE_DRIVER }).start();
   }, [page, slide]);
 
+  const [exporting, setExporting] = useState(false);
   if (!detail) return <View style={{ flex: 1, backgroundColor: p.inset }}><SettingsSkeleton /></View>;
   const d = detail;
   const direct = d.kind === 'direct', family = d.kind === 'circle';
@@ -80,6 +82,17 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
   async function clear() {
     if (!(await askConfirm({ title: t.priv.clearHead, body: t.priv.clearConfirm, ok: t.priv.clearHistory, danger: true }))) return;
     try { await api(`/circles/${chat.id}/clear`, { body: {} }); onCleared(); } catch { oops(); }
+  }
+  // WhatsApp's Export chat: the conversation as a .txt (files named, not included), handed to the share sheet.
+  async function exportIt() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const w = { you: t.you, deleted: t.priv.exportDeleted, photo: t.priv.exportPhoto, video: t.priv.exportVideo, voice: t.priv.exportVoice,
+        file: t.priv.exportDoc, omitted: t.priv.exportOmitted, location: t.priv.exportLocation, contact: t.priv.exportContact, poll: t.priv.exportPoll };
+      if (!(await exportChat(chat.id, t.priv.exportFile.replace('{name}', d.name), me.id, w))) toast(t.priv.exportEmpty);
+    } catch (e) { console.warn('[export chat]', e); oops(); }
+    finally { setExporting(false); }
   }
   const photo = other ? avatarSource(other.id, other.avatarAt) : undefined;
   const shown = chat.encrypted ? encMedia?.length ?? 0 : media?.length ?? 0;
@@ -222,6 +235,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 
       <Group>
         <Row action label={prefs.favourite ? t.removeFavourite : t.addFavourite} onPress={() => { void pref({ favourite: !prefs.favourite }); }} />
+        <Row action label={t.priv.exportHead} onPress={() => { void exportIt(); }} />
         <Row danger label={t.priv.clearHead} onPress={() => { void clear(); }} />
       </Group>
       <Group>

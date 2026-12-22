@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "تماس صوتی بی‌پاسخ",
 "calls.clickBack": "برای تماس دوباره بزنید",
 "calls.declinedShort": "رد شد",
-"calls.secs": "{n} ثانیه"
+"calls.secs": "{n} ثانیه",
+"gifsTrending": "پرطرفدار",
+"calls.groupTitle": "تماس صوتی گروهی",
+"calls.groupMissed": "تماس صوتی گروهی از دست رفته",
+"calls.groupIncoming": "تماس صوتی گروهی ورودی",
+"calls.groupFrom": "{name} در حال تماس است",
+"calls.join": "پیوستن",
+"calls.waiting": "در انتظار پیوستن دیگران…",
+"calls.inCallN": "{n} نفر در تماس",
+"calls.addPeople": "افزودن شرکت‌کننده",
+"calls.groupFull": "این تماس پر است",
+"calls.groupOff": "تماس‌های گروهی هنوز در دسترس نیستند",
+"calls.everyoneIn": "همه افراد این گفتگو در تماس هستند یا با آن‌ها تماس گرفته می‌شود",
+"calls.you": "شما",
+"sys.groupCallEnded": "تماس صوتی گروهی، {dur}",
+"sys.groupCallMissed": "تماس صوتی گروهی از دست رفته",
+"calls.joinedN": "{n} نفر پیوستند"
 }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { textScale, usePrefs } from './prefs';
 import { alignOwn, startsRtl } from './textDir';
 import Svg, { Path } from 'react-native-svg';
@@ -7,7 +7,8 @@ import { Text } from './Text';
 import { NetImage } from './NetImage';
 import * as Haptics from 'expo-haptics';
 import { mediaSource, openFile, type Member, type Msg } from './api';
-import { ltr, locale, t, cardWord, isRtl } from './i18n';
+import { ltr, t, cardWord, isRtl } from './i18n';
+import { fmtDate } from './fmt';
 import { Formatted } from './Formatted';
 import { VoiceNote } from './Voice';
 import { PollBubble } from './Poll';
@@ -30,11 +31,14 @@ function SwipeToReply({ children, onSwipe, color }: { children: React.ReactNode;
   // The latest handler (a memoised PanResponder would otherwise keep the first one it saw).
   const swipeRef = useRef(onSwipe);
   swipeRef.current = onSwipe;
+  // The arrow behind the bubble is drawn only once a swipe has started: drawn for every bubble (an SVG each, never seen
+  // until a swipe) it was part of what made a chat slow to open on Android.
+  const [swiped, setSwiped] = useState(false);
   const pan = useRef(PanResponder.create({
     // Capture: the bubble's own Pressable holds the touch from the start, so a sideways drag is taken here, before it.
     onMoveShouldSetPanResponderCapture: (_e, g) => !!swipeRef.current && dir * g.dx > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
     onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: () => { fired.current = false; },
+    onPanResponderGrant: () => { fired.current = false; setSwiped(true); },
     onPanResponderMove: (_e, g) => {
       const d = Math.max(0, Math.min(80, dir * g.dx));
       x.setValue(d * dir);
@@ -48,17 +52,19 @@ function SwipeToReply({ children, onSwipe, color }: { children: React.ReactNode;
   })).current;
   return (
     <View>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, start: 8, justifyContent: 'center',
-        opacity: x.interpolate({ inputRange: dir > 0 ? [0, 60] : [-60, 0], outputRange: dir > 0 ? [0, 1] : [1, 0], extrapolate: 'clamp' }) }}>
-        <Icon name="reply" size={20} color={color} />
-      </Animated.View>
+      {swiped && (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, start: 8, justifyContent: 'center',
+          opacity: x.interpolate({ inputRange: dir > 0 ? [0, 60] : [-60, 0], outputRange: dir > 0 ? [0, 1] : [1, 0], extrapolate: 'clamp' }) }}>
+          <Icon name="reply" size={20} color={color} />
+        </Animated.View>
+      )}
       <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
     </View>
   );
 }
 
 export const toDate = (iso: string) => new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
-export const hhmm = (iso: string) => { const d = toDate(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }); };
+export const hhmm = (iso: string) => { const d = toDate(iso); return Number.isNaN(d.getTime()) ? '' : fmtDate(d, { hour: '2-digit', minute: '2-digit' }); };
 
 /** Under a send on its way: "Sending 45% · Cancel", or after a failure "Not sent · Retry · Discard" (the photos stay until one is chosen). */
 function UploadLine({ upload, p }: { upload: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void }; p: Palette }) {
@@ -120,7 +126,7 @@ export const Bubble = memo(function Bubble(
     /** Photos or files on their way from this phone: how far, and cancel / retry. */
     upload?: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void };
     msg: Msg; mine: boolean; showAuthor: boolean; lastOfBlock: boolean; members: Member[]; meId: number;
-    isGroup: boolean; dark: boolean; p: Palette; onLongPress: (m: Msg) => void; onOpenArchive?: () => void; onRetry?: (m: Msg) => void;
+    isGroup: boolean; dark: boolean; p: Palette; onLongPress: (m: Msg, at?: { y: number; h: number }) => void; onOpenArchive?: () => void; onRetry?: (m: Msg) => void;
     /** Swiped to reply; tapped the quote (jump to what it answers). */
     onSwipeReply?: (m: Msg) => void; onJump?: (id: number) => void;
     /** Choosing messages: a tap ticks this one (and nothing else happens). */
@@ -182,15 +188,33 @@ export const Bubble = memo(function Bubble(
   const gap = '\u00a0';
   const room = ` ${gap.repeat(2 + (msg.archiveStatus === 'archived' ? 6 : 0) + (msg.starred ? 5 : 0))}${msg.editedAt ? `${t.edited}${gap}` : ''}${time}${mine ? gap.repeat(7) : ''}`.replace(/[\u202f ](?=\S)/g, (c, i) => (i === 0 ? ' ' : gap));
   const tiles = images.length > 4 ? images.slice(0, 4) : images;
+  // A GIF (WhatsApp's way): held still with a round "GIF" button; a tap plays it in place, a second tap or ten seconds stop it.
+  const isGif = (a: { mime?: string }) => msg.card?.type === 'gif' || a.mime === 'image/gif';
+  const [gifPlaying, setGifPlaying] = useState<number | null>(null);
+  useEffect(() => {
+    if (gifPlaying === null) return;
+    const id = setTimeout(() => setGifPlaying(null), 10_000);
+    return () => clearTimeout(id);
+  }, [gifPlaying]);
   const flush = images.length > 0 && !msg.replyTo && !(showAuthor && !mine && isGroup);
   // A sticker stands on its own (no bubble behind it), unless it answers something.
   const sticker = msg.card?.type === 'sticker' && !msg.deleted ? msg.card : null;
   const bare = (!!sticker && !msg.replyTo) || bigEmoji;
   // A picture with no words carries its time on itself.
   const onPicture = images.length > 0 && !msg.body && !files.length && !msg.card && !msg.poll && !upload?.failed;
+  // Held down: the menu. On Android it is told where the message is on screen, to mark it there as WhatsApp does
+  // (a green band across the row, the reactions just above it) instead of drawing a copy in the middle.
+  const rowRef = useRef<ComponentRef<typeof View>>(null);
+  const hold = () => {
+    if (selecting) { onToggle?.(msg); return; }
+    if (msg.pending) return;
+    const row = rowRef.current;
+    if (Platform.OS === 'android' && row) row.measureInWindow((_x: number, y: number, _w: number, h: number) => onLongPress(msg, h > 0 ? { y, h } : undefined));
+    else onLongPress(msg);
+  };
 
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+    <View ref={rowRef} collapsable={false} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
     {selecting && (
       <Pressable onPress={() => onToggle?.(msg)} accessibilityRole="checkbox" accessibilityState={{ checked: selected }} hitSlop={10}
         style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: selected ? p.brand : p.muted, backgroundColor: selected ? p.brand : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
@@ -199,7 +223,7 @@ export const Bubble = memo(function Bubble(
     )}
     <View style={{ flex: 1 }}>
     <SwipeToReply color={p.green} onSwipe={!selecting && onSwipeReply && !msg.pending && !msg.undecryptable && !msg.waiting ? () => onSwipeReply(msg) : undefined}>
-    <Pressable onPress={selecting ? () => onToggle?.(msg) : msg.failed && onRetry ? () => onRetry(msg) : undefined} onLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} delayLongPress={280} accessibilityRole="button" accessibilityHint={t.longPressHint}
+    <Pressable onPress={selecting ? () => onToggle?.(msg) : msg.failed && onRetry ? () => onRetry(msg) : undefined} onLongPress={hold} delayLongPress={280} accessibilityRole="button" accessibilityHint={t.longPressHint}
       // A photo or video sent without a caption has no text to read: the screen reader said only the time ("6:06 pm").
       accessibilityLabel={images.length && !msg.body && !msg.deleted ? `${images.every(a => a.kind === 'video') ? t.attachVideo : t.photo}${images.length > 1 ? ` (${images.length})` : ''}, ${hhmm(msg.createdAt)}` : undefined}
       style={({ pressed }) => [{ maxWidth: maxW, alignSelf: mine ? 'flex-end' : 'flex-start', marginBottom: lastOfBlock ? space.sm : 2 }, pressed && { opacity: 0.88 }]}>
@@ -238,7 +262,7 @@ export const Bubble = memo(function Bubble(
             {tiles.map((a, i) => { const r = tileRatio(a, i, tiles), full = isFullTile(i, tiles), more = i === 3 ? images.length - 4 : 0; return (
               // Keyed by place, not id: when a photo being sent becomes the real message its id changes, and a new tile
               // would be drawn from nothing (a grey frame).
-              <Pressable key={i} disabled={selecting || !!a.localUri} onPress={() => (a.kind === 'video' ? onOpenVideo?.(a) : onOpenPhoto?.(a))} onLongPress={() => { if (!msg.pending) onLongPress(msg); }} delayLongPress={280}
+              <Pressable key={i} disabled={selecting || !!a.localUri} onPress={() => (isGif(a) ? setGifPlaying(v => (v === a.id ? null : a.id)) : a.kind === 'video' ? onOpenVideo?.(a) : onOpenPhoto?.(a))} onLongPress={hold} delayLongPress={280}
                 accessibilityRole="imagebutton" accessibilityLabel={`${a.kind === 'video' ? t.attachVideo : t.photo}${images.length > 1 ? ` ${i + 1}/${images.length}` : ''}`}
                 style={{ width: full ? maxW - 6 : (maxW - 9) / 2, borderRadius: ios ? 13 : 10, overflow: 'hidden', backgroundColor: p.line }}>
                 {a.localUri || a.localPreview ? (
@@ -260,8 +284,14 @@ export const Bubble = memo(function Bubble(
                     )}
                   </View>
                 ) : a.enc ? <EncImage att={a} ratio={r} /> : (
-                <NetImage source={mediaSource(`/api/media/${a.kind === 'video' ? (a.thumb ?? a.id) : a.id}`)} label={a.kind === 'video' ? t.attachVideo : t.photo}
-                  style={{ width: '100%', aspectRatio: r }} />)}
+                <NetImage source={mediaSource(`/api/media/${a.kind === 'video' ? (a.thumb ?? a.id) : a.id}`)} label={a.kind === 'video' ? t.attachVideo : isGif(a) ? 'GIF' : t.photo}
+                  style={{ width: '100%', aspectRatio: r }} autoplay={isGif(a) ? gifPlaying === a.id : undefined} />)}
+                {isGif(a) && !a.localUri && gifPlaying !== a.id && (
+                  <View pointerEvents="none" style={{ position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -26, width: 52, height: 52, borderRadius: 26,
+                    backgroundColor: 'rgba(0,0,0,0.5)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ ...font.bold, fontSize: 14, color: '#fff', letterSpacing: 0.3 }}>GIF</Text>
+                  </View>
+                )}
                 {a.kind === 'video' && !a.localUri && (
                   <View style={{ position: 'absolute', alignSelf: 'center', top: '42%', width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
                     <Icon name="play" size={20} color="#fff" />
@@ -320,13 +350,13 @@ export const Bubble = memo(function Bubble(
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
             : bigEmoji
             ? <Text style={{ fontSize: Math.round((emojiCount(msg.body) === 1 ? 52 : 40) * k), lineHeight: Math.round((emojiCount(msg.body) === 1 ? 62 : 50) * k), alignSelf: mine ? 'flex-end' : 'flex-start' }}>{msg.body!.trim()}</Text>
-            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
+            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={hold} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
                 style={{ fontSize: Math.round(16 * k), ...font.regular, color: mine ? p.mineInk : p.ink, lineHeight: Math.round((startsRtl(msg.body) ? 24 : 21) * k), ...alignOwn(msg.body) }} />}
 
           {msg.card?.type === 'link' && !msg.deleted && previewsOn() && (
             <LinkCard url={msg.card.url} title={msg.card.title} description={msg.card.description} site={msg.card.site}
               image={msg.card.image && !msg.encrypted ? `/api/media/${msg.card.image}` : null} mine={mine} p={p}
-              onLongPress={() => { if (selecting) onToggle?.(msg); else if (!msg.pending) onLongPress(msg); }} />
+              onLongPress={hold} />
           )}
           {/* Photos and videos on their way say it on the picture; the line stays for files, and for Retry / Discard after a failure. */}
           {!!upload && (upload.failed || !images.length) && <UploadLine upload={upload} p={p} />}
@@ -382,7 +412,7 @@ export function DayDivider({ iso, p }: { iso: string; p: Palette }) {
   const now = new Date();
   const yest = new Date(now.getTime() - 86400_000);
   const label = day(d) === day(now) ? t.today : day(d) === day(yest) ? t.yesterday
-    : d.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+    : fmtDate(d, d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
   return (
     <View style={[{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 9, backgroundColor: p.composer + 'f2',
       marginVertical: space.md }, elevation(p, 1)]}>
@@ -424,7 +454,8 @@ const twoWide = (all: Dims[]) => all.length === 2 && all.every(a => shape(a) > 1
 function isFullTile(i: number, all: Dims[]) { const n = all.length; return n === 1 || twoWide(all) || (n > 2 && n % 2 === 1 && i === n - 1); }
 function tileRatio(a: Dims, i: number, all: Dims[]) {
   const n = all.length;
-  if (n === 1 || twoWide(all)) return a.w && a.h ? Math.max(0.6, Math.min(1.8, shape(a))) : 4 / 3;
+  // A tall picture is cropped to 3:4, as WhatsApp does: it showed at up to 5:3 tall and filled the screen.
+  if (n === 1 || twoWide(all)) return a.w && a.h ? Math.max(0.75, Math.min(1.8, shape(a))) : 4 / 3;
   // Two side by side share one shape, taken from the photos themselves (two squares stay square; it was a fixed tall
   // 0.8, which cut the sides off square and wide pictures).
   if (n === 2) return Math.max(0.75, Math.min(1.25, (shape(all[0]) + shape(all[1])) / 2));

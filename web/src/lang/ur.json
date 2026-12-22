@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "چھوٹی ہوئی وائس کال",
 "calls.clickBack": "واپس کال کرنے کے لیے کلک کریں",
 "calls.declinedShort": "مسترد",
-"calls.secs": "{n} سیکنڈ"
+"calls.secs": "{n} سیکنڈ",
+"gifsTrending": "ٹرینڈنگ",
+"calls.groupTitle": "گروپ وائس کال",
+"calls.groupMissed": "مسڈ گروپ وائس کال",
+"calls.groupIncoming": "آنے والی گروپ وائس کال",
+"calls.groupFrom": "{name} کال کر رہے ہیں",
+"calls.join": "شامل ہوں",
+"calls.waiting": "دوسروں کے شامل ہونے کا انتظار…",
+"calls.inCallN": "کال میں {n}",
+"calls.addPeople": "شریک شامل کریں",
+"calls.groupFull": "یہ کال بھر چکی ہے",
+"calls.groupOff": "گروپ کالز ابھی دستیاب نہیں",
+"calls.everyoneIn": "اس چیٹ میں ہر کوئی کال میں ہے یا اسے کال کی جا رہی ہے",
+"calls.you": "آپ",
+"sys.groupCallEnded": "گروپ وائس کال، {dur}",
+"sys.groupCallMissed": "مسڈ گروپ وائس کال",
+"calls.joinedN": "{n} شامل ہوئے"
 }

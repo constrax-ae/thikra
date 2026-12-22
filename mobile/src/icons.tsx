@@ -20,7 +20,7 @@ export type IconName =
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
   | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
   | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'message'
-  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill';
+  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   // Calls (TAM-08), drawn as Apple's phone.fill, phone.down.fill, speaker.wave.2.fill, mic.fill and mic.slash.fill that
@@ -30,6 +30,10 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   'call-end': <Path fill={c} stroke="none" d="M12 9c-1.6 0-3.2.3-4.6.7v3.1c0 .4-.2.7-.6.9-1 .5-1.9 1.1-2.7 1.9-.2.2-.4.3-.7.3-.3 0-.5-.1-.7-.3L.3 13.1A1 1 0 0 1 0 12.4c0-.3.1-.5.3-.7A16.9 16.9 0 0 1 12 7c4.5 0 8.7 1.8 11.7 4.7.2.2.3.4.3.7 0 .3-.1.5-.3.7l-2.5 2.5c-.2.2-.4.3-.7.3-.3 0-.5-.1-.7-.3-.8-.7-1.7-1.4-2.7-1.9-.3-.2-.6-.5-.6-.9V9.7C15.2 9.3 13.6 9 12 9z" />,
   // Material's volume-off: the speaker with a stroke across it (a video's sound switched off).
   'speaker-off': <Path fill={c} stroke="none" d="M16.5 12A4.5 4.5 0 0 0 14 7.970v2.210l2.450 2.450c.030-.200.050-.410.050-.630zm2.500 0c0 .940-.200 1.820-.540 2.640l1.510 1.510A8.800 8.800 0 0 0 21 12c0-4.280-2.990-7.860-7-8.770v2.060c2.890.860 5 3.540 5 6.710zM4.270 3 3 4.270 7.730 9H3v6h4l5 5v-6.730l4.250 4.250c-.670.520-1.420.930-2.250 1.180v2.060a8.990 8.990 0 0 0 3.690-1.810L19.730 21 21 19.730l-9-9L4.270 3zM12 4 9.910 6.090 12 8.180V4z" />,
+  // Material's crop_rotate and rotate_90_degrees_ccw: WhatsApp for Android's photo editor (crop and turn in one tool; the
+  // crop screen's quarter turn to the left).
+  'crop-rotate': <Path fill={c} stroke="none" d="M7.470 21.490C4.200 19.930 1.860 16.760 1.500 13H0c.510 6.160 5.660 11 11.950 11 .230 0 .440-.020.660-.030L8.800 20.150l-1.330 1.340zM12.050 0c-.230 0-.440.020-.660.040l3.810 3.810 1.330-1.330C19.800 4.070 22.140 7.240 22.500 11H24c-.510-6.160-5.660-11-11.950-11zM16 14h2V8c0-1.110-.900-2-2-2h-6v2h6v6zm-8 2V4H6v2H4v2h2v8c0 1.100.890 2 2 2h8v2h2v-2h2v-2H8z" />,
+  'rotate-left': <Path fill={c} stroke="none" d="M7.340 6.410.860 12.900l6.490 6.480 6.490-6.480-6.500-6.490zM3.690 12.900l3.660-3.660L11 12.900l-3.660 3.660-3.650-3.660zm15.670-6.260C17.610 4.880 15.300 4 13 4V.760L8.760 5 13 9.240V6c1.790 0 3.580.680 4.950 2.050 2.730 2.730 2.730 7.170 0 9.900C16.580 19.320 14.790 20 13 20c-.970 0-1.940-.210-2.840-.610l-1.490 1.490C10.020 21.620 11.510 22 13 22c2.300 0 4.610-.880 6.360-2.640 3.520-3.510 3.520-9.210 0-12.720z" />,
   speaker: <Path fill={c} stroke="none" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1A9 9 0 0 0 14 3.2z" />,
   'mic-solid': <Path fill={c} stroke="none" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z" />,
   'mic-off': <Path fill={c} stroke="none" d="M19 11h-1.7c0 .7-.2 1.4-.4 2.1l1.2 1.2c.6-1 .9-2.1.9-3.3zm-4 .2V5a3 3 0 0 0-6 0v.2l6 6zM4.3 3 3 4.3l6 6v.7a3 3 0 0 0 3.7 2.9l1.6 1.7c-.7.3-1.5.5-2.3.5-2.8 0-5.3-2.1-5.3-5.1H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c.9-.1 1.8-.4 2.5-.9l4.2 4.2 1.3-1.3L4.3 3z" />,
@@ -95,6 +99,8 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   mosaic: <><Rect x="3.5" y="3.5" width="7" height="7" rx="1" /><Rect x="13.5" y="3.5" width="7" height="7" rx="1" /><Rect x="3.5" y="13.5" width="7" height="7" rx="1" /><Rect x="13.5" y="13.5" width="7" height="7" rx="1" /></>,
   undo: <><Path d="M4 9h11a5 5 0 0 1 0 10h-6" /><Path d="M8 5 4 9l4 4" /></>,
   crop: <><Path d="M7 3v14h14" /><Path d="M3 7h14v14" /></>,
+  // Trim a video (the scissors on WhatsApp's video editor).
+  scissors: <><Circle cx="6" cy="6" r="3" /><Circle cx="6" cy="18" r="3" /><Path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></>,
   once: <><Circle cx="12" cy="12" r="9" strokeDasharray="3 2.4" /><Path d="M10.5 9.5 12.5 8v8" /></>,
   play: <Path d="M8 5.5v13l11-6.5z" fill={c} stroke="none" />,
   smile: <><Circle cx="12" cy="12" r="9" /><Path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><Path d="M9 9.5h.01M15 9.5h.01" /></>,

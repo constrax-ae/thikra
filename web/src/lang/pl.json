@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Nieodebrane połączenie głosowe",
 "calls.clickBack": "Kliknij, aby oddzwonić",
 "calls.declinedShort": "Odrzucone",
-"calls.secs": "{n} s"
+"calls.secs": "{n} s",
+"gifsTrending": "Popularne",
+"calls.groupTitle": "Grupowe połączenie głosowe",
+"calls.groupMissed": "Nieodebrane grupowe połączenie głosowe",
+"calls.groupIncoming": "Przychodzące grupowe połączenie głosowe",
+"calls.groupFrom": "{name} dzwoni",
+"calls.join": "Dołącz",
+"calls.waiting": "Czekanie, aż inni dołączą…",
+"calls.inCallN": "{n} w rozmowie",
+"calls.addPeople": "Dodaj uczestnika",
+"calls.groupFull": "To połączenie jest pełne",
+"calls.groupOff": "Połączenia grupowe nie są jeszcze dostępne",
+"calls.everyoneIn": "Wszyscy na tym czacie są w rozmowie lub są wywoływani",
+"calls.you": "Ty",
+"sys.groupCallEnded": "Grupowe połączenie głosowe, {dur}",
+"sys.groupCallMissed": "Nieodebrane grupowe połączenie głosowe",
+"calls.joinedN": "Dołączyło: {n}"
 }

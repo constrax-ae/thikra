@@ -16,7 +16,7 @@ export type Lang = 'ar' | 'en';
 export type Tone = 'joy' | 'grave' | 'plain';
 export interface StoryEvent { id: number; title: string; summary: string; category: string | null; kind: string; date: string; tone: Tone; photos: Array<{ id: number }> }
 export interface ChapterFacts { idx: number; from: string; to: string; events: StoryEvent[] }
-export interface Chapter { idx: number; title: string; paragraphs: string[]; source: 'rules' | 'model' | 'edited'; photoStrip: number[]; albumStrip: number[] }
+export interface Chapter { idx: number; title: string; paragraphs: string[]; source: 'rules' | 'model' | 'edited'; photoStrip: number[]; albumStrip: number[]; moments: number }
 
 const GRAVE = new Set(['passing', 'death', 'health']);
 const toneOf = (category: string | null, kind: string): Tone => (kind === 'funny' ? 'joy' : GRAVE.has(category ?? '') ? 'grave' : ['birth', 'marriage', 'graduation', 'achievement', 'travel'].includes(category ?? '') ? 'joy' : 'plain');
@@ -161,7 +161,7 @@ export function readStory(circleId: number, year: number, lang: Lang): Chapter[]
     const row = rows.get(f.idx);
     const keep = row && (row.source === 'edited' || row.hash === hashFacts(f));
     const base = keep ? { title: String(row!.title), paragraphs: String(row!.body).split(/\n{2,}/).filter(Boolean), source: row!.source as 'model' | 'edited' } : { ...narrateByRules(f, lang), source: 'rules' as const };
-    return { idx: f.idx, ...base, photoStrip: chat(f), albumStrip: f.events.flatMap(e => e.photos.map(p => p.id)).slice(0, 6) };
+    return { idx: f.idx, ...base, photoStrip: chat(f), albumStrip: f.events.flatMap(e => e.photos.map(p => p.id)).slice(0, 6), moments: f.events.length };
   });
 }
 

@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "মিসড ভয়েস কল",
 "calls.clickBack": "আবার কল করতে ক্লিক করুন",
 "calls.declinedShort": "প্রত্যাখ্যাত",
-"calls.secs": "{n} সেকেন্ড"
+"calls.secs": "{n} সেকেন্ড",
+"gifsTrending": "ট্রেন্ডিং",
+"calls.groupTitle": "গ্রুপ ভয়েস কল",
+"calls.groupMissed": "মিসড গ্রুপ ভয়েস কল",
+"calls.groupIncoming": "ইনকামিং গ্রুপ ভয়েস কল",
+"calls.groupFrom": "{name} কল করছেন",
+"calls.join": "যোগ দিন",
+"calls.waiting": "অন্যদের যোগ দেওয়ার অপেক্ষা…",
+"calls.inCallN": "কলে {n} জন",
+"calls.addPeople": "অংশগ্রহণকারী যোগ করুন",
+"calls.groupFull": "এই কলটি পূর্ণ",
+"calls.groupOff": "গ্রুপ কল এখনও উপলব্ধ নয়",
+"calls.everyoneIn": "এই চ্যাটের সবাই কলে আছেন বা তাদের কল করা হচ্ছে",
+"calls.you": "আপনি",
+"sys.groupCallEnded": "গ্রুপ ভয়েস কল, {dur}",
+"sys.groupCallMissed": "মিসড গ্রুপ ভয়েস কল",
+"calls.joinedN": "{n} জন যোগ দিয়েছেন"
 }

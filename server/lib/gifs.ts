@@ -17,7 +17,9 @@ const num = (v: unknown) => { const n = Number(v); return Number.isInteger(n) &&
 function fromGiphy(g: any): Gif | null {
   const full = g?.images?.fixed_height, small = g?.images?.fixed_height_small ?? g?.images?.fixed_width_small ?? full;
   if (typeof g?.id !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(g.id) || typeof full?.url !== 'string' || typeof small?.url !== 'string') return null;
-  return { id: g.id, title: String(g.title ?? '').slice(0, 120), preview: { url: small.url, w: num(small.width), h: num(small.height) }, full: { url: full.url, w: num(full.width), h: num(full.height) } };
+  // The preview as WebP when GIPHY has it: a fraction of the GIF's size and far cheaper to decode in a scrolling grid.
+  const previewUrl = typeof small.webp === 'string' && small.webp ? small.webp : small.url;
+  return { id: g.id, title: String(g.title ?? '').slice(0, 120), preview: { url: previewUrl, w: num(small.width), h: num(small.height) }, full: { url: full.url, w: num(full.width), h: num(full.height) } };
 }
 export function giphy(key: string): GifProvider {
   const call = async (path: string, params: Record<string, string>) => {

@@ -16,7 +16,28 @@ interface Call {
   state: 'ringing' | 'active'; answeredAt?: number; timer?: ReturnType<typeof setTimeout>;
   held: unknown[];              // the caller's candidates that came before the answer
   sent: { caller: number; callee: number };
+  /** Rung by VoIP push (their app was closed): the incoming call waits here for their phone to connect. */
+  pushed?: boolean; incoming?: unknown;
 }
+
+// Is this socket or device really there right now? A phone that went to the background still looks connected for a
+// while (call-poll.ts says when it is not); a call to someone whose phones are all away rings them by VoIP push instead.
+let isLive: (s: Sink) => boolean = () => true;
+export const setLiveCheck = (f: ((s: Sink) => boolean) | null) => { isLive = f ?? (() => true); };
+// Ringing a closed iPhone (lib/voip.ts), swappable for tests.
+type PushRinger = { can: (userId: number) => boolean; ring: (userId: number, payload: Record<string, unknown>) => Promise<number> };
+let pushRinger: PushRinger | null = null;
+export const setPushRinger = (r: PushRinger | null) => { pushRinger = r; };
+/** Can this person be rung on a closed iPhone (group calls use it too)? */
+export const canPushRing = (userId: number) => !!pushRinger?.can(userId);
+/** Ring a closed iPhone by VoIP push; how many pushes Apple took. */
+export const pushRing = (userId: number, payload: Record<string, unknown>) => pushRinger ? pushRinger.ring(userId, payload) : Promise.resolve(0);
+// A device that has just started listening (group calls give a phone woken by a push the call it was woken for).
+let onAttach: ((userId: number, send: (e: unknown) => void) => void) | null = null;
+export const setOnAttach = (f: typeof onAttach) => { onAttach = f; };
+// Calls that ended while their callee's phone was still waking from a push: told to it when it connects, so its
+// CallKit screen stops ringing (a VoIP push may not be used to cancel).
+const endedPushed = new Map<string, { callee: number; reason: string; at: number }>();
 const MAX_SDP = 16 * 1024, MAX_CANDIDATE = 2 * 1024, MAX_CANDIDATES = 80;
 const OFFERS = { max: 10, windowMs: 10 * 60_000 };
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -26,6 +47,20 @@ const conns = new Map<number, Set<Sink>>();   // person -> their open sockets on
 const calls = new Map<string, Call>();
 const inCall = new Map<number, Call>();       // person -> the call they are in or being rung for
 
+// Group calls (lib/groupCalls.ts) ring through the same devices; a person in one counts as busy here, and the other way round.
+let groupBusy: (userId: number) => boolean = () => false;
+export const setGroupBusy = (f: ((userId: number) => boolean) | null) => { groupBusy = f ?? (() => false); };
+/** Is this person in a one-to-one call, or being rung for one? */
+export const inDirectCall = (userId: number) => inCall.has(userId);
+/** Send an event to every device of this person that is waiting for calls; how many got it. */
+export function toUser(userId: number, e: unknown): number {
+  const set = conns.get(userId);
+  for (const s of set ?? []) deliver(s, e);
+  return set?.size ?? 0;
+}
+/** Is any device of this person really there now (not a phone gone to the background)? */
+export const reachable = (userId: number) => [...(conns.get(userId) ?? [])].some(s => isLive(s));
+
 const deliver = (sink: Sink | undefined, e: unknown) => { try { sink?.(e); } catch { /* a dead socket must not stop the other side */ } };
 const nameOf = (id: number) => (one('SELECT name FROM users WHERE id = ?', id)?.name as string | undefined) ?? '';
 
@@ -34,12 +69,20 @@ export function attachCalls(userId: number, sink: Sink): () => void {
   let set = conns.get(userId);
   if (!set) conns.set(userId, (set = new Set()));
   set.add(sink);
+  // A phone that has just woken from a call's push: give it the call (or tell it the call is already over).
+  for (const c of calls.values()) if (c.callee === userId && c.state === 'ringing' && c.incoming) deliver(sink, c.incoming);
+  const now = Date.now();
+  for (const [id, e] of endedPushed) {
+    if (now - e.at > 120_000) endedPushed.delete(id);
+    else if (e.callee === userId) deliver(sink, { t: 'call_end', call: id, reason: e.reason });
+  }
+  try { onAttach?.(userId, e => deliver(sink, e)); } catch (e) { console.error('[calls attach]', e); }
   return () => {
     set!.delete(sink); if (!set!.size) conns.delete(userId);
     for (const c of [...calls.values()]) {
       if (c.callerSink === sink) end(c, c.state === 'ringing' ? 'cancelled' : 'lost');
       else if (c.calleeSink === sink) end(c, 'lost');
-      else if (c.state === 'ringing' && c.callee === userId && !conns.has(userId)) end(c, 'offline');   // nobody is left to ring: the caller is told, and the callee is not stuck "busy"
+      else if (c.state === 'ringing' && c.callee === userId && !conns.has(userId) && !c.pushed) end(c, 'offline');   // nobody is left to ring: the caller is told, and the callee is not stuck "busy"
     }
   };
 }
@@ -51,6 +94,7 @@ function end(c: Call, reason: string) {
   if (inCall.get(c.caller) === c) inCall.delete(c.caller);
   if (inCall.get(c.callee) === c) inCall.delete(c.callee);
   const e = { t: 'call_end', call: c.id, reason };
+  if (c.pushed) endedPushed.set(c.id, { callee: c.callee, reason, at: Date.now() });
   deliver(c.callerSink, e);
   if (c.calleeSink) deliver(c.calleeSink, e); else for (const s of conns.get(c.callee) ?? []) deliver(s, e);
   record(c, reason);
@@ -128,12 +172,15 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   if (isFrozen(circle)) return refuse('frozen');
   if (one('SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', userId, other, other, userId)) return refuse('blocked');
   if (await limited(`call:${userId}`, OFFERS.max, OFFERS.windowMs)) return refuse('rate_limited');
-  if (inCall.has(userId)) return refuse('in_call');
+  if (inCall.has(userId) || groupBusy(userId)) return refuse('in_call');
   if (calls.has(id)) return refuse('bad_request');   // the id was taken while we waited for the limiter
   const missed = (reason: string) => { refuse(reason); record({ circle, caller: userId, callee: other }, reason); count(`call_end_${reason}`); };
   const ringing = [...(conns.get(other) ?? [])];
-  if (!ringing.length || suspension(other)) return missed('offline');
-  if (inCall.has(other)) return missed('busy');
+  if (suspension(other)) return missed('offline');
+  // Nobody there right now: an iPhone with the app closed is woken by a VoIP push and rings through CallKit.
+  const byPush = !ringing.some(s => isLive(s)) && !!pushRinger?.can(other);
+  if (!ringing.length && !byPush) return missed('offline');
+  if (inCall.has(other) || groupBusy(other)) return missed('busy');
   const c: Call = { id, circle, caller: userId, callee: other, callerSink: sink, state: 'ringing', held: [], sent: { caller: 0, callee: 0 } };
   calls.set(id, c); inCall.set(userId, c); inCall.set(other, c);
   const ms = ringMs();
@@ -141,6 +188,13 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   count('call_offer');
   const inc = { t: 'call_incoming', call: id, circle, from: { id: userId, name: nameOf(userId), avatarAt: (one(`SELECT ${photoSql(other)} AS at FROM users WHERE id = ?`, userId)?.at as string | null | undefined) ?? null }, sdp: f.sdp, ring_ms: ms };
   for (const s of ringing) deliver(s, inc);
+  if (byPush) {
+    c.pushed = true; c.incoming = inc;
+    const from = (inc as { from: Record<string, unknown> }).from;
+    void pushRinger!.ring(other, { call: id, circle, from_id: from.id, name: from.name, avatar_at: from.avatarAt })
+      .then(n => { if (!n && calls.get(id) === c && !c.calleeSink && !(conns.get(other)?.size)) end(c, 'offline'); })
+      .catch(() => {});
+  }
 }
 
 /** STUN, and TURN with short-lived credentials when configured (the standard TURN REST scheme, as coturn's `use-auth-secret`). */
@@ -162,10 +216,21 @@ const utcIso = (v: unknown) => `${String(v).replace(' ', 'T')}Z`;
 
 /** My calls, newest first, for the Calls tab: with whom, which way, how it ended, when and for how long. */
 export function callHistory(me: number, limit = 100) {
+  // A group call (lib/groupCalls.ts) leaves one row per person rung or in it, all with the starter as caller: each person
+  // reads only their own row (callee = me), shown with the group's name.
   return all(`SELECT l.id, l.circle_id AS circleId, l.caller_id AS caller, l.callee_id AS callee, l.outcome, l.secs, l.at,
-      u.id AS peerId, u.name AS peerName, ${photoSql(me, 'u')} AS peerAvatarAt
+      u.id AS peerId, u.name AS peerName, ${photoSql(me, 'u')} AS peerAvatarAt, k.kind AS kind, k.name AS groupName, k.photo_media_id AS groupPhoto
     FROM call_log l JOIN users u ON u.id = CASE WHEN l.caller_id = ? THEN l.callee_id ELSE l.caller_id END
-    WHERE l.caller_id = ? OR l.callee_id = ? ORDER BY l.at DESC, l.id DESC LIMIT ?`, me, me, me, Math.min(500, limit))
+    LEFT JOIN circles k ON k.id = l.circle_id
+    WHERE CASE WHEN k.kind IS NOT NULL AND k.kind != 'direct' THEN l.callee_id = ? ELSE (l.caller_id = ? OR l.callee_id = ?) END
+    ORDER BY l.at DESC, l.id DESC LIMIT ?`, me, me, me, me, Math.min(500, limit))
     .map(r => ({ id: r.id as number, circleId: (r.circleId as number | null) ?? null, peer: { id: r.peerId as number, name: r.peerName as string, avatarAt: (r.peerAvatarAt as string | null) ?? null },
-      direction: r.caller === me ? 'out' : 'in', outcome: r.outcome as string, secs: r.secs as number, at: utcIso(r.at) }));
+      direction: r.caller === me ? 'out' : 'in', outcome: r.outcome as string, secs: r.secs as number, at: utcIso(r.at),
+      ...(r.kind && r.kind !== 'direct' ? { group: { name: r.groupName as string, kind: r.kind as string, photo: (r.groupPhoto as number | null) ?? null } } : {}) }));
+}
+
+/** Who is in a call that is ringing or going on (for the Agora audio token, lib/agora.ts); null when there is no such call. */
+export function callParticipants(id: string): { caller: number; callee: number; circle: number; state: 'ringing' | 'active' } | null {
+  const c = calls.get(id);
+  return c ? { caller: c.caller, callee: c.callee, circle: c.circle, state: c.state } : null;
 }

@@ -24,7 +24,9 @@ import { noteFeed } from './statusDot';
 import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
+import { canTrim, trimVideo } from './videoTrim';
 import { isRtl, locale, t } from './i18n';
+import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
@@ -80,7 +82,7 @@ function ago(s: string): string {
       return mins < 60 ? rtf.format(-Math.max(0, mins), 'minute') : rtf.format(-Math.round(mins / 60), 'hour');
     }
   } catch { /* no relative format on this phone: the time it was posted */ }
-  return sqlTime(s).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
+  return fmtDate(sqlTime(s), { hour: 'numeric', minute: '2-digit' });
 }
 const savedFeed = (user?: number): Feed | null => {
   if (!user) return null;
@@ -450,6 +452,17 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const [cur, setCur] = useState(0);
   const [captions, setCaptions] = useState<string[]>([]);
   const media = items[cur] ?? null;
+  // Trim a video before posting (TAM-12), as WhatsApp's status editor: up to 90 s, always from the video as picked.
+  const originals = useRef<Record<string, Media>>({});   // trimmed copy's uri -> the video as picked
+  async function trimCur() {
+    const i = cur, shown = items[i];
+    const base = shown ? originals.current[shown.uri] ?? shown : undefined;
+    if (!base?.isVideo) return;
+    const r = await trimVideo(base.uri, { maxMs: 90_000 });
+    if (!r) return;
+    originals.current[r.uri] = base;
+    setItems(list => list.map((x, k) => (k === i ? { ...base, uri: r.uri, type: 'video/mp4', name: base.name.replace(/\.[^.]+$/, '') + '.mp4', durationMs: r.ms } : x)));
+  }
   const [recording, setRecording] = useState(false);   // a voice status, from the mic on the text screen
   const [kb, setKb] = useState(false);
   // The caption bar slides up and down glued to the keyboard (a transform moved on the native side, every frame), as
@@ -515,6 +528,7 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + space.sm, paddingHorizontal: space.lg }}>
           <TopBtn icon="x" label={t.close} onPress={onClose} />
           <View style={{ flex: 1 }} />
+          {!!media?.isVideo && canTrim() && <TopBtn icon="scissors" label={t.trimVideo} onPress={() => { void trimCur(); }} />}
           {!media && !recording && <TopBtn icon="palette" label={t.stBg} onPress={() => setBg(BG_KEYS[(BG_KEYS.indexOf(bg) + 1) % BG_KEYS.length])} />}
         </View>
 

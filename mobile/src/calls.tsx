@@ -22,12 +22,16 @@ import { font, space, usePalette } from './theme';
 import { toast } from './feedback';
 import { useScreenInsets } from './StatusExtras';
 import { CallDoodle } from './Wallpaper';
+import { Voip } from '../modules/tamtim-voip';
+import { AudioModule } from 'expo-audio';
+import { agoraIn, agoraOn, joinAgora, newAgoraKey, withAgora, type AgoraSession } from './agoraCall';
+import { groupBusy, groupKitAnswer, groupKitEnd, isGroupKitCall, noteGroupKitCall, onGroupEvent } from './groupCalls';
 
 // ---- the native parts, if this build has them ------------------------------------------------------------------------
 type RN = typeof import('react-native-webrtc');
 let webrtc: RN | null = null;
 try { webrtc = require('react-native-webrtc') as RN; } catch { webrtc = null; }
-type ICM = { start(o?: { media?: 'audio' | 'video'; ringback?: string }): void; stop(o?: { busytone?: string }): void; startRingtone(r?: string): void; stopRingtone(): void; setForceSpeakerphoneOn(on: boolean | null): void; setKeepScreenOn(on: boolean): void };
+type ICM = { start(o?: { media?: 'audio' | 'video'; ringback?: string }): void; stop(o?: { busytone?: string }): void; startRingtone(r?: string): void; stopRingtone(): void; stopRingback(): void; setForceSpeakerphoneOn(on: boolean | null): void; setKeepScreenOn(on: boolean): void };
 let incall: ICM | null = null;
 try { incall = (require('react-native-incall-manager') as { default: ICM }).default; } catch { incall = null; }
 /** Whether this app build can make calls at all. */
@@ -41,13 +45,17 @@ interface CallState {
   /** I rang them (the screen offers "Call again" when they did not answer). */ outgoing: boolean;
   /** The call goes on behind the app: a green pill at the top brings it back. */ minimized: boolean;
   /** Over without being answered, on my side: Cancel / Call again, as WhatsApp asks. */ redial: boolean;
+  /** Ringing on CallKit's screen (the app was woken by a VoIP push): CallKit shows it, not our banner. */ viaCallKit: boolean;
+  /** How long the call lasted, once it is over (ms; null if it never connected). */ lasted?: number | null;
 }
-const IDLE: CallState = { phase: 'idle', call: null, circle: null, peer: null, since: null, muted: false, speaker: false, note: null, outgoing: false, minimized: false, redial: false };
+const IDLE: CallState = { phase: 'idle', call: null, circle: null, peer: null, since: null, muted: false, speaker: false, note: null, outgoing: false, minimized: false, redial: false, viaCallKit: false };
 let state: CallState = IDLE;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<CallState>) => { state = { ...state, ...patch }; listeners.forEach(l => l()); };
 export const useCall = () => useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => state);
 export const minimizeCall = (on: boolean) => set({ minimized: on });
+/** A 1:1 call is ringing or going on (group calls wait). */
+export const callBusy = () => state.phase !== 'idle' && state.phase !== 'ended';
 /** The call as it is now (it changes while a step waits on the network). */
 const current = (): CallState => state;
 
@@ -63,7 +71,7 @@ export function startCallListener(): () => void {
     if (listening) return;
     listening = true;
     let backoff = 1000;
-    while (!stopFlag && (AppState.currentState === 'active' || state.phase !== 'idle')) {
+    while (!stopFlag && (AppState.currentState === 'active' || state.phase !== 'idle' || groupBusy() || callKitWaiting())) {
       try {
         const r = await api<{ events: Array<Record<string, any>> }>(`/calls/events?client=${client}`);
         backoff = 1000;
@@ -73,8 +81,53 @@ export function startCallListener(): () => void {
     listening = false;
   };
   void loop();
-  const sub = AppState.addEventListener('change', s => { if (s === 'active') void loop(); });
-  return () => { stopFlag = true; sub.remove(); };
+  const sub = AppState.addEventListener('change', s => {
+    if (s === 'active') void loop();
+    // Gone to the background with no call: the server stops counting this phone as there, so a call rings it by VoIP push.
+    else if (s === 'background' && state.phase === 'idle' && !groupBusy() && !callKitWaiting()) void api('/calls/leave', { body: { client } }).catch(() => {});
+  });
+  const offVoip = listenToCallKit(() => { void loop(); });
+  return () => { stopFlag = true; sub.remove(); offVoip(); };
+}
+
+// ---- CallKit: ringing with the app closed (modules/tamtim-voip) ------------------------------------------------------
+/** Calls answered or declined on CallKit's screen before the server's call_incoming reached this app. */
+const kitAnswered = new Set<string>();
+/** A call CallKit is showing and this app has not settled yet: keep listening, even in the background. */
+const callKitWaiting = () => { try { return !!Voip && Voip.getCalls().length > 0; } catch { return false; } };
+const onCallKit = (call: string) => { try { return !!Voip?.getCalls().some(c => c.call === call); } catch { return false; } };
+let lastVoipToken = '';
+/** Hand the VoIP token to the server (it rings this iPhone with it when the app is closed). */
+const sendVoipToken = (token: string | null | undefined) => {
+  if (!token || token === lastVoipToken) return;
+  lastVoipToken = token;
+  void api('/push/voip', { body: { token, env: __DEV__ ? 'sandbox' : 'production' } }).catch(() => { lastVoipToken = ''; });
+};
+/** CallKit's buttons, passed to the call code; `wake` starts listening so the woken app fetches the call. */
+function listenToCallKit(wake: () => void): () => void {
+  if (!Voip) return () => {};
+  try { sendVoipToken(Voip.getToken()); } catch { /* not ready yet: the token event follows */ }
+  const subs = [
+    Voip.addListener('token', e => sendVoipToken(e.token)),
+    Voip.addListener('incoming', e => { noteGroupKitCall(e); wake(); }),
+    Voip.addListener('answer', e => {
+      if (isGroupKitCall(e.call)) { groupKitAnswer(e.call); wake(); return; }   // a group call rung by push (groupCalls.tsx)
+      if (state.call === e.call && state.phase === 'incoming') void acceptCall();
+      else kitAnswered.add(e.call);   // the call itself is still on its way from the server
+      wake();
+    }),
+    Voip.addListener('end', e => {
+      if (isGroupKitCall(e.call)) { groupKitEnd(e.call); return; }
+      kitAnswered.delete(e.call);
+      if (state.call === e.call) { if (state.phase === 'incoming') declineCall(); else if (state.phase !== 'idle' && state.phase !== 'ended') hangUp(); }
+      else void sendFrame({ t: 'call_end', call: e.call, reason: 'decline' });   // declined before the call reached the app
+    }),
+    Voip.addListener('mute', e => { if (state.call === e.call && state.muted !== e.muted) toggleMute(); }),
+  ];
+  // Woken by a push before this started: catch up with what CallKit already shows.
+  try { Voip.getCalls().forEach(c => { noteGroupKitCall(c); if (c.group && c.answered) groupKitAnswer(c.call); }); } catch { /* none */ }
+  if (callKitWaiting()) wake();
+  return () => subs.forEach(x => x.remove());
 }
 
 // ---- one call --------------------------------------------------------------------------------------------------------
@@ -84,6 +137,50 @@ let remoteSet = false;
 let pendingIce: unknown[] = [];
 let offerSdp = '';
 let endTimer: ReturnType<typeof setTimeout> | undefined;
+// Agora (when both sides support it, agoraCall.ts): this call's key, whether the voice goes there, and the joined channel.
+let agoraKey = '';
+let viaAgora = false;
+let agora: AgoraSession | null = null;
+/** The caller offered Agora without opening WebRTC's microphone: the audio sender waits for a track if the answer says no. */
+let audioSender: { replaceTrack(t: unknown): Promise<void> } | null = null;
+let guardTimer: ReturnType<typeof setTimeout> | undefined;
+/** The call is up (voice is flowing): the timer starts. */
+function connected() {
+  if (state.phase === 'connecting' || state.phase === 'ringing') { incall?.stopRingtone(); clearTimeout(guardTimer); set({ phase: 'active', since: Date.now() }); }
+}
+/** A call answered but not up after 25 s is given up on. */
+function guardConnect(call: string) {
+  clearTimeout(guardTimer);
+  guardTimer = setTimeout(() => { if (state.call === call && state.phase === 'connecting') hangUp('failed'); }, 25_000);
+}
+/** The microphone may be used (asked once, as for voice notes); Agora opens it itself. */
+async function micAllowed() {
+  try {
+    const had = await AudioModule.getRecordingPermissionsAsync();
+    if ((had.granted ? had : await AudioModule.requestRecordingPermissionsAsync()).granted) return true;
+  } catch { /* fall through */ }
+  toast(t.clMicDenied);
+  return false;
+}
+/** Switch this call's voice to Agora: WebRTC's own audio goes quiet, and the channel is joined. */
+async function enterAgora(call: string, key: string) {
+  viaAgora = true;
+  try { Voip?.setAgora(true); } catch { /* not on this build */ }
+  try {
+    const sess = await joinAgora(call, key, {
+      onRemote: () => { if (state.call === call) connected(); },
+      onFailed: () => { if (state.call === call && viaAgora) hangUp('failed'); },
+    });
+    if (state.call !== call || state.phase === 'ended' || state.phase === 'idle') { sess.leave(); return; }
+    agora = sess;
+    if (__DEV__) console.log('[call] voice over Agora', call);
+    sess.setMuted(state.muted);
+    if (state.speaker) sess.setSpeaker(true);
+  } catch (e) {
+    console.warn('[call] Agora could not start', e);
+    if (state.call === call) hangUp('failed');
+  }
+}
 
 async function connection(call: string) {
   if (!webrtc) return null;
@@ -92,7 +189,8 @@ async function connection(call: string) {
   const p = new webrtc.RTCPeerConnection({ iceServers: cfg.iceServers });
   (p as any).addEventListener('icecandidate', (e: any) => { void sendFrame({ t: 'call_ice', call, candidate: e.candidate ? e.candidate.toJSON?.() ?? e.candidate : null }); });
   (p as any).addEventListener('connectionstatechange', () => {
-    if (p.connectionState === 'connected' && state.phase !== 'active') { incall?.stopRingtone(); set({ phase: 'active', since: Date.now() }); }
+    if (viaAgora || pc !== p) return;   // over Agora the voice does not depend on this connection
+    if (p.connectionState === 'connected') connected();
     else if (p.connectionState === 'failed') hangUp('failed');
   });
   return p;
@@ -106,9 +204,13 @@ async function flushIce() {
   for (const c of pendingIce.splice(0)) if (c && pc) await pc.addIceCandidate(c as never).catch(() => {});
 }
 function cleanup() {
+  if (state.call) { try { Voip?.endCall(state.call); } catch { /* not a CallKit call */ } kitAnswered.delete(state.call); }
   try { local?.getTracks().forEach(tr => tr.stop()); } catch { /* gone */ }
   try { pc?.close(); } catch { /* gone */ }
   pc = null; local = null; remoteSet = false; pendingIce = []; offerSdp = '';
+  try { agora?.leave(); } catch { /* gone */ }
+  if (viaAgora) { try { Voip?.setAgora(false); } catch { /* not on this build */ } }
+  agora = null; agoraKey = ''; viaAgora = false; audioSender = null; clearTimeout(guardTimer);
   incall?.stopRingtone(); incall?.setKeepScreenOn(false); incall?.stop();
 }
 /** The call is over: the screen says why for a moment, then goes. */
@@ -118,9 +220,9 @@ function finish(reason?: string) {
     : reason === 'declined' || reason === 'decline' ? t.clDeclined : reason === 'failed' ? t.clFailed : reason === 'blocked' || reason === 'not_allowed' ? t.clFailed : t.clEnded;
   // They did not answer (or could not): as WhatsApp, the screen stays with Cancel and Call again for a while.
   const redial = state.outgoing && state.since === null && ['busy', 'in_call', 'timeout', 'offline', 'declined', 'decline'].includes(String(reason));
-  set({ phase: 'ended', note, redial, minimized: false });
+  set({ phase: 'ended', note, redial, minimized: false, lasted: state.since ? Date.now() - state.since : null });
   clearTimeout(endTimer);
-  endTimer = setTimeout(() => set(IDLE), redial ? 30_000 : 1400);
+  endTimer = setTimeout(() => set(IDLE), redial ? 30_000 : 1800);
 }
 /** Close the ended call's screen now. */
 export function closeCall() { clearTimeout(endTimer); if (state.phase === 'ended') set(IDLE); }
@@ -133,20 +235,25 @@ export function hangUp(reason?: string) {
 export async function startVoiceCall(circle: number, peer: Peer) {
   if (!webrtc) { toast(t.clUnavailable); return; }
   if (state.phase !== 'idle' && state.phase !== 'ended') return;
+  if (groupBusy()) { toast(t.clInCall); return; }
   clearTimeout(endTimer);
   const call = `c${Math.random().toString(36).slice(2, 14)}${Date.now().toString(36)}`;
   set({ ...IDLE, phase: 'calling', call, circle, peer, outgoing: true });
-  const mic = await microphone();
-  if (!mic) { finish(); return; }
+  // Over Agora, Agora opens the microphone; WebRTC's is opened only if the answer turns Agora down.
+  const key = (await agoraOn()) ? newAgoraKey() : '';
+  const mic = key ? null : await microphone();
+  if (key ? !(await micAllowed()) : !mic) { finish(); return; }
   const p = await connection(call);
-  if (!p) { mic.getTracks().forEach(tr => tr.stop()); toast(t.clFailed); finish('failed'); return; }
-  if (current().call !== call || current().phase !== 'calling') { mic.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // cancelled while starting
-  local = mic; pc = p;
-  mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  if (!p) { mic?.getTracks().forEach(tr => tr.stop()); toast(t.clFailed); finish('failed'); return; }
+  if (current().call !== call || current().phase !== 'calling') { mic?.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // cancelled while starting
+  local = mic; pc = p; agoraKey = key;
+  if (mic) mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  else audioSender = (p as any).addTransceiver('audio', { direction: 'sendrecv' }).sender;
   incall?.start({ media: 'audio', ringback: '_DEFAULT_' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
   const offer = await p.createOffer({});
   await p.setLocalDescription(offer);
-  offerSdp = offer.sdp ?? '';
+  offerSdp = key ? withAgora(offer.sdp ?? '', key) : offer.sdp ?? '';
+  if (current().call !== call) return;
   await sendFrame({ t: 'call_offer', call, circle, sdp: offerSdp });
   // The server may have answered already (they are offline, busy): only a call still being placed starts ringing.
   if (current().call === call && current().phase === 'calling') set({ phase: 'ringing' });
@@ -158,20 +265,27 @@ export async function acceptCall() {
   const call = state.call;
   incall?.stopRingtone();
   set({ phase: 'connecting' });
-  const mic = await microphone();
-  if (!mic) { void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish(); return; }
+  // The caller supports Agora and so does this phone and the server: the voice goes through Agora (the answer says so).
+  const offered = agoraIn(offerSdp);
+  const key = offered && offered !== '1' && await agoraOn() ? offered : '';
+  const mic = key ? null : await microphone();
+  if (key ? !(await micAllowed()) : !mic) { void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish(); return; }
   const p = await connection(call);
-  if (!p) { mic.getTracks().forEach(tr => tr.stop()); void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish('failed'); return; }
-  if (current().call !== call || current().phase !== 'connecting') { mic.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // they hung up meanwhile
+  if (!p) { mic?.getTracks().forEach(tr => tr.stop()); void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish('failed'); return; }
+  if (current().call !== call || current().phase !== 'connecting') { mic?.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // they hung up meanwhile
   local = mic; pc = p;
-  mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  if (key) { agoraKey = key; viaAgora = true; try { Voip?.setAgora(true); } catch { /* not on this build */ } }
+  else mic!.getTracks().forEach(tr => p.addTrack(tr, mic!));
   incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
   await p.setRemoteDescription({ type: 'offer', sdp: offerSdp } as never);
   remoteSet = true;
   await flushIce();
   const ans = await p.createAnswer();
   await p.setLocalDescription(ans);
-  await sendFrame({ t: 'call_answer', call, sdp: ans.sdp ?? '' });
+  if (current().call !== call) return;
+  await sendFrame({ t: 'call_answer', call, sdp: key ? withAgora(ans.sdp ?? '', '1') : ans.sdp ?? '' });
+  guardConnect(call);
+  if (key && current().call === call) await enterAgora(call, key);
 }
 export function declineCall() {
   if (state.phase !== 'incoming' || !state.call) return;
@@ -181,31 +295,51 @@ export function declineCall() {
 export function toggleMute() {
   const on = !state.muted;
   local?.getAudioTracks().forEach(tr => { tr.enabled = !on; });
+  agora?.setMuted(on);
   set({ muted: on });
 }
 export function toggleSpeaker() {
   const on = !state.speaker;
   incall?.setForceSpeakerphoneOn(on);
+  agora?.setSpeaker(on);
   set({ speaker: on });
 }
 
 async function onEvent(e: Record<string, any>) {
+  if (typeof e.t === 'string' && e.t.startsWith('gcall_')) { onGroupEvent(e); return; }   // group calls (groupCalls.tsx)
   if (e.t === 'call_incoming') {
-    if (state.phase !== 'idle' && state.phase !== 'ended') { void sendFrame({ t: 'call_end', call: e.call, reason: 'busy' }); return; }
+    if ((state.phase !== 'idle' && state.phase !== 'ended') || groupBusy()) { void sendFrame({ t: 'call_end', call: e.call, reason: 'busy' }); return; }
     if (!webrtc) return;   // this build cannot answer: the caller hears it ring out
     clearTimeout(endTimer);
     offerSdp = String(e.sdp ?? ''); pendingIce = []; remoteSet = false;
     // Using the app: the iPhone's banner at the top, as WhatsApp's; otherwise the full incoming-call screen.
-    set({ ...IDLE, phase: 'incoming', call: e.call, circle: e.circle, peer: { id: e.from?.id, name: e.from?.name ?? '', avatarAt: e.from?.avatarAt ?? null }, minimized: AppState.currentState === 'active' });
-    incall?.startRingtone('_DEFAULT_');
+    const kit = onCallKit(e.call);
+    set({ ...IDLE, phase: 'incoming', call: e.call, circle: e.circle, peer: { id: e.from?.id, name: e.from?.name ?? '', avatarAt: e.from?.avatarAt ?? null },
+      minimized: AppState.currentState === 'active', viaCallKit: kit });
+    if (!kit) incall?.startRingtone('_DEFAULT_');   // CallKit rings by itself
+    else if (kitAnswered.has(e.call) || Voip?.getCalls().some(c => c.call === e.call && c.answered)) { kitAnswered.delete(e.call); void acceptCall(); }
     return;
   }
-  if (e.call !== state.call) return;
+  if (e.call !== state.call) { if (e.t === 'call_end' && e.call) { try { Voip?.endCall(e.call); } catch { /* none */ } } return; }
   if (e.t === 'call_answer' && state.phase === 'ringing' && pc) {
-    await pc.setRemoteDescription({ type: 'answer', sdp: e.sdp } as never).catch(() => hangUp('failed'));
-    remoteSet = true;
+    const p = pc, call = state.call!;
     set({ phase: 'connecting' });
+    incall?.stopRingback();
+    guardConnect(call);
+    const useAgora = !!agoraKey && agoraIn(e.sdp) === '1';
+    if (useAgora) void enterAgora(call, agoraKey);   // Agora it is: the WebRTC connection carries no voice
+    await p.setRemoteDescription({ type: 'answer', sdp: e.sdp } as never).catch(() => { if (!viaAgora) hangUp('failed'); });
+    remoteSet = true;
     await flushIce();
+    if (!useAgora && !local && audioSender) {
+      // Agora was offered but the other side does not have it: the voice goes peer to peer, from WebRTC's microphone.
+      const mic = await microphone();
+      if (!mic) { hangUp(); return; }
+      if (state.call !== call || pc !== p) { mic.getTracks().forEach(tr => tr.stop()); return; }
+      local = mic;
+      const tr = mic.getAudioTracks()[0];
+      if (tr) { tr.enabled = !state.muted; await audioSender.replaceTrack(tr).catch(() => {}); }
+    }
     return;
   }
   if (e.t === 'call_ice') {
@@ -219,23 +353,23 @@ async function onEvent(e: Record<string, any>) {
 // ---- the call screen -------------------------------------------------------------------------------------------------
 
 /** "00:09", "12:40", "1:02:05": WhatsApp's call timer. */
-const clock = (ms: number) => {
+export const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60);
   return `${h ? `${h}:` : ''}${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 /** "47 sec", "3 min", "1:05": how long a call in the chat lasted (WhatsApp's words). */
-const lasted = (secs: number) => (secs < 60 ? t.clSecs.replace('{n}', String(secs)) : secs % 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : t.clMins.replace('{n}', String(secs / 60)));
-const RED = '#c2252d', GREEN = '#25b04f', IOS_RED = '#c61d23', IOS_BLUE = '#1546d8';
+export const lasted = (secs: number) => (secs < 60 ? t.clSecs.replace('{n}', String(secs)) : secs % 60 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : t.clMins.replace('{n}', String(secs / 60)));
+export const RED = '#c2252d', GREEN = '#25b04f', IOS_RED = '#c61d23', IOS_BLUE = '#1546d8';
 const APP_ICON = require('../assets/icon.png');
 
 /** Ticks once a second while the call is up, for the timer. */
-function useTick(on: boolean) {
+export function useTick(on: boolean) {
   const [, tick] = useState(0);
   useEffect(() => { if (!on) return; const id = setInterval(() => tick(n => n + 1), 1000); return () => clearInterval(id); }, [on]);
 }
 
 /** A button of WhatsApp's call panel: a dark circle with its word under it; white when switched on, a colour for End. */
-function RoundBtn({ icon, label, onPress, on, color, off, dim, size: sizeIn, iconSize: iconIn }: {
+export function RoundBtn({ icon, label, onPress, on, color, off, dim, size: sizeIn, iconSize: iconIn }: {
   icon: IconName; label: string; onPress: () => void; on?: boolean; color?: string; off?: boolean; dim?: boolean; size?: number; iconSize?: number;
 }) {
   const { width } = useWindowDimensions();
@@ -250,12 +384,12 @@ function RoundBtn({ icon, label, onPress, on, color, off, dim, size: sizeIn, ico
           opacity: pressed ? 0.75 : 1, transform: [{ scale: pressed ? 0.94 : 1 }] })}>
         <Icon name={icon} size={iconSize} color={dim ? '#5c5c5c' : !color && on ? '#000' : '#fff'} strokeWidth={1.9} />
       </Pressable>
-      <Text numberOfLines={1} style={{ ...font.regular, fontSize: 14, color: dim ? '#8a8a8a' : '#fff' }}>{label}</Text>
+      <Text numberOfLines={1} style={{ ...font.regular, fontSize: size < 66 ? 12 : 14, color: dim ? '#8a8a8a' : '#fff' }}>{label}</Text>
     </View>
   );
 }
 /** A round dark button at the top of the call screen (minimise, add someone). */
-function TopBtn({ icon, label, onPress, dim }: { icon: IconName; label: string; onPress: () => void; dim?: boolean }) {
+export function TopBtn({ icon, label, onPress, dim }: { icon: IconName; label: string; onPress: () => void; dim?: boolean }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8}
       style={({ pressed }) => ({ width: 47, height: 47, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? '#2a2a2a' : '#141414',
@@ -280,7 +414,9 @@ function IosBtn({ icon, label, onPress, color, size }: { icon: IconName; label: 
 
 /** The iPhone's incoming-call screen (what WhatsApp shows through CallKit): a soft colour wash, the app and the name,
  *  Message and Remind Me, then Decline and Accept. */
-function IncomingScreen({ c, onMessage, onRemind }: { c: CallState; onMessage: () => void; onRemind: () => void }) {
+export function IncomingScreen({ title, sub, onAccept, onDecline, onMessage, onRemind }: {
+  title: string; sub?: string; onAccept: () => void; onDecline: () => void; onMessage: () => void; onRemind?: () => void;
+}) {
   const inset = useScreenInsets();
   return (
     <View style={{ flex: 1 }}>
@@ -302,17 +438,18 @@ function IncomingScreen({ c, onMessage, onRemind }: { c: CallState; onMessage: (
             <Image source={APP_ICON} style={{ width: 18, height: 18, borderRadius: 4 }} />
             <Text numberOfLines={1} style={{ ...font.medium, fontSize: 16, color: '#ffffffb3' }}>{t.clAppAudio}</Text>
           </View>
-          <Text numberOfLines={1} style={{ ...font.bold, fontSize: 30, color: '#fff', marginTop: 4 }}>{c.peer?.name}</Text>
+          <Text numberOfLines={1} style={{ ...font.bold, fontSize: 30, color: '#fff', marginTop: 4 }}>{title}</Text>
+          {!!sub && <Text numberOfLines={1} style={{ ...font.regular, fontSize: 17, color: '#ffffffcc', marginTop: 2 }}>{sub}</Text>}
         </View>
         <View style={{ flex: 1 }} />
         <View style={{ gap: 26 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: onRemind ? 'space-between' : 'flex-start', paddingHorizontal: 10 }}>
             <IosBtn icon="message-fill" label={t.clMessage} onPress={onMessage} size={56} />
-            <IosBtn icon="alarm" label={t.clRemindMe} onPress={onRemind} size={56} />
+            {!!onRemind && <IosBtn icon="alarm" label={t.clRemindMe} onPress={onRemind} size={56} />}
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10 }}>
-            <IosBtn icon="x-bold" label={t.clDecline} onPress={declineCall} color={IOS_RED} size={78} />
-            <IosBtn icon="check-bold" label={t.clAccept} onPress={() => { void acceptCall(); }} color={IOS_BLUE} size={78} />
+            <IosBtn icon="x-bold" label={t.clDecline} onPress={onDecline} color={IOS_RED} size={78} />
+            <IosBtn icon="check-bold" label={t.clAccept} onPress={onAccept} color={IOS_BLUE} size={78} />
           </View>
         </View>
       </View>
@@ -339,20 +476,24 @@ export function CallScreen() {
     void api('/reminders', { body: { title: t.clCallBack.replace('{name}', peer.name), dueAt: new Date(Date.now() + 3600_000).toISOString(), circleId: circle ?? undefined } })
       .then(() => toast(t.clRemindSet)).catch(() => toast(t.rmd.failed));
   };
-  if (c.minimized && c.phase === 'incoming') return <IncomingBanner c={c} />;
+  // Ringing on CallKit's screen (woken by a push): ours stays hidden until it is answered there.
+  if (c.phase === 'incoming' && c.viaCallKit) return null;
+  if (c.minimized && c.phase === 'incoming') return <IncomingBanner title={peer.name} onOpen={() => minimizeCall(false)} onDecline={declineCall} onAccept={() => { minimizeCall(false); void acceptCall(); }} />;
   if (c.minimized && c.phase !== 'ended') return <CallPill />;
   const soon = (what: string) => () => toast(what);
   const connected = c.phase === 'active';
   const status = c.phase === 'calling' ? t.clCalling : c.phase === 'ringing' ? t.clRinging : c.phase === 'connecting' ? t.clConnecting
-    : connected && c.since ? clock(Date.now() - c.since) : c.note ?? t.clEnded;
+    : connected && c.since ? clock(Date.now() - c.since)
+    : c.phase === 'ended' && c.lasted ? `${c.note ?? t.clEnded} · ${clock(c.lasted)}` : c.note ?? t.clEnded;
+  const over = c.phase === 'ended';
   const row = (cells: ReactNode) => <View style={{ flexDirection: 'row' }}>{cells}</View>;
   return (
     <Modal visible animationType="fade" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={() => (c.phase === 'incoming' ? declineCall() : minimizeCall(true))}>
       <StatusBar style="light" />
-      {c.phase === 'incoming' ? <IncomingScreen c={c} onMessage={message} onRemind={remindLater} /> : (
+      {c.phase === 'incoming' ? <IncomingScreen title={peer.name} onAccept={() => { void acceptCall(); }} onDecline={declineCall} onMessage={message} onRemind={remindLater} /> : (
         <View style={{ flex: 1, backgroundColor: '#0b0b0b' }}>
           <CallDoodle />
-          {c.phase === 'ended' ? (
+          {c.phase === 'ended' && c.redial ? (
             // Over without an answer (WhatsApp): their picture small at the top, why, and Cancel / Record voice message / Call again.
             <View style={{ flex: 1, paddingTop: inset.top + 66, paddingBottom: Math.max(inset.bottom, 20) + 40 }}>
               <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24 }}>
@@ -361,7 +502,7 @@ export function CallScreen() {
                 <Text style={{ ...font.regular, fontSize: 19, color: '#ffffff99' }}>{c.note ?? t.clEnded}</Text>
               </View>
               <View style={{ flex: 1 }} />
-              {c.redial && (
+              {(
                 <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 10 }}>
                   {[
                     { icon: 'x' as IconName, label: t.clCancel, bg: '#ffffff', ink: '#000', go: closeCall },
@@ -383,12 +524,12 @@ export function CallScreen() {
             <View style={{ flex: 1, paddingTop: inset.top + 18, paddingBottom: Math.max(inset.bottom - 16, 18) }}>
               {/* Top: minimise on one side, add someone on the other, the name and how it is going between them. */}
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16 }}>
-                <TopBtn icon="minimize" label={t.clMinimize} onPress={() => minimizeCall(true)} />
+                <View style={{ opacity: over ? 0 : 1 }} pointerEvents={over ? 'none' : 'auto'}><TopBtn icon="minimize" label={t.clMinimize} onPress={() => minimizeCall(true)} /></View>
                 <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
                   <Text numberOfLines={1} style={{ ...font.bold, fontSize: 24, color: '#fff', letterSpacing: -0.2 }}>{peer.name}</Text>
                   <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ ...font.regular, fontSize: 16, color: '#ffffff8f', marginTop: 1, fontVariant: ['tabular-nums'] }}>{status}</Text>
                 </View>
-                <TopBtn icon="person-add" label={t.clAddPerson} onPress={soon(t.clGroupSoon)} dim={!connected} />
+                <View style={{ opacity: over ? 0 : 1 }} pointerEvents={over ? 'none' : 'auto'}><TopBtn icon="person-add" label={t.clAddPerson} onPress={soon(t.clGroupSoon)} dim={!connected} /></View>
               </View>
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{ width: face, height: face, borderRadius: face / 2, overflow: 'hidden' }}><Avatar name={peer.name} size={face} photo={photo} /></View>
@@ -401,16 +542,13 @@ export function CallScreen() {
                   </Pressable>
                 </View>
               )}
-              <View style={{ marginHorizontal: 19, borderRadius: 36, backgroundColor: '#1f1f1f', paddingVertical: 22, paddingHorizontal: 6, gap: 22 }}>
-                {row(<>
-                  <RoundBtn icon="speaker" label={t.clSpeaker} onPress={toggleSpeaker} on={c.speaker} />
-                  <RoundBtn icon="video-fill" label={t.clVideo} onPress={soon(t.clVideoSoon)} dim={!connected} />
-                  <RoundBtn icon="mic-slash" label={c.muted ? t.clUnmute : t.clMute} onPress={toggleMute} on={c.muted} />
-                </>)}
+              {/* A voice call only (Tamtim has no video): More, Speaker, Mute and End in one bar; dimmed once it is over. */}
+              <View pointerEvents={over ? 'none' : 'auto'} style={{ marginHorizontal: 19, borderRadius: 36, backgroundColor: '#1f1f1f', paddingVertical: 22, paddingHorizontal: 6, opacity: over ? 0.45 : 1 }}>
                 {row(<>
                   <RoundBtn icon="more" label={t.clMore} onPress={() => setMore(m => !m)} on={more} />
+                  <RoundBtn icon="speaker" label={t.clSpeaker} onPress={toggleSpeaker} on={c.speaker} />
+                  <RoundBtn icon="mic-slash" label={c.muted ? t.clUnmute : t.clMute} onPress={toggleMute} on={c.muted} />
                   <RoundBtn icon="call-end" label={t.clEnd} onPress={() => hangUp()} color={RED} iconSize={32} />
-                  <RoundBtn icon="screen-share" label={t.clShare} onPress={soon(t.clVideoSoon)} dim={!connected} />
                 </>)}
               </View>
             </View>
@@ -422,27 +560,27 @@ export function CallScreen() {
 }
 
 /** Rung while using the app: the iPhone's call banner at the top (WhatsApp through CallKit). A tap on it opens the call. */
-function IncomingBanner({ c }: { c: CallState }) {
+export function IncomingBanner({ title, sub, onOpen, onAccept, onDecline }: { title: string; sub?: string; onOpen: () => void; onAccept: () => void; onDecline: () => void }) {
   const inset = useScreenInsets();
   return (
     <Reanimated.View entering={SlideInUp.springify().damping(18)} exiting={SlideOutUp.duration(220)} pointerEvents="box-none"
       style={{ position: 'absolute', top: inset.top + 4, left: 10, right: 10, zIndex: 1000 }}>
-      <Pressable onPress={() => minimizeCall(false)} accessibilityRole="button" accessibilityLabel={`${t.clAppAudio}, ${c.peer?.name}`}
+      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${sub ?? t.clAppAudio}, ${title}`}
         style={{ flexDirection: 'row', alignItems: 'center', minHeight: 92, paddingStart: 20, paddingEnd: 14, borderRadius: 26, overflow: 'hidden', backgroundColor: '#3c3c3ef2',
           shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 10 }}>
         <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <Image source={APP_ICON} style={{ width: 15, height: 15, borderRadius: 3.5 }} />
-            <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: '#ffffffa6' }}>{t.clAppAudio}</Text>
+            <Text numberOfLines={1} style={{ ...font.regular, fontSize: 15, color: '#ffffffa6', flexShrink: 1 }}>{sub ?? t.clAppAudio}</Text>
           </View>
-          <Text numberOfLines={1} style={{ ...font.bold, fontSize: 19, color: '#fff' }}>{c.peer?.name}</Text>
+          <Text numberOfLines={1} style={{ ...font.bold, fontSize: 19, color: '#fff' }}>{title}</Text>
         </View>
-        <Pressable onPress={declineCall} accessibilityRole="button" accessibilityLabel={t.clDecline} hitSlop={6}
+        <Pressable onPress={onDecline} accessibilityRole="button" accessibilityLabel={t.clDecline} hitSlop={6}
           style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: IOS_RED, alignItems: 'center', justifyContent: 'center', marginEnd: 14, transform: [{ scale: pressed ? 0.92 : 1 }] })}>
           <Icon name="x-bold" size={22} color="#fff" />
         </Pressable>
-        <Pressable onPress={() => { minimizeCall(false); void acceptCall(); }} accessibilityRole="button" accessibilityLabel={t.clAccept} hitSlop={6}
+        <Pressable onPress={onAccept} accessibilityRole="button" accessibilityLabel={t.clAccept} hitSlop={6}
           style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, backgroundColor: IOS_BLUE, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.92 : 1 }] })}>
           <Icon name="check-bold" size={22} color="#fff" />
         </Pressable>
@@ -481,11 +619,14 @@ export function useCallIn(circleId: number): string | null {
 // ---- a call in the chat ------------------------------------------------------------------------------------------------
 
 /** A call notice ("sys:{k:'callMissed', a:{caller, secs}}") that knows who rang; null for anything else (older ones stay notes). */
-export function callNotice(body: string | null | undefined): { k: 'callMissed' | 'callDeclined' | 'callEnded'; caller: number; secs: number } | null {
-  if (!body || !body.startsWith('sys:{"k":"call')) return null;
+export function callNotice(body: string | null | undefined): { k: 'callMissed' | 'callDeclined' | 'callEnded'; caller: number; secs: number; group?: boolean; n?: number } | null {
+  if (!body || !(body.startsWith('sys:{"k":"call') || body.startsWith('sys:{"k":"groupCall'))) return null;
   try {
-    const { k, a } = JSON.parse(body.slice(4)) as { k: string; a: { caller?: unknown; secs?: unknown } };
-    if ((k !== 'callMissed' && k !== 'callDeclined' && k !== 'callEnded') || typeof a?.caller !== 'number') return null;
+    const { k, a } = JSON.parse(body.slice(4)) as { k: string; a: { caller?: unknown; secs?: unknown; n?: unknown } };
+    if (typeof a?.caller !== 'number') return null;
+    // A group call: one line for the whole chat ("groupCallEnded" when someone joined, "groupCallMissed" when nobody did).
+    if (k === 'groupCallEnded' || k === 'groupCallMissed') return { k: k === 'groupCallEnded' ? 'callEnded' : 'callMissed', caller: a.caller, secs: Number(a.secs) || 0, group: true, n: Number(a.n) || 0 };
+    if (k !== 'callMissed' && k !== 'callDeclined' && k !== 'callEnded') return null;
     return { k, caller: a.caller, secs: Number(a.secs) || 0 };
   } catch { return null; }
 }
@@ -499,19 +640,20 @@ export function CallNote({ notice, meId, at, onCall }: { notice: NonNullable<Ret
   const p = usePalette();
   const mine = notice.caller === meId;
   const missed = !mine && notice.k !== 'callEnded';
-  const how = notice.k === 'callEnded' ? lasted(notice.secs) : mine ? (notice.k === 'callDeclined' ? t.clNoteDeclined : t.clNoteNoAnswer) : (notice.k === 'callDeclined' ? t.clNoteDeclinedIn : t.clNoteMissed);
+  const how = notice.k === 'callEnded' ? lasted(notice.secs) + (notice.group && (notice.n ?? 0) > 1 ? ` · ${t.clJoinedN.replace('{n}', String(notice.n))}` : '') : mine ? (notice.k === 'callDeclined' ? t.clNoteDeclined : t.clNoteNoAnswer) : (notice.k === 'callDeclined' ? t.clNoteDeclinedIn : notice.group ? t.clNoteJoinLater : t.clNoteMissed);
+  const title = notice.group ? (missed ? t.clGroupMissedTitle : t.clGroupTitle) : missed ? t.clNoteMissedTitle : t.clNoteTitle;
   const time = new Date(at.includes('T') ? at : `${at.replace(' ', 'T')}Z`).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
   const ink = mine ? p.mineInk : p.ink, soft = mine ? p.mineMuted : p.muted;
   return (
     <View style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', paddingHorizontal: 10, marginVertical: 4 }}>
-      <Pressable onPress={onCall} disabled={!onCall} accessibilityRole="button" accessibilityLabel={`${missed ? t.clNoteMissedTitle : t.clNoteTitle}, ${how}, ${time}`}
+      <Pressable onPress={onCall} disabled={!onCall} accessibilityRole="button" accessibilityLabel={`${title}, ${how}, ${time}`}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 236, maxWidth: '86%', paddingVertical: 10, paddingStart: 10, paddingEnd: 12,
           borderRadius: 18, backgroundColor: mine ? p.mine : p.other, opacity: pressed ? 0.85 : 1 })}>
         <View style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: mine ? '#ffffff26' : '#8a8a8a26' }}>
           <Icon name={mine ? 'call-out' : missed ? 'call-missed' : 'call-in'} size={22} color={missed ? p.danger : ink} strokeWidth={2} />
         </View>
         <View style={{ flexShrink: 1, flexGrow: 1 }}>
-          <Text numberOfLines={1} style={{ ...font.medium, fontSize: 16, color: ink }}>{missed ? t.clNoteMissedTitle : t.clNoteTitle}</Text>
+          <Text numberOfLines={1} style={{ ...font.medium, fontSize: 16, color: ink }}>{title}</Text>
           <Text numberOfLines={1} style={{ ...font.regular, fontSize: 14, color: soft, fontVariant: ['tabular-nums'] }}>{how}</Text>
         </View>
         <Text style={{ ...font.regular, fontSize: 12, color: soft, alignSelf: 'flex-end', marginStart: 8 }}>{time}</Text>

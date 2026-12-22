@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { Alert, FlatList, Image, Pressable, RefreshControl, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { api, mediaSource, openBook, type Chat, type CircleDetail } from './api';
 import { lang, locale, t } from './i18n';
-import { Icon, type IconName } from './icons';
+import { FORWARD, Icon, type IconName } from './icons';
 import { Avatar, Badge, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSkeleton, Muted, Picker, Txt } from './ui';
-import { Summary } from './Memory';
+import { ExampleTimeline, Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
 import { cardEdge, radius, space, usePalette } from './theme';
@@ -41,6 +42,16 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
   const manager = detail?.role === 'owner' || detail?.role === 'admin';
   const [importing, setImporting] = useState(false);
   const [albumsKey, setAlbumsKey] = useState(0);   // bumped after an import so the albums list reloads
+  // The Memory keeper, switched on from here by a manager (the page shows it at once; the info page has the same switch).
+  const [agentOn, setAgentOn] = useState<boolean | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const keeperOn = agentOn ?? !!detail?.agentActive;
+  async function keeper(on: boolean) {
+    setSwitching(true);
+    try { await api(`/circles/${chat.id}`, { method: 'PATCH', body: { agentActive: on } }); setAgentOn(on); }
+    catch { Alert.alert(t.failed); }
+    finally { setSwitching(false); }
+  }
 
   const load = useCallback(async () => {
     try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}`)); } catch { setList(l => l ?? []); }
@@ -67,39 +78,87 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       {/* This circle's memory at a glance — the same card as the Memory tab. */}
       {!q.trim() && rows.length > 0 && <Summary entries={rows} />}
 
-      {/* The family story in one row: the book, the year, and the way to read it. */}
-      <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg + 2,
-        backgroundColor: p.card, ...cardEdge(p) }]}>
-        <IconTile name="book" size={44} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Txt weight="medium" numberOfLines={1}>{detail?.storyTitle || t.storyHead}</Txt>
-          <Pressable onPress={() => setYearOpen(true)} accessibilityRole="button" accessibilityLabel={`${t.bookYear}: ${year}`} hitSlop={8}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 2 }}>
-            <Icon name="calendar" size={13} color={p.green} />
-            <Txt size="small" weight="heavy" color="green">{year}</Txt>
-            <Icon name="chevron" size={13} color={p.green} />
+      {/* The family story, as a book cover in the archive's gold: its name, the year (tap to change), and Read. */}
+      <View style={{ borderRadius: 22, overflow: 'hidden', padding: 18, gap: 14, backgroundColor: p.card, ...cardEdge(p) }}>
+        <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Defs>
+            <LinearGradient id="story" x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0" stopColor={p.gold} stopOpacity={0.30} />
+              <Stop offset="0.65" stopColor={p.gold} stopOpacity={0.06} />
+              <Stop offset="1" stopColor={p.gold} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#story)" />
+        </Svg>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          {/* The book: a cover with its spine. */}
+          <View style={{ width: 54, height: 68, borderRadius: 8, borderTopStartRadius: 3, borderBottomStartRadius: 3, backgroundColor: p.gold, alignItems: 'center', justifyContent: 'center',
+            shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 3 }}>
+            <View style={{ position: 'absolute', start: 5, top: 0, bottom: 0, width: 2, backgroundColor: '#00000026' }} />
+            <Icon name="book" size={24} color="#fff" />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+            <Txt weight="bold" numberOfLines={2} style={{ fontSize: 18 }}>{detail?.storyTitle || t.storyHead}</Txt>
+            <Muted numberOfLines={2} style={{ fontSize: 13 }}>{t.archStoryLine}</Muted>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Pressable onPress={() => setYearOpen(true)} accessibilityRole="button" accessibilityLabel={`${t.bookYear}: ${year}`}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22,
+              backgroundColor: pressed ? p.pressed : p.inset })}>
+            <Icon name="calendar" size={15} color={p.goldDark} />
+            <Txt weight="bold" style={{ fontSize: 15, color: p.goldDark }}>{year}</Txt>
+            <Icon name="chevron" size={14} color={p.goldDark} />
+          </Pressable>
+          <Pressable onPress={() => { openBook(chat.id, year, lang).catch(() => Alert.alert(t.failed)); }} accessibilityRole="button" accessibilityLabel={t.archReadStory}
+            style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 44, borderRadius: 22,
+              backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 })}>
+            <Txt weight="bold" style={{ fontSize: 15, color: p.onBrand }}>{t.archReadStory}</Txt>
+            <Icon name="arrow-out" size={15} color={p.onBrand} />
           </Pressable>
         </View>
-        <Pressable onPress={() => { openBook(chat.id, year, lang).catch(() => Alert.alert(t.failed)); }} accessibilityRole="button" accessibilityLabel={t.archRead}
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: space.md + 2, borderRadius: radius.md + 2,
-            backgroundColor: p.brand }, pressed && { opacity: 0.85 }]}>
-          <Txt size="small" weight="medium" style={{ color: p.onBrand }}>{t.archRead}</Txt>
-          <Icon name="arrow-out" size={14} color={p.onBrand} />
-        </Pressable>
       </View>
+
+      {/* The Memory keeper: whether it is saving the family's moments, and (for a manager) the switch, right here. */}
+      {!q.trim() && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}>
+          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: keeperOn ? p.greenSoft : p.fill }}>
+            <Icon name="sparkle" size={20} color={keeperOn ? p.onSoft : p.muted} />
+            <View style={{ position: 'absolute', end: 1, top: 1, width: 11, height: 11, borderRadius: 6, borderWidth: 2, borderColor: p.card, backgroundColor: keeperOn ? p.green : p.muted }} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Txt weight="bold" style={{ fontSize: 15 }}>{t.agentMode}</Txt>
+            <Muted numberOfLines={2} style={{ fontSize: 13 }}>{keeperOn ? t.archKeeperOn : t.archKeeperOff}</Muted>
+          </View>
+          {manager && (
+            <Pressable onPress={() => { void keeper(!keeperOn); }} disabled={switching} accessibilityRole="switch" accessibilityState={{ checked: keeperOn, busy: switching }} accessibilityLabel={t.agentMode}
+              style={({ pressed }) => ({ height: 34, minWidth: 74, paddingHorizontal: 14, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
+                backgroundColor: keeperOn ? (pressed ? p.pressed : p.fill) : p.brand, opacity: pressed ? 0.85 : 1 })}>
+              {switching ? <ActivityIndicator size="small" color={keeperOn ? p.ink : p.onBrand} />
+                : <Txt weight="bold" style={{ fontSize: 13, color: keeperOn ? p.ink : p.onBrand }}>{keeperOn ? t.archTurnOff : t.archTurnOn}</Txt>}
+            </Pressable>
+          )}
+        </View>
+      )}
 
       {/* The family's albums (from a WhatsApp import), and the way to make one. */}
       {!!detail && !q.trim() && <AlbumsSection circle={detail} refreshKey={albumsKey} />}
       {manager && !q.trim() && (
         <Pressable onPress={() => setImporting(true)} accessibilityRole="button" accessibilityLabel={t.importButton}
-          style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, height: 46, borderRadius: radius.md + 2,
-            backgroundColor: pressed ? p.pressed : p.card }]}>
-          <Icon name="upload" size={18} color={p.green} />
-          <Txt size="small" weight="medium" color="green">{t.importButton}</Txt>
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: pressed ? p.pressed : p.card, ...cardEdge(p) })}>
+          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#25d36624' }}>
+            <Icon name="upload" size={19} color="#25d366" />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Txt weight="bold" style={{ fontSize: 15 }}>{t.importButton}</Txt>
+            <Muted numberOfLines={2} style={{ fontSize: 13 }}>{t.archImportLine}</Muted>
+          </View>
+          <View style={{ transform: [{ rotate: `${FORWARD}deg` }] }}><Icon name="chevron" size={18} color={p.muted} /></View>
         </Pressable>
       )}
 
-      <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />
+      {/* Search only once there is something to search. */}
+      {(rows.length > 0 || !!q) && <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />}
     </View>
   );
 
@@ -111,10 +170,26 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={list === null ? <TimelineSkeleton rows={3} /> : (
-          <View style={{ borderRadius: 14, backgroundColor: p.card, ...cardEdge(p) }}>
-            <EmptyState art icon="archive" title={q.trim() ? t.chatNoMatch : t.archEmptyTitle}
-              body={q.trim() ? undefined : detail?.agentActive ? t.emptyArchive : t.archiveAgentOff} />
-          </View>
+          q.trim() ? (
+            <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}><EmptyState icon="search" title={t.chatNoMatch} /></View>
+          ) : (
+            // Nothing kept yet: what the archive will hold, drawn as its timeline, and the kinds of moments it keeps.
+            <View style={{ gap: 16 }}>
+              <View style={{ gap: 4, paddingHorizontal: 4 }}>
+                <Txt weight="bold" style={{ fontSize: 20 }}>{t.archEmptyTitle}</Txt>
+                <Muted style={{ fontSize: 14, lineHeight: 20 }}>{keeperOn ? t.emptyArchive : t.archEmptyOff}</Muted>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {(['birth', 'marriage', 'graduation', 'travel', 'achievement'] as const).map(k => (
+                  <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: p.card, ...cardEdge(p) }}>
+                    <Icon name={CAT_ICON[k]} size={14} color={p.goldDark} />
+                    <Txt weight="medium" style={{ fontSize: 13 }}>{t.cat[k] ?? k}</Txt>
+                  </View>
+                ))}
+              </View>
+              <ExampleTimeline />
+            </View>
+          )
         )}
         renderItem={({ item: e, index }) => {
           const m = monthOf(e.eventDate);

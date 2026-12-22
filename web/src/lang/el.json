@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Αναπάντητη φωνητική κλήση",
 "calls.clickBack": "Πατήστε για να καλέσετε πίσω",
 "calls.declinedShort": "Απορρίφθηκε",
-"calls.secs": "{n} δευτ."
+"calls.secs": "{n} δευτ.",
+"gifsTrending": "Δημοφιλή",
+"calls.groupTitle": "Ομαδική φωνητική κλήση",
+"calls.groupMissed": "Αναπάντητη ομαδική φωνητική κλήση",
+"calls.groupIncoming": "Εισερχόμενη ομαδική φωνητική κλήση",
+"calls.groupFrom": "Ο/Η {name} καλεί",
+"calls.join": "Συμμετοχή",
+"calls.waiting": "Αναμονή για συμμετοχή άλλων…",
+"calls.inCallN": "{n} στην κλήση",
+"calls.addPeople": "Προσθήκη συμμετέχοντα",
+"calls.groupFull": "Αυτή η κλήση είναι πλήρης",
+"calls.groupOff": "Οι ομαδικές κλήσεις δεν είναι ακόμη διαθέσιμες",
+"calls.everyoneIn": "Όλοι σε αυτή τη συνομιλία είναι στην κλήση ή καλούνται",
+"calls.you": "Εσύ",
+"sys.groupCallEnded": "Ομαδική φωνητική κλήση, {dur}",
+"sys.groupCallMissed": "Αναπάντητη ομαδική φωνητική κλήση",
+"calls.joinedN": "Συμμετείχαν {n}"
 }

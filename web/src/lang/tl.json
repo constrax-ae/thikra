@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Na-miss na voice call",
 "calls.clickBack": "I-click para tumawag pabalik",
 "calls.declinedShort": "Tinanggihan",
-"calls.secs": "{n} seg"
+"calls.secs": "{n} seg",
+"gifsTrending": "Trending",
+"calls.groupTitle": "Group voice call",
+"calls.groupMissed": "Hindi nasagot na group voice call",
+"calls.groupIncoming": "Papasok na group voice call",
+"calls.groupFrom": "Tumatawag si {name}",
+"calls.join": "Sumali",
+"calls.waiting": "Hinihintay ang iba na sumali…",
+"calls.inCallN": "{n} sa tawag",
+"calls.addPeople": "Magdagdag ng kalahok",
+"calls.groupFull": "Puno na ang tawag na ito",
+"calls.groupOff": "Hindi pa available ang mga group call",
+"calls.everyoneIn": "Lahat sa chat na ito ay nasa tawag o tinatawagan",
+"calls.you": "Ikaw",
+"sys.groupCallEnded": "Group voice call, {dur}",
+"sys.groupCallMissed": "Hindi nasagot na group voice call",
+"calls.joinedN": "{n} ang sumali"
 }

@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Gemist spraakgesprek",
 "calls.clickBack": "Klik om terug te bellen",
 "calls.declinedShort": "Geweigerd",
-"calls.secs": "{n} sec"
+"calls.secs": "{n} sec",
+"gifsTrending": "Trending",
+"calls.groupTitle": "Groepsspraakoproep",
+"calls.groupMissed": "Gemiste groepsspraakoproep",
+"calls.groupIncoming": "Inkomende groepsspraakoproep",
+"calls.groupFrom": "{name} belt",
+"calls.join": "Deelnemen",
+"calls.waiting": "Wachten tot anderen deelnemen…",
+"calls.inCallN": "{n} in het gesprek",
+"calls.addPeople": "Deelnemer toevoegen",
+"calls.groupFull": "Dit gesprek is vol",
+"calls.groupOff": "Groepsgesprekken zijn nog niet beschikbaar",
+"calls.everyoneIn": "Iedereen in deze chat is in het gesprek of wordt gebeld",
+"calls.you": "Jij",
+"sys.groupCallEnded": "Groepsspraakoproep, {dur}",
+"sys.groupCallMissed": "Gemiste groepsspraakoproep",
+"calls.joinedN": "{n} deelgenomen"
 }

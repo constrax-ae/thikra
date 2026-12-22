@@ -28,44 +28,78 @@ app.get('/api/circles/:id/book', c => {
   const anyDraft = chapters.some(ch => ch.source === 'rules');
   const strip = (ch: (typeof chapters)[number]) => [...ch.albumStrip.map(id => `/api/album-items/${id}/file?thumb=1`), ...ch.photoStrip.map(id => `/api/media/${id}`)];
 
+  const moments = chapters.reduce((n, ch) => n + ch.moments, 0);
+  const photos = chapters.reduce((n, ch) => n + strip(ch).length, 0);
+  const count = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
+  const stats = chapters.length ? [count(moments, T.moment1, T.moments), count(chapters.length, T.chapter1, T.chapters), photos ? count(photos, T.photo1, T.photos) : '']
+    .filter(Boolean).map(x => `<span class="chip">${esc(x)}</span>`).join('') : '';
+  const named = !!circle.story_title;
+  const chip = (p: Row) => `<li>${personLine(p)}</li>`;
+
+  // Phone-first: the cover is a card, and the whole year then flows as one page of paper (chapters follow each other
+  // with an ornament between them, instead of one tall A4 sheet each). When printed, only the cover has a page of its own.
   const html = `<!doctype html>
 <html lang="${L}" dir="${L === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} ${year}</title>
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-  :root { --green:#1f4d3f; --gold:#b98a2f; --ink:#25302b; --paper:#fbf8f1; --muted:#6a746e; }
-  * { box-sizing: border-box; } body { margin:0; background:#ece7da; color:var(--ink); font-family:"Amiri","Tajawal",Georgia,serif; font-size:19px; line-height:2; }
-  .page { background:var(--paper); max-width:760px; margin:16px auto; padding:56px 64px; box-shadow:0 2px 12px rgba(0,0,0,.12); }
-  .cover { min-height:880px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border:1px solid var(--gold); outline:6px double var(--gold); outline-offset:-18px; }
-  .cover .orn { color:var(--gold); font-size:34px; letter-spacing:12px; } .cover h1 { font-size:46px; margin:.4em 0; color:var(--green); font-weight:700; line-height:1.4; } .cover .y { font-size:60px; color:var(--gold); }
-  h2 { color:var(--green); font-size:30px; margin:0 0 .6em; line-height:1.5; text-align:center; } h2:after { content:"✦"; display:block; color:var(--gold); font-size:16px; margin-top:.2em; }
-  h3 { color:var(--green); text-align:center; font-size:22px; margin:1.6em 0 .4em; }
-  p { margin:.7em 0; text-align:justify; } .chapter p:first-of-type:first-letter { font-size:2.4em; color:var(--gold); float:inline-start; line-height:1; padding-inline-end:8px; }
-  .scenes { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:1.4em 0 .2em; } .scenes img { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:4px; border:4px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.2); }
-  .cap { text-align:center; color:var(--muted); font-size:.75em; } .meta,.rel,.yrs { color:var(--muted); } .mercy { color:var(--muted); font-style:italic; text-align:center; }
-  .cast { list-style:none; padding:0; text-align:center; } .cast li { margin:.1em 0; } .draft { color:var(--muted); font-size:.7em; text-align:center; border-top:1px dashed var(--muted); padding-top:8px; }
-  .foot { margin-top:2em; color:var(--muted); font-size:.7em; text-align:center; }
-  .noprint { text-align:center; margin:16px; } .noprint button { background:var(--green); color:#fff; border:0; border-radius:10px; padding:10px 20px; font:inherit; cursor:pointer; }
+  :root { --green:#1f4d3f; --gold:#b98a2f; --ink:#25302b; --paper:#fbf8f1; --muted:#6a746e; --line:#e4dccb; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#ece7da; color:var(--ink); font-family:"Amiri","Tajawal",Georgia,serif; font-size:18px; line-height:1.85; -webkit-text-size-adjust:100%; }
+  .ui { font-family:"Tajawal",system-ui,sans-serif; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px 14px 32px; }
+  .bar { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:10px 14px; background:rgba(236,231,218,.92); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+  .bar .t { flex:1; min-width:0; font-size:15px; font-weight:700; color:var(--green); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar button { flex:none; background:var(--green); color:#fff; border:0; border-radius:999px; padding:8px 16px; font:500 14px/1.2 "Tajawal",system-ui,sans-serif; cursor:pointer; }
+  .card { background:var(--paper); border-radius:18px; box-shadow:0 1px 3px rgba(0,0,0,.06),0 6px 20px rgba(60,45,10,.08); }
+  .cover { position:relative; margin-top:6px; padding:34px 22px 28px; text-align:center; overflow:hidden; }
+  .cover:before { content:""; position:absolute; inset:10px; border:1px solid var(--gold); border-radius:12px; outline:3px double var(--gold); outline-offset:-7px; pointer-events:none; opacity:.8; }
+  .orn { color:var(--gold); font-size:15px; letter-spacing:10px; }
+  .eyebrow { color:var(--gold); font-size:13px; letter-spacing:.12em; text-transform:uppercase; margin-top:10px; }
+  .cover h1 { font-size:32px; line-height:1.3; margin:.25em 0 .1em; color:var(--green); font-weight:700; }
+  .cover .y { font-size:44px; line-height:1.1; color:var(--gold); font-weight:700; margin:.1em 0 .35em; }
+  .chips { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:8px; }
+  .chip { display:inline-block; padding:4px 12px; border-radius:999px; background:#f1e7d0; color:#7a5a1c; font:500 13px/1.5 "Tajawal",system-ui,sans-serif; }
+  .paper { margin-top:14px; padding:26px 22px 22px; }
+  .intro { color:var(--muted); font-style:italic; text-align:center; font-size:16.5px; line-height:1.8; margin:0 0 .4em; }
+  h2 { color:var(--green); font-size:23px; line-height:1.45; margin:0 0 .35em; text-align:center; }
+  h3 { color:var(--gold); text-align:center; font:700 13px/1.4 "Tajawal",system-ui,sans-serif; letter-spacing:.1em; text-transform:uppercase; margin:1.4em 0 .6em; }
+  p { margin:.55em 0; text-align:start; }
+  .chapter p:first-of-type:first-letter { font-size:2.3em; color:var(--gold); float:inline-start; line-height:1; padding-inline-end:6px; }
+  .cast { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
+  .cast li { padding:3px 12px; border-radius:999px; background:#fff; border:1px solid var(--line); font-size:15.5px; line-height:1.7; }
+  .rel,.yrs { color:var(--muted); font-size:.85em; } .mercy { color:var(--muted); font-style:italic; text-align:center; font-size:15px; }
+  .sep { text-align:center; color:var(--gold); letter-spacing:10px; font-size:14px; margin:1.3em 0 1.1em; }
+  .scenes { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:.9em 0 .2em; }
+  .scenes img { width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:8px; background:var(--line); }
+  .draft { color:var(--muted); font:13px/1.6 "Tajawal",system-ui,sans-serif; text-align:center; background:#f3eee2; border-radius:10px; padding:8px 12px; margin-top:1em; }
+  .empty { text-align:center; color:var(--muted); font-size:16.5px; margin:.4em 0; }
+  .end { text-align:center; margin-top:.4em; } .end p { text-align:center; color:var(--muted); font-style:italic; font-size:16.5px; }
+  .foot { margin-top:.8em; color:var(--muted); font:12px/1.6 "Tajawal",system-ui,sans-serif; text-align:center; }
+  @media (min-width:640px) { body { font-size:19px; } p { text-align:justify; } .paper { padding:44px 56px 36px; } .cover { padding:64px 40px 52px; } .cover h1 { font-size:42px; } .cover .y { font-size:58px; } h2 { font-size:27px; } }
   @page { size:A4; margin:16mm; }
-  @media print { body { background:#fff; } .page { box-shadow:none; margin:0; max-width:none; padding:0; page-break-after:always; } .noprint { display:none; } .cover { min-height:245mm; } .scenes img { break-inside:avoid; } }
-  @media (max-width:600px) { .page { padding:32px 22px; } .cover h1 { font-size:34px; } }
+  @media print { body { background:#fff; } .bar { display:none; } .wrap { max-width:none; padding:0; } .card { box-shadow:none; border-radius:0; }
+    .cover { min-height:245mm; display:flex; flex-direction:column; justify-content:center; page-break-after:always; }
+    .paper { margin:0; padding:0; } .chapter { break-inside:auto; } h2 { break-after:avoid; } .scenes img { break-inside:avoid; } }
 </style></head><body>
-<div class="noprint"><button id="print-book">${esc(T.print)}</button></div>
-<section class="page cover"><div class="orn">✦ ✦ ✦</div><h1>${esc(title)}</h1><div class="y">${year}</div><div class="orn">✦ ✦ ✦</div></section>
-<section class="page">
-  <h2>${esc(T.foreword)}</h2>
-  ${chapters.length === 0 ? `<p>${esc(T.empty)}</p>` : `<p>${esc(L === 'ar' ? `هذه حكاية عامٍ مضى من عمر العائلة، جمعناها من لحظاتها كما دوّنتها بأيديها. فيها أفراحٌ نتقاسمها، وأيامٌ ثقيلة تعلّمنا فيها أن نكون معاً. اقرؤوها على مهل، فكل سطرٍ فيها كان يوماً حقيقياً.` : `This is the story of a year in the life of the family, gathered from its moments as it recorded them itself. There are joys we share and heavy days in which we learned to stand together. Read it slowly: every line was once a real day.`)}</p>`}
-  ${people.length ? `<h3>${esc(T.cast)}</h3><ul class="cast">${people.filter(p => !p.death).map(p => `<li>${personLine(p)}</li>`).join('')}</ul>` : ''}
-  ${lost.length ? `<h3>${esc(T.lost)}</h3><ul class="cast">${lost.map(p => `<li>${personLine(p)}</li>`).join('')}</ul><p class="mercy">${esc(T.mercy)}</p>` : ''}
-  ${born.length ? `<h3>${esc(T.born)}</h3><ul class="cast">${born.map(p => `<li>${personLine(p)}</li>`).join('')}</ul>` : ''}
+<div class="bar ui"><div class="t">${esc(title)} · ${year}</div><button id="print-book">${esc(T.print)}</button></div>
+<div class="wrap">
+<section class="card cover"><div class="orn">✦ ✦ ✦</div>
+  ${named ? '' : `<div class="eyebrow ui">${esc(T.title)}</div>`}<h1>${esc(named ? title : circle.name)}</h1><div class="y">${year}</div>
+  ${stats ? `<div class="chips">${stats}</div>` : ''}
 </section>
-${chapters.map(ch => `<section class="page chapter"><h2>${esc(ch.title)}</h2>${ch.paragraphs.map(p => `<p>${esc(p)}</p>`).join('')}
-  ${strip(ch).length ? `<h3>${esc(T.scenes)}</h3><div class="scenes">${strip(ch).map(src => `<img alt="" src="${esc(src)}">`).join('')}</div>` : ''}
-  ${ch.source === 'rules' ? `<p class="draft">${esc(T.draft)}</p>` : ''}</section>`).join('')}
-<section class="page"><h2>${esc(T.epilogue)}</h2>
-  <p>${esc(L === 'ar' ? 'وتمضي الأيام، وتبقى الحكاية. ما كُتب هنا شيءٌ مما عشناه معاً، وما لم يُكتب بعد ننتظره بقلوبٍ مفتوحة.' : 'The days go on, and the story stays. What is written here is only part of what we lived together, and what is not yet written we await with open hearts.')}</p>
-  ${anyDraft ? '' : ''}<div class="foot">${esc(T.made)} · ${esc(title)} · ${year}</div>
+<section class="card paper">
+  ${chapters.length === 0 ? `<p class="empty">${esc(T.empty)}</p>` : `<h2>${esc(T.foreword)}</h2><p class="intro">${esc(L === 'ar' ? `هذه حكاية عامٍ مضى من عمر العائلة، جمعناها من لحظاتها كما دوّنتها بأيديها. اقرؤوها على مهل، فكل سطرٍ فيها كان يوماً حقيقياً.` : `This is the story of a year in the life of the family, gathered from its moments as it recorded them itself. Read it slowly: every line was a real day.`)}</p>`}
+  ${people.some(p => !p.death) ? `<h3>${esc(T.cast)}</h3><ul class="cast">${people.filter(p => !p.death).map(chip).join('')}</ul>` : ''}
+  ${born.length ? `<h3>${esc(T.born)}</h3><ul class="cast">${born.map(chip).join('')}</ul>` : ''}
+  ${lost.length ? `<h3>${esc(T.lost)}</h3><ul class="cast">${lost.map(chip).join('')}</ul><p class="mercy">${esc(T.mercy)}</p>` : ''}
+  ${chapters.map(ch => `<div class="sep">✦ ✦ ✦</div><article class="chapter"><h2>${esc(ch.title)}</h2>${ch.paragraphs.map(p => `<p>${esc(p)}</p>`).join('')}
+    ${strip(ch).length ? `<div class="scenes" aria-label="${esc(T.scenes)}">${strip(ch).map(src => `<img alt="" loading="lazy" src="${esc(src)}">`).join('')}</div>` : ''}
+    ${ch.source === 'rules' ? `<p class="draft">${esc(T.draft)}</p>` : ''}</article>`).join('')}
+  ${chapters.length ? `<div class="sep">✦</div><div class="end"><h2>${esc(T.epilogue)}</h2><p>${esc(L === 'ar' ? 'وتمضي الأيام، وتبقى الحكاية. وما لم يُكتب بعد ننتظره بقلوبٍ مفتوحة.' : 'The days go on, and the story stays. What is not yet written we await with open hearts.')}</p></div>` : ''}
+  <div class="foot">${esc(T.made)} · ${esc(title)} · ${year}${anyDraft ? '' : ''}</div>
 </section>
+</div>
 <script src="/book.js"></script>
 </body></html>`;
   return c.html(html);

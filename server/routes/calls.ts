@@ -1,7 +1,7 @@
 import { app } from '../app.ts';
 import { limited } from '../lib/helpers.ts';
 import { callHistory, iceServers } from '../lib/calls.ts';
-import { CLIENT, pollEvents, pollFrame } from '../lib/call-poll.ts';
+import { CLIENT, leavePoll, pollEvents, pollFrame } from '../lib/call-poll.ts';
 
 // ---- voice calls (trial): the list of STUN/TURN servers a call needs ---------------------------------
 // Signalling itself is on the live socket (docs/LIVE-FRAMES.md). The TURN secret never leaves the server: only a username and credential valid for an hour.
@@ -36,4 +36,11 @@ app.get('/api/calls/events', async c => {
 app.get('/api/calls/history', c => {
   c.header('cache-control', 'no-store');
   return c.json(callHistory(c.get('user').id, Number(c.req.query('limit')) || 100));
+});
+
+/** The app is going to the background: stop counting it as there to be rung (its calls ring by VoIP push meanwhile). */
+app.post('/api/calls/leave', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  if (typeof b.client === 'string' && CLIENT.test(b.client)) leavePoll(c.get('user').id, b.client);
+  return c.json({ ok: true });
 });

@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Appel vocal manqué",
 "calls.clickBack": "Cliquez pour rappeler",
 "calls.declinedShort": "Refusé",
-"calls.secs": "{n} s"
+"calls.secs": "{n} s",
+"gifsTrending": "Tendances",
+"calls.groupTitle": "Appel vocal de groupe",
+"calls.groupMissed": "Appel vocal de groupe manqué",
+"calls.groupIncoming": "Appel vocal de groupe entrant",
+"calls.groupFrom": "{name} appelle",
+"calls.join": "Rejoindre",
+"calls.waiting": "En attente des autres participants…",
+"calls.inCallN": "{n} dans l’appel",
+"calls.addPeople": "Ajouter un participant",
+"calls.groupFull": "Cet appel est complet",
+"calls.groupOff": "Les appels de groupe ne sont pas encore disponibles",
+"calls.everyoneIn": "Tout le monde dans cette discussion est dans l’appel ou est appelé",
+"calls.you": "Vous",
+"sys.groupCallEnded": "Appel vocal de groupe, {dur}",
+"sys.groupCallMissed": "Appel vocal de groupe manqué",
+"calls.joinedN": "{n} ont rejoint"
 }

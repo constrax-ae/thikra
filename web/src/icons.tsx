@@ -18,7 +18,7 @@ export type IconName =
   | 'chart' | 'location' | 'once' | 'eye' | 'qr' | 'megaphone' | 'mic-off' | 'sticker'
   | 'info' | 'reply' | 'camera' | 'headphones' | 'chat-plus' | 'chevron-end' | 'filter' | 'doc'
   | 'rotate' | 'crop' | 'arrow-start' | 'arrow-end' | 'undo' | 'mosaic' | 'scissors' | 'list' | 'wave' | 'status' | 'heart-fill'
-  | 'call-end' | 'video-off' | 'caret' | 'expand' | 'shrink' | 'arrow-up-left';
+  | 'call-end' | 'video-off' | 'caret' | 'expand' | 'shrink' | 'arrow-up-left' | 'user-plus';
 
 const paths: Record<IconName, ReactElement> = {
   // Call window: the hang-up handset lying flat, the camera crossed out, a small filled caret, the full-screen and back corners.
@@ -28,6 +28,8 @@ const paths: Record<IconName, ReactElement> = {
   expand: <><path d="M4 10V5.5A1.5 1.5 0 0 1 5.5 4H10" /><path d="M4 4l6 6" /><rect x="13" y="13" width="7" height="6" rx="1" fill="currentColor" /></>,
   shrink: <><path d="M10 4v4.5A1.5 1.5 0 0 1 8.5 10H4" /><path d="M10 10 4 4" /><rect x="13" y="13" width="7" height="6" rx="1" fill="currentColor" /></>,
   'arrow-up-left': <><path d="M17 17 7 7" /><path d="M7 15V7h8" /></>,
+  // Add participant (a group call): a person with a plus.
+  'user-plus': <><circle cx="10" cy="8" r="3.6" /><path d="M3.5 20c1-3.3 3.5-5 6.5-5s5.5 1.7 6.5 5" /><path d="M19 8v6M16 11h6" /></>,
   // Status (WhatsApp's Updates): a ring broken into arcs around a dot.
   status: <><path d="M12 3a9 9 0 0 1 8.2 5.3" /><path d="M20.9 13a9 9 0 0 1-4.4 6.8" /><path d="M12.9 20.96a9 9 0 0 1-8.7-4.9" /><path d="M3.1 12a9 9 0 0 1 5.4-8.3" /><circle cx="12" cy="12" r="3.6" fill="currentColor" /></>,
   'heart-fill': <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" fill="currentColor" />,

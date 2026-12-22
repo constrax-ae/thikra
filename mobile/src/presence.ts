@@ -19,7 +19,12 @@ export function usePresence(ids: number[]): Map<number, Presence> {
       try {
         const rows: Array<{ id: number; online: boolean; lastSeen: string | null }> = [];
         for (let i = 0; i < all.length; i += 200) rows.push(...await api<typeof rows>(`/presence?ids=${all.slice(i, i + 200).join(',')}`));
-        if (!stop) setMap(new Map(rows.map(r => [r.id, { online: r.online, lastSeen: r.lastSeen }])));
+        // The minute's check mostly finds nothing new: the same answer keeps the same map, so the open chat (and a photo
+        // preview over it) is not redrawn for it (0.6 s on the Oppo, once a minute).
+        if (!stop) setMap(prev => {
+          const same = prev.size === rows.length && rows.every(r => { const o = prev.get(r.id); return o && o.online === r.online && o.lastSeen === r.lastSeen; });
+          return same ? prev : new Map(rows.map(r => [r.id, { online: r.online, lastSeen: r.lastSeen }]));
+        });
       } catch { /* offline: keep what we had */ }
     };
     void load();

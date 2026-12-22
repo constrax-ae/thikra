@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "未接语音通话",
 "calls.clickBack": "点击回拨",
 "calls.declinedShort": "已拒绝",
-"calls.secs": "{n} 秒"
+"calls.secs": "{n} 秒",
+"gifsTrending": "热门",
+"calls.groupTitle": "群组语音通话",
+"calls.groupMissed": "未接群组语音通话",
+"calls.groupIncoming": "群组语音来电",
+"calls.groupFrom": "{name} 正在呼叫",
+"calls.join": "加入",
+"calls.waiting": "正在等待其他人加入…",
+"calls.inCallN": "通话中 {n} 人",
+"calls.addPeople": "添加参与者",
+"calls.groupFull": "此通话已满",
+"calls.groupOff": "群组通话暂不可用",
+"calls.everyoneIn": "此聊天中的所有人都已在通话中或正在被呼叫",
+"calls.you": "你",
+"sys.groupCallEnded": "群组语音通话，{dur}",
+"sys.groupCallMissed": "未接群组语音通话",
+"calls.joinedN": "{n} 人加入"
 }

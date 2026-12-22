@@ -15,11 +15,12 @@ import { alignOwn } from './textDir';
 import Reanimated, { useAnimatedStyle, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { Animated, Easing, I18nManager, PanResponder, Pressable, View } from 'react-native';
 import { Text } from './Text';
-import { useAudioPlayer, type AudioPlayer, type AudioSource } from 'expo-audio';
+import { createAudioPlayer, type AudioPlayer, type AudioSource } from 'expo-audio';
 import { useQuietStatus } from './audioStatus';
 import { Storage } from 'expo-sqlite/kv-store';
 import { bars as toBars, nextSpeed, nextVoiceNote } from '../../core/voice';
-import { api, mediaSource, type Msg } from './api';
+import { api, ApiError, mediaSource, transcribeVoice, type Msg } from './api';
+import { askConfirm, toast } from './feedback';
 import { decryptedUri } from './media';
 import { t } from './i18n';
 import { voiceNextOn } from './prefs';
@@ -70,12 +71,59 @@ function useVoiceSource(msg: Msg): AudioSource | null {
   return mediaSource(`/api/messages/${msg.id}/audio`);
 }
 
+/**
+ * The note's player, made only once it is wanted (`source` given). Every voice note used to make its own as it was drawn,
+ * which on Android is native work on the main thread: 0.2 to 0.8 s per note, so a chat with a few voice notes took two or
+ * three seconds to open. WhatsApp loads a note when it is played; so does this.
+ */
+function useLazyPlayer(source: AudioSource | null): AudioPlayer | null {
+  const [player, setPlayer] = useState<AudioPlayer | null>(null);
+  const key = source ? JSON.stringify(source) : '';
+  useEffect(() => {
+    if (!key) { setPlayer(null); return; }
+    const made = createAudioPlayer(source, { updateInterval: 100 });
+    setPlayer(made);
+    return () => { if (current === made) current = null; try { made.remove(); } catch { /* already gone */ } };
+  }, [key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return player;
+}
+
 export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine: boolean; p: Palette; meId: number; others: number; meta?: ReactNode }) {
   const source = useVoiceSource(msg);
-  const player = useAudioPlayer(source, { updateInterval: 100 });
+  // No player until the note is first played (or dragged to a place): see useLazyPlayer.
+  const [armed, setArmed] = useState(false);
+  const player = useLazyPlayer(armed ? source : null);
   const st = useQuietStatus(player);
+  // What was asked for before the player existed: play, and from where (seconds).
+  const wanted = useRef<{ play: boolean; at: number | null }>({ play: false, at: null });
   const [speed, setSpeed] = useState(savedSpeed);
   const [showText, setShowText] = useState(false);
+  // "Show as text" for a note that came without words (as the web's): sent alone to the speech service when asked,
+  // after a one-time consent; the text stays on this phone, for this reader only.
+  const txKey = `tamtim_tx_${msg.id}`;
+  const [ownText, setOwnText] = useState<string | null>(() => { try { return Storage.getItemSync(txKey); } catch { return null; } });
+  const [txBusy, setTxBusy] = useState(false);
+  const words = msg.transcript?.trim() ? msg.transcript : ownText?.trim() ? ownText : null;
+  const canTranscribe = !words && !msg.viewOnce && !msg.attachments?.[0]?.enc && !msg.encrypted && msg.id > 0;
+  const transcribe = async () => {
+    if (txBusy) return;
+    let ok = false;
+    try { ok = Storage.getItemSync('tamtim_tx_ok') === '1'; } catch { ok = false; }
+    if (!ok) {
+      if (!(await askConfirm({ title: t.priv.transcribe, body: t.priv.transcribeAsk, ok: t.priv.transcribeYes }))) return;
+      try { Storage.setItemSync('tamtim_tx_ok', '1'); } catch { /* asked again next time */ }
+    }
+    setTxBusy(true);
+    try {
+      const text = (await transcribeVoice(msg.id)).trim();
+      if (!text) { toast(t.priv.transcribeFail); return; }
+      try { Storage.setItemSync(txKey, text); } catch { /* shown, not kept */ }
+      setOwnText(text); setShowText(true);
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : '';
+      toast(code === 'transcribe_off' ? t.priv.transcribeOff : code === 'too_many_requests' ? t.priv.transcribeLimit : t.priv.transcribeFail);
+    } finally { setTxBusy(false); }
+  };
   const told = useRef(false);
   const rtl = I18nManager.isRTL;
   const total = (st.duration ? st.duration * 1000 : 0) || msg.audioMs || 0;
@@ -113,8 +161,8 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
   // as long as the chat is open.
   useEffect(() => { frames.setActive(st.playing); }, [st.playing]);   // eslint-disable-line react-hooks/exhaustive-deps
   const sync = (seconds: number) => { base.value = seconds; since.value = -1; };
-  useEffect(() => { len.value = (player.duration || total / 1000) || 0; }, [st.duration, total]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { rate.value = speed; if (st.playing) sync(player.currentTime); }, [speed]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { len.value = (player?.duration || total / 1000) || 0; }, [st.duration, total]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { rate.value = speed; if (st.playing && player) sync(player.currentTime); }, [speed]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     playingSv.value = st.playing;
     if (st.playing) sync(st.currentTime ?? 0);
@@ -126,8 +174,16 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
     const shown = prog.value * len.value, real = st.currentTime ?? 0;
     if (Math.abs(shown - real) > 0.3) sync(real);
   }, [st.currentTime]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (st.didJustFinish) { player.seekTo(0); player.pause(); playingSv.value = false; prog.value = 0; sync(0); playAfter(msg.id); if (current === player) lockScreen(player, false); } }, [st.didJustFinish]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { player.setPlaybackRate(speed); }, [speed, player]);
+  useEffect(() => { if (st.didJustFinish && player) { player.seekTo(0); player.pause(); playingSv.value = false; prog.value = 0; sync(0); playAfter(msg.id); if (current === player) lockScreen(player, false); } }, [st.didJustFinish]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { player?.setPlaybackRate(speed); }, [speed, player]);
+  // The player has just been made for a tap or a drag: do what was asked.
+  useEffect(() => {
+    if (!player) return;
+    const w = wanted.current;
+    wanted.current = { play: false, at: null };
+    if (w.at !== null) { player.seekTo(w.at); sync(w.at); }
+    if (w.play) toggle();
+  }, [player]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The ring round the button breathes in while it plays.
   const ring = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(ring, { toValue: st.playing ? 1 : 0, duration: dur.quick, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(); }, [st.playing, ring]);
@@ -138,6 +194,7 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
   const startRef = useRef<() => void>(() => {});
   useEffect(() => { const id = msg.id; starters.set(id, () => startRef.current()); return () => { starters.delete(id); }; }, [msg.id]);
   function toggle() {
+    if (!player) { wanted.current.play = true; setArmed(true); return; }
     if (st.playing) { player.pause(); return; }
     if (current && current !== player) { try { current.pause(); } catch { /* already gone */ } }
     current = player;
@@ -147,11 +204,12 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
     if (!mine && !played && !told.current && !msg.encrypted) { told.current = true; api(`/messages/${msg.id}/played`, { method: 'POST', body: {} }).catch(() => { told.current = false; }); }
   }
   startRef.current = () => { if (!st.playing) toggle(); };
-  const cycle = () => { const next = nextSpeed(speed); setSpeed(next); player.setPlaybackRate(next); try { Storage.setItemSync(SPEED_KEY, String(next)); } catch { /* not remembered */ } };
+  const cycle = () => { const next = nextSpeed(speed); setSpeed(next); player?.setPlaybackRate(next); try { Storage.setItemSync(SPEED_KEY, String(next)); } catch { /* not remembered */ } };
 
   // ---- seeking: tap or drag along the waveform -----------------------------------------------------------------
   const wRef = useRef(0); wRef.current = w;
   const totalRef = useRef(0); totalRef.current = total;
+  const playerRef = useRef<AudioPlayer | null>(null); playerRef.current = player;
   const at = (x: number) => { const width = wRef.current || 1; const f = Math.max(0, Math.min(1, x / width)); return rtl ? 1 - f : f; };
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -162,7 +220,7 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
     onPanResponderRelease: e => {
       const f = at(e.nativeEvent.locationX);
       dragging.current = false; draggingSv.value = false; prog.value = f;
-      if (totalRef.current) { const sec = (f * totalRef.current) / 1000; player.seekTo(sec); sync(sec); }
+      if (totalRef.current) { const sec = (f * totalRef.current) / 1000; if (playerRef.current) { playerRef.current.seekTo(sec); sync(sec); } else { wanted.current.at = sec; setArmed(true); } }
     },
     onPanResponderTerminate: () => { dragging.current = false; draggingSv.value = false; },
   }), []);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -228,7 +286,13 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
           <Icon name="mic" size={12} color={played ? accent : quiet} />
           <Text style={{ fontSize: 11, ...font.regular, color: quiet, fontVariant: ['tabular-nums'] }}>{time}</Text>
         </View>
-        {!!msg.transcript?.trim() && (
+        {canTranscribe && (
+          <Pressable onPress={() => { void transcribe(); }} disabled={txBusy} accessibilityRole="button" hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+            <Icon name="file" size={12} color={p.green} />
+            <Text style={{ fontSize: 11, ...font.medium, color: p.green }}>{txBusy ? t.priv.transcribing : t.priv.transcribe}</Text>
+          </Pressable>
+        )}
+        {!!words && (
           <Pressable onPress={() => setShowText(v => !v)} accessibilityRole="button" accessibilityState={{ expanded: showText }} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
             <Icon name="down" size={13} color={p.green} rotate={showText ? 180 : 0} />
             <Text style={{ fontSize: 11, ...font.medium, color: p.green }}>{showText ? t.hideTranscript : t.showTranscript}</Text>
@@ -237,8 +301,8 @@ export function VoiceNote({ msg, mine, p, meId, others, meta }: { msg: Msg; mine
         <View style={{ flex: 1 }} />
         {meta}
       </View>
-      {showText && !!msg.transcript && (
-        <Text style={{ marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: `${ink}14`, fontSize: 14, ...font.regular, color: ink, lineHeight: 21, ...alignOwn(msg.transcript) }}>{msg.transcript}</Text>
+      {showText && !!words && (
+        <Text style={{ marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: `${ink}14`, fontSize: 14, ...font.regular, color: ink, lineHeight: 21, ...alignOwn(words) }}>{words}</Text>
       )}
     </View>
   );

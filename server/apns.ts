@@ -125,3 +125,50 @@ export async function apnsSend(env: ApnsEnv, token: string, m: ApnsMessage): Pro
   if (isDeadToken(first)) return 'gone';
   throw new Error(`apns_${first.status}_${first.reason}`);
 }
+
+// ---- VoIP pushes (Apple PushKit), for calls -----------------------------------------------------------------------------
+// A VoIP push wakes the app even when it is closed; the app must then show the call through CallKit at once. Topic is the
+// bundle id with ".voip", push type "voip"; never stored by Apple for later (a call that rang a minute ago is no call).
+export type ApnsVoipSend = (env: ApnsEnv, token: string, payload: Record<string, unknown>) => Promise<ApnsResult>;
+const voipOnce: ApnsVoipSend = (env, token, payload) => new Promise((resolve, reject) => {
+  const c = apnsConfig();
+  if (!c) { reject(new Error('apns_not_configured')); return; }
+  let req;
+  try {
+    req = session(env).request({
+      ':method': 'POST', ':path': `/3/device/${token}`,
+      authorization: `bearer ${apnsToken(c)}`, 'apns-topic': `${c.topic}.voip`, 'apns-push-type': 'voip', 'apns-priority': '10',
+      'apns-expiration': '0', 'content-type': 'application/json',
+    });
+  } catch (e) { sessions.delete(env); reject(e); return; }
+  let status = 0, text = '';
+  req.setTimeout(15_000, () => { req.close(); reject(new Error('apns_timeout')); });
+  req.on('response', h => { status = Number(h[':status']); });
+  req.setEncoding('utf8');
+  req.on('data', d => { text += d; });
+  req.on('end', () => {
+    if (status === 200) { resolve({ ok: true }); return; }
+    let reason = '';
+    try { reason = String(JSON.parse(text).reason ?? ''); } catch { /* no body */ }
+    resolve({ ok: false, status, reason: reason || `status_${status}` });
+  });
+  req.on('error', reject);
+  req.end(JSON.stringify({ aps: {}, ...payload }));
+});
+let voipSend: ApnsVoipSend = voipOnce;
+/** Tests replace Apple with a fake. */
+export const setApnsVoipSend = (s: ApnsVoipSend | null) => { voipSend = s ?? voipOnce; };
+/** One VoIP push; the service it went through, or 'gone' when the token is dead on both. Other failures throw. */
+export async function apnsVoip(env: ApnsEnv, token: string, payload: Record<string, unknown>): Promise<ApnsEnv | 'gone'> {
+  const first = await voipSend(env, token, payload);
+  if (first.ok) return env;
+  if (first.reason === 'BadDeviceToken') {
+    const other: ApnsEnv = env === 'production' ? 'sandbox' : 'production';
+    const second = await voipSend(other, token, payload);
+    if (second.ok) return other;
+    if (isDeadToken(second)) return 'gone';
+    throw new Error(`apns_voip_${second.status}_${second.reason}`);
+  }
+  if (isDeadToken(first)) return 'gone';
+  throw new Error(`apns_voip_${first.status}_${first.reason}`);
+}

@@ -184,6 +184,7 @@
   /* Keyframes live in @theme so Tailwind emits the matching animate-* utilities. */
   --animate-fade-in: fade-in var(--dur-base) var(--ease-entrance) both;
   --animate-slide-up: slide-up var(--dur-base) var(--ease-entrance) both;
+  --animate-msg-in: msg-in 280ms var(--ease-entrance) both;
   --animate-slide-in: slide-in var(--dur-base) var(--ease-entrance) both;
   --animate-shake: shake 0.4s var(--ease-standard) both;
   --animate-scale-in: scale-in var(--dur-base) var(--ease-emphasis) both;
@@ -193,6 +194,7 @@
   --animate-pop-in: pop-in var(--dur-base) var(--ease-emphasis) both;
 
   @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes msg-in { from { opacity: 0; transform: translateY(14px) scale(0.94); } to { opacity: 1; transform: none; } }
   @keyframes slide-up { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
   /* Logical direction: slides from the inline start, so it mirrors correctly in Arabic. */
   @keyframes slide-in { from { opacity: 0; transform: translateX(calc(var(--slide-from, 0.75rem) * -1)); } to { opacity: 1; transform: none; } }
@@ -1063,3 +1065,20 @@ html[data-theme="dark"] .msg-deleted.is-mine { background: #144d37; color: #a9bd
    the other choices beside a selected one looked like bare words while the selected one had a frame. */
 html[data-theme="dark"] .btn-ghost { border-color: #3b3e3e; }
 @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .btn-ghost { border-color: #3b3e3e; } }
+
+/* A call in the chat (CallNote.tsx), as WhatsApp Web draws it: a slightly darker rounded panel inside the bubble, holding a
+   white round badge with a black call glyph. Dark: the panel darkens the bubble a little more and the badge is a soft light disc. */
+.call-panel { background: rgb(0 0 0 / 0.035); }
+button:hover > .call-panel { background: rgb(0 0 0 / 0.06); }
+.call-badge { background: #ffffff; color: #111b21; }
+.call-badge.is-missed { color: var(--color-danger); }
+html[data-theme="dark"] .call-panel { background: rgb(0 0 0 / 0.2); }
+html[data-theme="dark"] button:hover > .call-panel { background: rgb(0 0 0 / 0.3); }
+html[data-theme="dark"] .call-badge { background: rgb(255 255 255 / 0.1); color: #fafafa; }
+html[data-theme="dark"] .call-badge.is-missed { color: var(--color-danger); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .call-panel { background: rgb(0 0 0 / 0.2); }
+  html:not([data-theme="light"]) button:hover > .call-panel { background: rgb(0 0 0 / 0.3); }
+  html:not([data-theme="light"]) .call-badge { background: rgb(255 255 255 / 0.1); color: #fafafa; }
+  html:not([data-theme="light"]) .call-badge.is-missed { color: var(--color-danger); }
+}

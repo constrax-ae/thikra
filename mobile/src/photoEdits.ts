@@ -3,10 +3,14 @@
 // it is painted into the picture itself, so nothing underneath is left in the file. Boxes and lines are fractions of the
 // picture (core/edit.ts), so what was marked on the small preview lands in the same place on the full photo.
 import { File, Paths } from 'expo-file-system';
-import { FilterMode, ImageFormat, MipmapMode, Skia, StrokeCap, StrokeJoin, PaintStyle } from '@shopify/react-native-skia';
+import { FilterMode, ImageFormat, MipmapMode, Skia, StrokeCap, StrokeJoin, PaintStyle, TileMode, type SkShader } from '@shopify/react-native-skia';
 import { boxPixels, mosaicStep, type Box, type Stroke } from '../../core/edit';
 
 export interface Edits { hides: Box[]; strokes: Stroke[] }
+/** A stroke in this "colour" is WhatsApp's mosaic brush: what it passes over becomes coarse squares, like a hidden area. */
+export const MOSAIC = 'mosaic';
+/** The squares' size for the mosaic brush, in the picture's pixels. */
+export const mosaicCell = (w: number, h: number) => Math.max(8, Math.round(Math.min(w, h) / 32));
 export const noEdits = (e?: Edits) => !e || (!e.hides.length && !e.strokes.length);
 
 /** The photo at `uri` with the hidden areas and the drawing painted in; a new JPEG file. Unchanged if there are no edits. */
@@ -31,12 +35,26 @@ export async function applyEdits(uri: string, edits: Edits | undefined, quality 
     small.flush();
     canvas.drawImageRectOptions(small.makeImageSnapshot(), Skia.XYWHRect(0, 0, cols, rows), Skia.XYWHRect(x, y, w, h), FilterMode.Nearest, MipmapMode.None);
   }
+  // The mosaic brush paints from a coarse-squared copy of the whole picture (as it is before the drawing).
+  let squares: SkShader | null = null;
+  if (edits!.strokes.some(s => s.colour === MOSAIC)) {
+    const cell = mosaicCell(W, H), cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const small = Skia.Surface.MakeOffscreen(cols, rows), big = Skia.Surface.MakeOffscreen(W, H);
+    if (small && big) {
+      small.getCanvas().drawImageRectOptions(surface.makeImageSnapshot(), Skia.XYWHRect(0, 0, W, H), Skia.XYWHRect(0, 0, cols, rows), FilterMode.Linear, MipmapMode.Linear);
+      small.flush();
+      big.getCanvas().drawImageRectOptions(small.makeImageSnapshot(), Skia.XYWHRect(0, 0, cols, rows), Skia.XYWHRect(0, 0, W, H), FilterMode.Nearest, MipmapMode.None);
+      big.flush();
+      squares = big.makeImageSnapshot().makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Nearest, MipmapMode.None);
+    }
+  }
   // The drawing, the same lines the person saw.
   const unit = Math.min(W, H);
   for (const s of edits!.strokes) {
     if (!s.points.length) continue;
+    if (s.colour === MOSAIC && !squares) continue;
     const paint = Skia.Paint();
-    paint.setColor(Skia.Color(s.colour));
+    if (s.colour === MOSAIC) paint.setShader(squares); else paint.setColor(Skia.Color(s.colour));
     paint.setAntiAlias(true);
     const lw = Math.max(1, s.width * unit);
     if (s.points.length === 1) { paint.setStyle(PaintStyle.Fill); canvas.drawCircle(s.points[0][0] * W, s.points[0][1] * H, lw / 2, paint); continue; }
@@ -52,4 +70,27 @@ export async function applyEdits(uri: string, edits: Edits | undefined, quality 
   out.create();
   out.write(jpeg);
   return { uri: out.uri, w: W, h: H };
+}
+
+/** The whole photo in the mosaic brush's coarse squares (a smaller JPEG): what the drawing screen shows under the mosaic
+ *  brush while the finger moves, before applyEdits() paints the same squares into the full photo. */
+export async function mosaicCopy(uri: string, w: number, h: number): Promise<string | null> {
+  const bytes = await new File(uri).bytes();
+  const img = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
+  if (!img) return null;
+  const W = img.width(), H = img.height();
+  const cell = mosaicCell(W, H), cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+  const small = Skia.Surface.MakeOffscreen(cols, rows);
+  // Shown at most at screen size: the squares stay the same number across the picture.
+  const k = Math.min(1, 1080 / Math.max(w, h)), OW = Math.round(W * k), OH = Math.round(H * k);
+  const big = Skia.Surface.MakeOffscreen(OW, OH);
+  if (!small || !big) return null;
+  small.getCanvas().drawImageRectOptions(img, Skia.XYWHRect(0, 0, W, H), Skia.XYWHRect(0, 0, cols, rows), FilterMode.Linear, MipmapMode.Linear);
+  small.flush();
+  big.getCanvas().drawImageRectOptions(small.makeImageSnapshot(), Skia.XYWHRect(0, 0, cols, rows), Skia.XYWHRect(0, 0, OW, OH), FilterMode.Nearest, MipmapMode.None);
+  big.flush();
+  const out = new File(Paths.cache, `squares-${Date.now()}.jpg`);
+  out.create();
+  out.write(big.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, 80));
+  return out.uri;
 }

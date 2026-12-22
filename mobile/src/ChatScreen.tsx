@@ -15,7 +15,7 @@ import { MessageBanner } from './MessageBanner';
 import { setVoiceOrder } from './Voice';
 import { ForwardSheet, InfoSheet, MessageActions } from './MessageActions';
 import { TodayBanner } from './CircleExtras';
-import { AttachPanel, AttachTray, usePick, type Picked, type UploadState } from './Attach';
+import { AttachPanel, PickedTray, pickedBox, usePick, type Picked, type UploadState } from './Attach';
 import { takeHandoff } from './nav';
 import { discard as discardUpload, handOver, onUploaded, retry as retryUpload, sentPictures, useUploads } from './uploads';
 import { PollComposer } from './Poll';
@@ -52,6 +52,7 @@ import { Icon } from './icons';
 import { Avatar, Button, DropMenu, IconButton, Muted, Sheet, Txt, SheetRow } from './ui';
 import { dur, elevation, font, radius, space, useIsDark, usePalette, type Palette, NATIVE_DRIVER } from './theme';
 import { CallNote, callNotice, callsAvailable, startVoiceCall } from './calls';
+import { joinGroupCall, startGroupCall, useGroupCallIn } from './groupCalls';
 
 type Tab = 'chat' | 'archive' | 'settings';
 
@@ -104,6 +105,13 @@ function encFail(err: unknown): string {
 }
 /** A message's client id: random, from the phone's secure source (Hermes has no crypto.randomUUID). */
 const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+
+/** A function that keeps one identity for the screen's life and always runs the latest version of `fn`. */
+function useSteady<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(fn);
+  latest.current = fn;
+  return useCallback((...args: A) => latest.current(...args), []);
+}
 
 export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: { chat: Chat; me: Me; onBack: () => void; onSealed?: (circleId: number) => void; onOpenChat?: (c: Chat) => void;
   /** Open at this message (a reminder or a notification pointed at it). */ focusId?: number }) {
@@ -191,6 +199,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const [caret, setCaret] = useState(0);
   const [place, setPlace] = useState<{ start: number; end: number } | undefined>(undefined);
   const [acting, setActing] = useState<Msg | null>(null);   // the message a long press opened
+  const [actingAt, setActingAt] = useState<{ y: number; h: number } | null>(null);   // where it is on screen (Android)
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   // Choosing Reply or Edit puts the cursor in the box with the keyboard up, as every messenger does. The short wait
   // lets the menu's sheet finish closing first (Android will not raise the keyboard for a field under a closing modal).
@@ -208,7 +217,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // The message menu takes the box's focus away first: Android hands focus back to the last focused field when a sheet
   // closes, and with it the keyboard, so every React / Copy / Pin / Select raised the keyboard by itself. Reply and Edit
   // still bring it up, on purpose, through the effect below.
-  const openActions = (m: Msg) => { composer.current?.blur(); Keyboard.dismiss(); setActing(m); };
+  // With the keyboard up the chat moves as it goes down, so the place measured is no longer right: the menu centres it instead.
+  const openActions = (m: Msg, at?: { y: number; h: number }) => { setActingAt(at && !Keyboard.isVisible() ? at : null); composer.current?.blur(); Keyboard.dismiss(); setActing(m); };
   useEffect(() => {
     if (!replyTo && !editing) return;
     const id = setTimeout(() => composer.current?.focus(), 350);
@@ -240,7 +250,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { setAttachOpen(false); setSharing(false); return true; });
     return () => sub.remove();
   }, [attachOpen, sharing]);
-  const [picked, setPicked] = useState<Picked[]>([]);
+  // Picked photos live in a box the preview listens to, so picking one does not redraw the whole chat (see pickedBox).
+  const [picked] = useState(pickedBox);
+  const setPicked = picked.set;
   const [polling, setPolling] = useState(false);
   // Chat lock: the gate before locking (or before showing a locked chat that is not open on this phone).
   const { unlocked: unlockedNow } = useChatLock();
@@ -301,25 +313,60 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   useEffect(() => { void loadStars(); }, [loadStars]);
   // Roles and members change without a live event (a transfer, a promotion on another phone):
   // opening Settings always shows the circle as it is now.
-  // One step back inside the info pages, then to the chat.
-  const backOne = () => { if (tab === 'settings' && page !== 'home') setPage('home'); else setTab('chat'); };
+  // Back goes to exactly where the person was before: the screen keeps the places it showed (the chat, the info page and
+  // each page under it, the archive), and Back returns to the one before, leaving the screen when there is none. Opened
+  // from the Family tab on the archive or the info page, Back goes straight back there (it used to land in the chat).
+  // Going on to a place already behind (the chat again, from the info page's Search) returns to it rather than piling up.
+  const placeOf = (tb: Tab, pg: InfoPage) => (tb === 'settings' ? `settings:${pg}` : tb);
+  const trail = useRef<string[]>([]);
+  const here = useRef(placeOf(tab, page));
+  const stepping = useRef(false);
+  useEffect(() => {
+    const now = placeOf(tab, page);
+    if (now === here.current) return;
+    if (stepping.current) stepping.current = false;
+    else { const at = trail.current.lastIndexOf(now); if (at >= 0) trail.current = trail.current.slice(0, at); else trail.current.push(here.current); }
+    here.current = now;
+  }, [tab, page]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const backOne = () => {
+    const prev = trail.current.pop();
+    if (prev === undefined) { onBack(); return; }
+    stepping.current = true;
+    const [tb, pg] = prev.split(':') as [Tab, InfoPage | undefined];
+    if (pg) setPage(pg);
+    setTab(tb);
+  };
   const openInfo = (to: InfoPage = 'home') => { setOptions(false); setPage(to); setTab('settings'); };
   useEffect(() => { if (tab === 'settings') void loadDetail(); }, [tab]);
-  // Android's back button / gesture: from group info or the archive it returns to the chat, as the arrow at the top does.
+  // Android's back button / gesture: one place back, as the arrow at the top does (on the chat with nothing behind it,
+  // the system's own back leaves the screen).
   useEffect(() => {
-    if (tab === 'chat') return;
+    if (tab === 'chat' && !trail.current.length) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { backOne(); return true; });
     return () => sub.remove();
   }, [tab, page]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadDetail = useCallback(() => api<CircleDetail>(`/circles/${chat.id}`).then(d => { detailCache.set(chat.id, d); setDetail(d); }).catch(() => {}), [chat.id]);
+  // Asked every few seconds without the live connection: an answer the same as the last one changes nothing, so the whole
+  // screen is not drawn again for it (on the Oppo each needless redraw held everything up for half a second).
+  const lastDetail = useRef('');
+  const loadDetail = useCallback(() => api<CircleDetail>(`/circles/${chat.id}`).then(d => {
+    const sig = JSON.stringify(d);
+    if (sig === lastDetail.current) return;
+    lastDetail.current = sig;
+    detailCache.set(chat.id, d); setDetail(d);
+  }).catch(() => {}), [chat.id]);
 
   /** Everything from the start: a reaction, an edit or a delete changes a message already on screen. */
   const fromServer = useRef(false);   // the chat has had the server's answer once (not only the copy kept on the phone)
+  const lastRows = useRef('');
   const reload = useCallback(async () => {
     try {
       const rows = await api<Msg[]>(`/circles/${chat.id}/messages`);
       if (enc && !e2ee) return;   // the engine is still opening: the skeleton stays until it can decrypt
+      // An ordinary chat whose messages came back exactly as last time: nothing to draw, save or mark read again (the
+      // poll asks every 8 seconds, and redrawing every message each time held the Oppo up for over half a second).
+      const sig = enc ? '' : JSON.stringify(rows);
+      if (sig && sig === lastRows.current) { setFailed(false); return; }
       // Encryption switched off: the chat is ordinary now, and what was sent while it was encrypted is read from what this phone kept.
       const kept = !enc && (rows as Array<Msg & { encKind?: string }>).some(r => r.encKind || (r.replyTo && !r.replyTo.deleted && !r.replyTo.text)) ? keptReader() : null;
       const read = enc ? (await e2ee!.decryptRows(chat.id, rows as never)) as unknown as Msg[]
@@ -328,6 +375,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       // Encryption switched off: old encrypted messages this phone never had are not shown at all.
       const all = enc ? read : hideLocked(read);
       fromServer.current = true;
+      lastRows.current = sig;
       setMsgs(all); if (!enc && !kept) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);   // read from the sealed store: never copied to plain storage
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);
@@ -529,6 +577,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const kind = detail?.kind ?? chat.kind;
   // A one-to-one chat: the other person, and whether you blocked them (the web's Block button).
   const other = kind === 'direct' ? detail?.members.find(m => m.id !== me.id) : undefined;
+  // A group call going on in this group or family chat: WhatsApp's green "Join" bar under the header (TAM-09).
+  const groupLive = useGroupCallIn(kind !== 'direct' && !isRequest ? chat.id : 0);
+  const callGroup = () => { if (groupLive) void joinGroupCall(groupLive.id, chat.id, chat.name); else void startGroupCall(chat.id, chat.name); };
   const [blocked, setBlocked] = useState(false);
   // Online now, or when they were last seen (the server applies their privacy choice and blocks), under the name.
   // Asked again the moment a block ends (the server hides it across a block), not at the next minute's check.
@@ -715,6 +766,18 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const encMedia = useMemo<ViewerItem[]>(() => shown.flatMap(m => (m.attachments ?? []).filter(a => (a.kind === 'image' || a.kind === 'video') && !!a.enc && !a.localUri && a.id > 0 && !m.viewOnce)
     .map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))).reverse(), [shown]);
   const photos = useMemo<ViewerItem[]>(() => shown.flatMap(m => (m.attachments ?? []).filter(a => a.kind === 'image' && !a.localUri && a.id > 0).map(att => ({ att, author: m.author, createdAt: m.createdAt, msgId: m.id }))), [shown]);
+  // What the bubbles are handed keeps its identity from one draw to the next, so a bubble that has not changed is not drawn
+  // again (Bubble is memoised). Made afresh each time, every key typed in the message box redrew every bubble on screen:
+  // half a second per key in a group on the Oppo.
+  const bubbleLongPress = useSteady(openActions);
+  const bubbleSwipeReply = useSteady((x: Msg) => { setEditing(null); setReplyTo(x); });
+  const bubbleJump = useSteady((id: number) => jumpTo(id));
+  const bubbleToggle = useSteady(toggleChosen);
+  const bubbleOpenPhoto = useSteady((a: { id: number }) => setViewing(photos.findIndex(x => x.att.id === a.id)));
+  const bubbleChanged = useSteady(() => { void reload(); });
+  const bubbleMention = useSteady((userId: number) => openMentioned(userId));
+  const bubbleRetry = useSteady((x: Msg) => { const co = cardsOut.find(o => o.cid === x.cid); if (co) { setCardsOut(l => l.map(o => (o.cid === co.cid ? { ...o, failed: false } : o))); void postCard(co); } else if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid && enc) retryWaiting(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } });
+  const bubbleArchive = useSteady(() => setTab('archive'));
   const typingNow = typingLabel(typersOf(chat.id), t, kind !== 'direct');
   // A group says who is in it, by the names as saved, the way WhatsApp does (first names alone ran together: "QA, QA, You"); until that is loaded, how many.
   const subtitle = kind === 'direct' ? '' : members.length > 1 ? [...members.filter(m => m.id !== me.id).map(m => iso(m.name.trim())), t.you].join(isRtl ? '، ' : ', ')
@@ -743,7 +806,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           </View>
         ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
-          <Pressable onPress={tab === 'chat' ? onBack : backOne} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10} style={{ width: ios ? 30 : 34, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <Pressable onPress={backOne} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={10} style={{ width: ios ? 30 : 34, height: 44, alignItems: 'center', justifyContent: 'center' }}>
             {ios ? <View style={{ transform: [{ rotate: isRtl ? '-90deg' : '90deg' }] }}><Icon name="chevron" size={30} color={p.ink} strokeWidth={2} /></View> : <Icon name="arrow-back" size={24} color={p.ink} />}
           </Pressable>
           {/* Tapping the photo or name opens the group's info and settings (as in WhatsApp); back returns to the chat. */}
@@ -798,6 +861,12 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                   <Icon name="call" size={23} color={p.ink} strokeWidth={1.8} />
                 </Pressable>
               )}
+              {/* A group voice call from a group or family chat's header (TAM-09). */}
+              {kind !== 'direct' && callsAvailable() && (
+                <Pressable onPress={callGroup} accessibilityRole="button" accessibilityLabel={t.clGroupTitle} hitSlop={6} style={{ width: ios ? 34 : 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="call" size={23} color={p.ink} strokeWidth={1.8} />
+                </Pressable>
+              )}
               <Pressable onPress={() => { if (!detail) void loadDetail(); setOptions(true); }} accessibilityRole="button" accessibilityLabel={t.priv.chatOptions} hitSlop={6} style={{ width: ios ? 34 : 40, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name={ios ? 'more' : 'more-v'} size={24} color={p.ink} />
               </Pressable>
@@ -807,6 +876,20 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         )}
       </View>
 
+      {tab === 'chat' && !!groupLive && (
+        // WhatsApp's bar while a group call goes on in this chat: who is in it, and Join.
+        <Pressable onPress={callGroup} accessibilityRole="button" accessibilityLabel={`${t.clInProgress}, ${t.clJoin}`}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? '#1f8f43' : '#25b04f' })}>
+          <Icon name="call-fill" size={18} color="#fff" />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ ...font.medium, fontSize: 15, color: '#fff' }}>{t.clInProgress}</Text>
+            <Text numberOfLines={1} style={{ ...font.regular, fontSize: 13, color: '#ffffffd9' }}>{t.clPeopleIn.replace('{n}', String(groupLive.count))}</Text>
+          </View>
+          <View style={{ paddingHorizontal: 16, height: 32, borderRadius: 16, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ ...font.bold, fontSize: 14, color: '#1f8f43' }}>{t.clJoin}</Text>
+          </View>
+        </Pressable>
+      )}
       {tab === 'settings' ? (
         <ChatInfo chat={chat} detail={detail} me={me} page={page} setPage={setPage} onPast={ios ? undefined : setInfoPast} reload={() => { void loadDetail(); }} presenceLine={presenceLine} blocked={blocked} onBlock={other ? toggleBlock : undefined}
           onLock={lock => { if (!lock) void setLocked(false); else lockFlow.start(true); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
@@ -889,6 +972,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 onScrollToIndexFailed={missed} extraData={flash}
                 contentContainerStyle={{ padding: space.md, paddingTop: space.lg, flexGrow: 1 }}
                 keyboardDismissMode="interactive"
+                // A message held or tapped with the keyboard up reaches the message (its menu, the photo), as in WhatsApp;
+                // a tap on the empty wall still puts the keyboard away.
+                keyboardShouldPersistTaps="handled"
                 // The phone's own notices for this chat (keys changed, a device waiting), at the newest end where they are seen.
                 ListHeaderComponent={notices.length ? (
                   <View>{notices.slice(-3).map(n => <NoticeLine key={n.id} n={n} me={me.id} circle={chat.id} names={new Map(members.map(x => [x.id, x.name]))} onCompare={() => setSecurity(true)} />)}</View>
@@ -913,7 +999,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                   // The list is newest-first: the message before this one in time is the next item.
                   const prev = rev[index + 1], next = rev[index - 1];
                   const newDay = dayKey(prev) !== dayKey(m);
-                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}{/* A notice this version has no words for is left out rather than drawn as an empty bubble. */}{callNotice(m.body) ? <CallNote notice={callNotice(m.body)!} meId={me.id} at={m.createdAt} onCall={kind === 'direct' && other && callsAvailable() ? () => { void startVoiceCall(chat.id, { id: other.id, name: chat.name || other.name, avatarAt: other.avatarAt ?? null }); } : undefined} /> : !!systemText(m.body, me.id) && <SystemNote text={systemText(m.body, me.id)} p={p} />}</View>;
+                  if (m.kind === 'system') return <View>{newDay && <DayDivider iso={m.createdAt} p={p} />}{m.id === unreadAt.id && <UnreadLine count={unreadAt.count} p={p} />}{/* A notice this version has no words for is left out rather than drawn as an empty bubble. */}{callNotice(m.body) ? <CallNote notice={callNotice(m.body)!} meId={me.id} at={m.createdAt} onCall={kind === 'direct' && other && callsAvailable() ? () => { void startVoiceCall(chat.id, { id: other.id, name: chat.name || other.name, avatarAt: other.avatarAt ?? null }); } : kind !== 'direct' && callsAvailable() ? callGroup : undefined} /> : !!systemText(m.body, me.id) && <SystemNote text={systemText(m.body, me.id)} p={p} />}</View>;
                   if (m.deleted) {
                     const mineDel = m.userId === me.id;
                     return (
@@ -946,14 +1032,14 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                       <Bubble glow={m.id === flash}
                         msg={m} mine={m.userId === me.id} dark={dark} p={p} meId={me.id} members={members}
                         showAuthor={newDay || !sameBlock(prev, m)} lastOfBlock={!sameBlock(m, next) || dayKey(next) !== dayKey(m)}
-                        isGroup={kind !== 'direct'} onLongPress={openActions}
-                        onSwipeReply={x => { setEditing(null); setReplyTo(x); }} onJump={jumpTo}
-                        selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={toggleChosen}
-                        onOpenPhoto={a => setViewing(photos.findIndex(x => x.att.id === a.id))} onOpenVideo={setPlaying} onChanged={() => { void reload(); }} circleId={chat.id}
-                        onMention={openMentioned}
-                        onRetry={x => { const co = cardsOut.find(o => o.cid === x.cid); if (co) { setCardsOut(l => l.map(o => (o.cid === co.cid ? { ...o, failed: false } : o))); void postCard(co); } else if (x.cid === 'uploading') uploading?.retry(); else if (x.cid?.startsWith('u-')) retryUpload(x.cid); else if (x.cid && enc) retryWaiting(x.cid); else if (x.cid) { getSending()?.sender.retry(x.cid); setOutboxTick(n => n + 1); } }}
+                        isGroup={kind !== 'direct'} onLongPress={bubbleLongPress}
+                        onSwipeReply={bubbleSwipeReply} onJump={bubbleJump}
+                        selecting={!!chosen} selected={!!chosen?.has(m.id)} onToggle={bubbleToggle}
+                        onOpenPhoto={bubbleOpenPhoto} onOpenVideo={setPlaying} onChanged={bubbleChanged} circleId={chat.id}
+                        onMention={bubbleMention}
+                        onRetry={bubbleRetry}
                         upload={m.cid === 'uploading' ? uploading ?? undefined : queuedState(m.cid)}
-                        onOpenArchive={kind === 'circle' ? () => setTab('archive') : undefined}
+                        onOpenArchive={kind === 'circle' ? bubbleArchive : undefined}
                       />
                       </View>
                       </View>
@@ -1074,7 +1160,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           )}
           {/* Android (current WhatsApp): a sheet under the box, in the keyboard's place, as on the iPhone. */}
           {!ios && attachOpen && !recording && (
-            <AttachPanel floating height={inset.bottom + 20} onChoose={k => { void pickFrom(k); }} onPoll={kind !== 'direct' ? () => { setAttachOpen(false); setPolling(true); } : undefined}
+            <AttachPanel floating height={inset.bottom + 20} onChoose={k => { setAttachOpen(false); void pickFrom(k); }} onPoll={kind !== 'direct' ? () => { setAttachOpen(false); setPolling(true); } : undefined}
               onLocation={() => { setAttachOpen(false); setPlacing(true); }} onContact={() => { setAttachOpen(false); setCarding(true); }} />
           )}
           {ios && attachOpen && !recording && (
@@ -1091,11 +1177,11 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         onSendLive={enc ? undefined : (fix, minutes) => { void sendLive(fix, minutes); }} />
       <ContactSheet open={carding} onClose={() => setCarding(false)} onSend={(name, phones) => { void sendCard({ type: 'contact', name, phones }); }} />
       <PollComposer open={polling} circleId={chat.id} enc={enc} onClose={() => setPolling(false)} onSent={() => { void reload(); }} />
-      <AttachTray onUploading={setUploading} enc={enc} circleId={chat.id} items={picked} replyTo={replyTo?.id} chatName={detail?.name ?? chat.name}
+      <PickedTray onUploading={setUploading} enc={enc} circleId={chat.id} box={picked} replyTo={replyTo?.id} chatName={detail?.name ?? chat.name}
         onAdd={more => setPicked(cur => [...cur, ...more].slice(0, 10))}
         onRemove={i => setPicked(cur => cur.filter((_, j) => j !== i))}
         onClose={() => setPicked([])} onSent={() => { setPicked([]); setReplyTo(null); void reload(); }} />
-      <MessageActions onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} onInfo={setInfoFor}
+      <MessageActions at={actingAt} onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} onInfo={setInfoFor}
         msg={acting} mine={acting?.userId === me.id} meId={me.id} kind={kind} pinned={!!acting && pins.some(x => x.id === acting.id)}
         onClose={() => setActing(null)} onReply={setReplyTo} onEdit={m => { setEditing(m); setText(m.body); }} onChanged={() => { void reload(); void loadStars(); }}
         onForward={setForwarding} onPinsChanged={() => { void loadPins(); }}>

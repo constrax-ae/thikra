@@ -23,8 +23,9 @@ import { cardEdge, dur, font, move, NATIVE_DRIVER, radius, space, useIsDark, use
  * reactions sit over the message and a short list under it, as in WhatsApp; what is wanted less often is under More.
  */
 export function MessageActions(
-  { msg, mine, meId, kind, pinned, onClose, onReply, onEdit, onChanged, onForward, onPinsChanged, circleId, enc = false, manager = false, onInfo, chatName, onSelect, children }:
-  { /** The message itself, as the chat draws it. */ children?: ReactNode; msg: Msg | null; mine: boolean; meId: number; kind: 'circle' | 'group' | 'direct'; pinned: boolean; circleId: number; enc?: boolean; manager?: boolean; onInfo?: (m: Msg) => void; chatName?: string; onSelect?: (m: Msg) => void;
+  { msg, mine, meId, kind, pinned, onClose, onReply, onEdit, onChanged, onForward, onPinsChanged, circleId, enc = false, manager = false, onInfo, chatName, onSelect, children, at }:
+  { /** The message itself, as the chat draws it. */ children?: ReactNode;
+    /** Android: where the message is on screen (its row), to mark it in place. */ at?: { y: number; h: number } | null; msg: Msg | null; mine: boolean; meId: number; kind: 'circle' | 'group' | 'direct'; pinned: boolean; circleId: number; enc?: boolean; manager?: boolean; onInfo?: (m: Msg) => void; chatName?: string; onSelect?: (m: Msg) => void;
     onClose: () => void; onReply: (m: Msg) => void; onEdit: (m: Msg) => void; onChanged: () => void;
     onForward: (m: Msg) => void; onPinsChanged: () => void },
 ) {
@@ -145,7 +146,7 @@ export function MessageActions(
       ...(!mine ? [{ label: t.report, danger: true, onPress: () => setPage('report') }] : []),
     ];
     return (
-      <TopBarActions open onClose={onClose} onClosed={closed} mine={mine} message={children} bar={bar}
+      <TopBarActions open onClose={onClose} onClosed={closed} mine={mine} message={children} bar={bar} at={at ?? null}
         more={page === 'more'} onMore={() => setPage(page === 'more' ? null : 'more')} extra={extra}
         reactions={(
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1, paddingHorizontal: 7, height: 54, borderRadius: 27, backgroundColor: p.menu }}>
@@ -205,7 +206,8 @@ function MenuItem({ icon, label, onPress, danger, gap }: { icon?: IconName; labe
 }
 
 /** Android's message actions: a top bar over the chat's own (close, how many, the actions, ⋮), the message held in view. */
-function TopBarActions({ open, onClose, onClosed, mine, message, reactions, bar, extra, more, onMore }: { open: boolean; onClose: () => void; onClosed: () => void; mine: boolean; message: ReactNode; reactions: ReactNode;
+function TopBarActions({ open, onClose, onClosed, mine, message, reactions, bar, extra, more, onMore, at }: { open: boolean; onClose: () => void; onClosed: () => void; mine: boolean; message: ReactNode; reactions: ReactNode;
+  /** Where the message is: marked there with a green band and the reactions just above it, the chat left undimmed (WhatsApp). */ at: { y: number; h: number } | null;
   bar: Array<[IconName, string, () => void]>; extra: DropItem[]; more: boolean; onMore: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
@@ -215,7 +217,8 @@ function TopBarActions({ open, onClose, onClosed, mine, message, reactions, bar,
   const side = mine ? 'flex-end' as const : 'flex-start' as const;
   return (
     <Modal visible={open} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: v, backgroundColor: 'rgba(0,0,0,0.32)' }]} />
+      {!at && <Animated.View style={[StyleSheet.absoluteFill, { opacity: v, backgroundColor: 'rgba(0,0,0,0.32)' }]} />}
+      {at && <Animated.View pointerEvents="none" style={{ position: 'absolute', start: 0, end: 0, top: at.y, height: at.h, opacity: v, backgroundColor: 'rgba(0,160,80,0.26)' }} />}
       <Pressable accessibilityLabel={t.close} onPress={onClose} style={StyleSheet.absoluteFill} />
       <View style={{ paddingTop: inset.top, backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: space.xs }}>
@@ -225,12 +228,21 @@ function TopBarActions({ open, onClose, onClosed, mine, message, reactions, bar,
           <BarButton icon="more-v" label={t.moreActions} onPress={onMore} />
         </View>
       </View>
-      <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.md, paddingBottom: inset.bottom + space.xl }}>
-        <Animated.View pointerEvents="box-none" style={{ gap: space.sm, opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }}>
-          <View style={{ alignSelf: side, maxWidth: '100%' }}>{reactions}</View>
-          <View pointerEvents="none" style={{ maxHeight: height * 0.4, overflow: 'hidden', paddingHorizontal: 4 }}>{message}</View>
+      {at ? (
+        // Just above the message, or under it when it is too close to the top bar to fit above.
+        <Animated.View pointerEvents="box-none" style={{ position: 'absolute', start: space.sm, end: space.sm, alignItems: side,
+          top: at.y - 54 - 6 >= inset.top + 60 + 6 ? at.y - 54 - 6 : Math.min(at.y + at.h + 6, height - inset.bottom - 54 - 6),
+          opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }}>
+          {reactions}
         </Animated.View>
-      </View>
+      ) : (
+        <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.md, paddingBottom: inset.bottom + space.xl }}>
+          <Animated.View pointerEvents="box-none" style={{ gap: space.sm, opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }}>
+            <View style={{ alignSelf: side, maxWidth: '100%' }}>{reactions}</View>
+            <View pointerEvents="none" style={{ maxHeight: height * 0.4, overflow: 'hidden', paddingHorizontal: 4 }}>{message}</View>
+          </Animated.View>
+        </View>
+      )}
       <DropMenu open={more} onClose={onMore} items={extra} />
     </Modal>
   );

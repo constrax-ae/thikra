@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { toMs } from '../lib/deletes.ts';
 import { e2eeEnabled, isEncrypted, requireRekey } from '../lib/e2ee.ts';
 import { evict, memberJoined } from '../live.ts';
+import { droppedFromCircle } from '../lib/groupCalls.ts';
 import { aboutSql, photoSql } from '../lib/audience.ts';
 import { WALLPAPERS, isWallpaper } from '../lib/wallpapers.ts';
 
@@ -325,6 +326,7 @@ app.delete('/api/circles/:id/members/:uid', c => {
   }
   circleChanged(a.circleId);   // told BEFORE the row goes, so the person leaving hears it too and their screen closes the chat
   run('DELETE FROM circle_members WHERE circle_id = ? AND user_id = ?', a.circleId, uid);
+  droppedFromCircle(a.circleId, uid);   // and out of its group call, if one is going on
   evict(a.circleId, uid);   // their open connections stop hearing this chat now, not at the next reconnect
   requireRekey(a.circleId, uid === a.user.id ? 'left' : 'removed', uid);   // an encrypted chat: nobody may send with the keys the person still holds
   return c.json({ ok: true });

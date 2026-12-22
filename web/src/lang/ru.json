@@ -1730,5 +1730,21 @@
 "calls.missedVoice": "Пропущенный голосовой звонок",
 "calls.clickBack": "Нажмите, чтобы перезвонить",
 "calls.declinedShort": "Отклонён",
-"calls.secs": "{n} с"
+"calls.secs": "{n} с",
+"gifsTrending": "Популярное",
+"calls.groupTitle": "Групповой голосовой звонок",
+"calls.groupMissed": "Пропущенный групповой голосовой звонок",
+"calls.groupIncoming": "Входящий групповой голосовой звонок",
+"calls.groupFrom": "{name} звонит",
+"calls.join": "Присоединиться",
+"calls.waiting": "Ожидание, пока присоединятся другие…",
+"calls.inCallN": "{n} в звонке",
+"calls.addPeople": "Добавить участника",
+"calls.groupFull": "Этот звонок заполнен",
+"calls.groupOff": "Групповые звонки пока недоступны",
+"calls.everyoneIn": "Все в этом чате уже в звонке или им звонят",
+"calls.you": "Вы",
+"sys.groupCallEnded": "Групповой голосовой звонок, {dur}",
+"sys.groupCallMissed": "Пропущенный групповой голосовой звонок",
+"calls.joinedN": "Присоединились: {n}"
 }

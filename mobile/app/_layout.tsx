@@ -20,6 +20,7 @@ import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
 import { AnimatedSplash, SplashPage } from '../src/AnimatedSplash';
 import { CallScreen } from '../src/calls';
+import { GroupCallScreen } from '../src/groupCalls';
 import { SteadyInsets } from '../src/immersive';
 
 // Keep the native splash (the logo on a plain page) up until the session and the language are known, so the
@@ -98,6 +99,7 @@ function Shell() {
           <Stack.Screen name="chat/[id]" options={{ fullScreenGestureEnabled: false }} />
           <Stack.Screen name="contacts" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="sealed" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="family/[id]" />
           <Stack.Screen name="devices" />
           <Stack.Screen name="reminders" />
         </Stack.Protected>
@@ -108,6 +110,7 @@ function Shell() {
       <FeedbackHost />
       {/* A voice call, over everything (TAM-08). */}
       {!!me && <CallScreen />}
+      {!!me && <GroupCallScreen />}
       {cover && <AnimatedSplash onDone={() => setCover(false)} />}
     </View>
   );

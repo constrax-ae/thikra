@@ -99,7 +99,7 @@
 | Feature | Web | Evidence | Note |
 |---|---|---|---|
 | 1:1 voice call | Partial | QA | On 21 Dec, a call went from browser to browser on the local server: ringing, answer, timer, matching safety codes, hang-up from either side, and a "Voice call" line in the chat. Signalling now goes over plain HTTP, because tamtim.com blocks WebSockets. Still needed: a TURN relay so calls connect across networks, and a test on two real devices. |
-| Group voice call | Missing | — | |
+| Group voice call | Supported | QA, Test | 22 Dec (TAM-09): call from a group or family chat header; members with Tamtim open are rung; join a running call from the green Join button; up to 32 people; speaking ring, mute shown to all, add participant, leave; "Group voice call" / "Missed group voice call" bubbles and Calls-page rows. Voice over Agora only. Closed phones are not rung yet (VoIP push is the app team's). |
 | Call history, missed calls | Supported | QA | New 21 Dec: a Calls page (rail, and a 5th tab on phones) with in/out, answered/missed/declined, time, length, call back. History starts 21 Dec. |
 | Video call | N/A | — | Left out of scope |
 
