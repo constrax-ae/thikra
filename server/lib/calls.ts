@@ -17,7 +17,9 @@ interface Call {
   held: unknown[];              // the caller's candidates that came before the answer
   sent: { caller: number; callee: number };
   /** Rung by VoIP push (their app was closed): the incoming call waits here for their phone to connect. */
-  pushed?: boolean; incoming?: unknown;
+  pushed?: boolean; incoming?: unknown; ringEnds?: number;
+  /** No device of the callee is there yet (WhatsApp's "Calling…"): the call waits, and rings the moment one connects. */
+  waiting?: boolean;
 }
 
 // Is this socket or device really there right now? A phone that went to the background still looks connected for a
@@ -70,7 +72,12 @@ export function attachCalls(userId: number, sink: Sink): () => void {
   if (!set) conns.set(userId, (set = new Set()));
   set.add(sink);
   // A phone that has just woken from a call's push: give it the call (or tell it the call is already over).
-  for (const c of calls.values()) if (c.callee === userId && c.state === 'ringing' && c.incoming) deliver(sink, c.incoming);
+  for (const c of calls.values()) {
+    if (c.callee !== userId || c.state !== 'ringing' || !c.incoming) continue;
+    deliver(sink, { ...(c.incoming as object), ring_ms: Math.max(1000, (c.ringEnds ?? Date.now()) - Date.now()) });
+    // A call that was waiting for them: it rings now, and the caller sees "Ringing…" instead of "Calling…".
+    if (c.waiting) { c.waiting = false; deliver(c.callerSink, { t: 'call_ringing', call: c.id }); }
+  }
   const now = Date.now();
   for (const [id, e] of endedPushed) {
     if (now - e.at > 120_000) endedPushed.delete(id);
@@ -82,7 +89,8 @@ export function attachCalls(userId: number, sink: Sink): () => void {
     for (const c of [...calls.values()]) {
       if (c.callerSink === sink) end(c, c.state === 'ringing' ? 'cancelled' : 'lost');
       else if (c.calleeSink === sink) end(c, 'lost');
-      else if (c.state === 'ringing' && c.callee === userId && !conns.has(userId) && !c.pushed) end(c, 'offline');   // nobody is left to ring: the caller is told, and the callee is not stuck "busy"
+      // Their last device went away while it rang: the call goes back to waiting ("Calling…") until one returns or it times out.
+      else if (c.state === 'ringing' && c.callee === userId && !conns.has(userId) && !c.pushed && !c.waiting) { c.waiting = true; deliver(c.callerSink, { t: 'call_waiting', call: c.id }); }
     }
   };
 }
@@ -179,7 +187,9 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   if (suspension(other)) return missed('offline');
   // Nobody there right now: an iPhone with the app closed is woken by a VoIP push and rings through CallKit.
   const byPush = !ringing.some(s => isLive(s)) && !!pushRinger?.can(other);
-  if (!ringing.length && !byPush) return missed('offline');
+  // Nobody there and no closed iPhone to wake: as WhatsApp, the call is not refused. It waits ("Calling…") for the ring
+  // time, and rings the moment one of their devices connects; otherwise it ends as a missed call.
+  const waiting = !ringing.length && !byPush;
   if (inCall.has(other) || groupBusy(other)) return missed('busy');
   const c: Call = { id, circle, caller: userId, callee: other, callerSink: sink, state: 'ringing', held: [], sent: { caller: 0, callee: 0 } };
   calls.set(id, c); inCall.set(userId, c); inCall.set(other, c);
@@ -187,12 +197,20 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   c.timer = setTimeout(() => end(c, 'timeout'), ms); c.timer.unref?.();
   count('call_offer');
   const inc = { t: 'call_incoming', call: id, circle, from: { id: userId, name: nameOf(userId), avatarAt: (one(`SELECT ${photoSql(other)} AS at FROM users WHERE id = ?`, userId)?.at as string | null | undefined) ?? null }, sdp: f.sdp, ring_ms: ms };
+  // Kept for a device that connects while it rings (a woken iPhone, a page opened, a phone back online).
+  c.incoming = inc; c.ringEnds = Date.now() + ms;
   for (const s of ringing) deliver(s, inc);
+  // The caller is told which it is: "Ringing…" (a device of theirs has it) or "Calling…" (waiting for one).
+  c.waiting = waiting;
+  deliver(sink, { t: waiting ? 'call_waiting' : 'call_ringing', call: id });
   if (byPush) {
-    c.pushed = true; c.incoming = inc;
+    c.pushed = true;
     const from = (inc as { from: Record<string, unknown> }).from;
     void pushRinger!.ring(other, { call: id, circle, from_id: from.id, name: from.name, avatar_at: from.avatarAt })
-      .then(n => { if (!n && calls.get(id) === c && !c.calleeSink && !(conns.get(other)?.size)) end(c, 'offline'); })
+      .then(n => {
+        // Apple took nothing: no phone rings, so the call waits ("Calling…") like any other until a device connects.
+        if (!n && calls.get(id) === c && !c.calleeSink && !(conns.get(other)?.size) && !c.waiting) { c.pushed = false; c.waiting = true; deliver(c.callerSink, { t: 'call_waiting', call: id }); }
+      })
       .catch(() => {});
   }
 }

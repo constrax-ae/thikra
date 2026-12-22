@@ -31,7 +31,7 @@ import { groupBusy, groupKitAnswer, groupKitEnd, isGroupKitCall, noteGroupKitCal
 type RN = typeof import('react-native-webrtc');
 let webrtc: RN | null = null;
 try { webrtc = require('react-native-webrtc') as RN; } catch { webrtc = null; }
-type ICM = { start(o?: { media?: 'audio' | 'video'; ringback?: string }): void; stop(o?: { busytone?: string }): void; startRingtone(r?: string): void; stopRingtone(): void; stopRingback(): void; setForceSpeakerphoneOn(on: boolean | null): void; setKeepScreenOn(on: boolean): void };
+type ICM = { start(o?: { media?: 'audio' | 'video'; ringback?: string }): void; stop(o?: { busytone?: string }): void; startRingtone(r?: string): void; stopRingtone(): void; startRingback(r?: string): void; stopRingback(): void; setForceSpeakerphoneOn(on: boolean | null): void; setKeepScreenOn(on: boolean): void };
 let incall: ICM | null = null;
 try { incall = (require('react-native-incall-manager') as { default: ICM }).default; } catch { incall = null; }
 /** Whether this app build can make calls at all. */
@@ -249,14 +249,15 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   local = mic; pc = p; agoraKey = key;
   if (mic) mic.getTracks().forEach(tr => p.addTrack(tr, mic));
   else audioSender = (p as any).addTransceiver('audio', { direction: 'sendrecv' }).sender;
-  incall?.start({ media: 'audio', ringback: '_DEFAULT_' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
+  // No ringback yet: "Calling…" is silent, as in WhatsApp, until the server says a phone of theirs is ringing (call_ringing).
+  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
   const offer = await p.createOffer({});
   await p.setLocalDescription(offer);
   offerSdp = key ? withAgora(offer.sdp ?? '', key) : offer.sdp ?? '';
   if (current().call !== call) return;
   await sendFrame({ t: 'call_offer', call, circle, sdp: offerSdp });
-  // The server may have answered already (they are offline, busy): only a call still being placed starts ringing.
-  if (current().call === call && current().phase === 'calling') set({ phase: 'ringing' });
+  // It stays "Calling…" until the server says one of their phones has it (call_ringing): someone offline is waited for, as
+  // WhatsApp does, and rings the moment they come online.
 }
 
 /** Answer the call that is ringing on this phone. */
@@ -321,7 +322,11 @@ async function onEvent(e: Record<string, any>) {
     return;
   }
   if (e.call !== state.call) { if (e.t === 'call_end' && e.call) { try { Voip?.endCall(e.call); } catch { /* none */ } } return; }
-  if (e.t === 'call_answer' && state.phase === 'ringing' && pc) {
+  // Calling → Ringing when a phone of theirs has the call, and back to Calling if their last phone goes away while it rings.
+  if (e.t === 'call_ringing') { if (state.phase === 'calling' && pc) { set({ phase: 'ringing' }); incall?.startRingback('_DEFAULT_'); } return; }
+  if (e.t === 'call_waiting') { if (state.phase === 'ringing') { incall?.stopRingback(); set({ phase: 'calling' }); } return; }
+  // An answer can come before call_ringing reaches us (they picked up at once), so "Calling…" takes it too.
+  if (e.t === 'call_answer' && (state.phase === 'ringing' || state.phase === 'calling') && pc) {
     const p = pc, call = state.call!;
     set({ phase: 'connecting' });
     incall?.stopRingback();

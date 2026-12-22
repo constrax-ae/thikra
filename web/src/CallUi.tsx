@@ -225,8 +225,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       agoraKey.current = (await agoraOn()) ? newAgoraKey() : '';
       offerSdp.current = agoraKey.current ? withAgora(offer.sdp ?? '', agoraKey.current) : offer.sdp ?? '';
       if (!send({ t: 'call_offer', call, circle, sdp: offerSdp.current })) { micP.then(x => x?.getTracks().forEach(y => y.stop())); return endWith(t.calls.notConnected); }
-      put({ ...uiRef.current, rung: true });
-      stopRing.current = sound.ringback();
+      // "Calling…" until the server says one of their devices has it ("Ringing…", with the ringback): as WhatsApp,
+      // a person who is offline is not refused, the call waits for them.
       const s = await micP;
       if (!s) { send({ t: 'call_end', call }); return; }   // mic() has already said why
       if (uiRef.current.call !== call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') return s.getTracks().forEach(x => x.stop());
@@ -254,8 +254,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
     agoraKey.current = (await agoraOn()) ? newAgoraKey() : '';
     offerSdp.current = agoraKey.current ? withAgora(offer.sdp ?? '', agoraKey.current) : offer.sdp ?? '';
     if (!send({ t: 'call_offer', call, circle, sdp: offerSdp.current })) return endWith(t.calls.notConnected);
-    put({ ...uiRef.current, rung: true });
-    stopRing.current = sound.ringback();
     preJoin(call, s);
   }, [t, endWith, put]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -318,6 +316,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (f.call !== u.call || u.phase === 'ended') return;
     if (f.t === 'call_taken') { if (u.phase === 'incoming' || (u.phase === 'connecting' && !answerSdp.current.length)) cleanup(); return; }
     if (f.t === 'call_end') { if (u.phase !== 'idle') finish(f.reason); return; }
+    // The server says whether a device of theirs is ringing ("Ringing…", ringback) or the call waits for one ("Calling…").
+    if (f.t === 'call_ringing' && u.phase === 'calling') { put({ ...u, rung: true }); if (!stopRing.current) stopRing.current = sound.ringback(); return; }
+    if (f.t === 'call_waiting' && u.phase === 'calling') { put({ ...u, rung: false }); stopRing.current?.(); stopRing.current = null; return; }
     if (f.t === 'call_answer' && u.phase === 'calling') {
       stopRing.current?.(); stopRing.current = null;
       answerSdp.current = f.sdp;
