@@ -23,7 +23,7 @@ import { PollBubble, PollComposer } from './Poll';
 import { Avatar, GroupFace, GroupRules, PersonAvatar, personColour } from './Groups';
 import { lastSeenText } from './lastseen';
 import { VoiceMessage, VoiceRecorder, type Recorded } from './VoiceUi';
-import { PendingUpload, SendSheet } from './UploadUi';
+import { PendingUpload, SendSheet, sizeText } from './UploadUi';
 import { StatusQuote } from './Status';
 import { ContactCard, ContactSheet, LinkCard, LiveCard, LocationCard, LocationSheet, SharePanel, StickerView, cardWord, useLinkPreview } from './Cards';
 import { beginShare } from './livelocation';
@@ -409,7 +409,6 @@ function TodayBanner({ circleId, onOpen }: { circleId: number; onOpen: () => voi
 // Each member has their own colour for their NAME only (messages stay white), like WhatsApp. All reach 4.5:1 on white.
 const nameColour = personColour;
 
-const fmtSize = (n: number) => n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 // ---- people: the family record ----------------------------------------------------------------
 
@@ -1469,7 +1468,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                     {g.kind === 'file'
                       ? <a className="flex flex-col justify-center h-full p-2 rounded-lg border border-line text-preview break-words hover:bg-green-soft" href={`/api/media/${g.id}`} download={g.name ?? 'file'}>
                           <span className="flex items-center gap-1"><Icon name="file" className="w-3.5 h-3.5 shrink-0" />{g.name}</span>
-                          <span className="block text-muted">{fmtSize(g.size)}</span>
+                          <span className="block text-muted">{sizeText(g.size)}</span>
                         </a>
                       : <button type="button" title={g.name ?? ''} className="block w-full aspect-square overflow-hidden rounded-lg bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]"
                           onClick={() => { setPanel(null); setTimeout(() => jumpTo(g.messageId), 120); }}>
@@ -1703,7 +1702,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                       <MediaVideo key={x.id} att={x} saver={prefOn('saver')} className="w-full rounded-lg max-h-96 bg-black" />
                     ) : (
                       <MediaFile key={x.id} att={x} className={`flex items-center gap-2 rounded-lg px-2 py-2 text-body ${mine ? 'bg-current/15' : 'bg-green-soft'}`}>
-                        <Icon name="file" className="w-4 h-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="text-preview opacity-80">{fmtSize(x.size)}</span>
+                        <Icon name="file" className="w-4 h-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{x.name}</span><span className="text-preview opacity-80">{sizeText(x.size)}</span>
                       </MediaFile>
                     ))}
                   </div>
@@ -3299,7 +3298,7 @@ function MediaPanel({ gallery, msgs, onJump }: { gallery: GalleryItem[]; msgs: M
                 <span className="w-10 h-10 shrink-0 rounded-md bg-paper text-muted flex items-center justify-center"><Icon name="file" className="w-5 h-5" /></span>
                 <button type="button" onClick={() => onJump(it.messageId)} className="min-w-0 flex-1 text-start">
                   <span dir="auto" className="block truncate text-body text-ink">{it.name ?? t.fileWord}</span>
-                  <span className="block text-preview text-muted">{fmtSize(it.size)} · {toDate(it.createdAt).toLocaleDateString(intlLocale(lang))}</span>
+                  <span className="block text-preview text-muted">{sizeText(it.size)} · {toDate(it.createdAt).toLocaleDateString(intlLocale(lang))}</span>
                 </button>
                 <a href={`/api/media/${it.id}`} download={it.name ?? 'file'} aria-label={t.download} title={t.download}
                   className="w-9 h-9 shrink-0 rounded-full text-muted hover:bg-[var(--color-selected)] flex items-center justify-center"><Icon name="down" className="w-5 h-5" /></a>

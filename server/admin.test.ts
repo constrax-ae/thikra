@@ -224,3 +224,17 @@ test('extra locks for staff: a PIN is required when asked for, and an address li
   finally { delete process.env.THIKRA_ADMIN_IPS; }
   assert.equal((await call(owner.cookie, '/api/admin/stats')).status, 200);
 });
+
+test('app store addresses (TAM-02): only the stores\' own https pages are kept, and anyone can read them before signing in', async () => {
+  const base = { minVersion: '', latestVersion: '' };
+  assert.equal((await call(owner.cookie, '/api/admin/ops/app-config', { ...base, iosUrl: 'https://evil.example/app' })).status, 400);
+  assert.equal((await call(owner.cookie, '/api/admin/ops/app-config', { ...base, androidUrl: 'http://play.google.com/store/apps/details?id=x' })).status, 400, 'not plain http');
+  assert.equal((await call(owner.cookie, '/api/admin/ops/app-config', { ...base, iosUrl: 'javascript:alert(1)' })).status, 400);
+  const ios = 'https://apps.apple.com/app/tamtim/id123456789', android = 'https://play.google.com/store/apps/details?id=family.tamtim.app';
+  assert.equal((await call(owner.cookie, '/api/admin/ops/app-config', { ...base, iosUrl: ios, androidUrl: android })).status, 200);
+  const pub = await call(undefined, '/api/app-config');
+  assert.equal(pub.status, 200);
+  assert.equal(pub.json.iosUrl, ios); assert.equal(pub.json.androidUrl, android);
+  await call(owner.cookie, '/api/admin/ops/app-config', base);
+  assert.equal((await call(undefined, '/api/app-config')).json.iosUrl, '', 'cleared');
+});

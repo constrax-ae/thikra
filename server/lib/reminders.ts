@@ -158,6 +158,9 @@ function eligible(circleId: number, senderId: number, messageId: number): number
   });
 }
 
+/** True if a person in this chat would get a reminder suggestion from this message (the switch is on, the chat is not locked…). */
+export const wantsSuggestions = (circleId: number, senderId: number, messageId: number) => eligible(circleId, senderId, messageId).length > 0;
+
 export function suggestFromMessage(circleId: number, senderId: number, text: string, messageId: number) {
   const people = eligible(circleId, senderId, messageId);
   if (!people.length) return;
@@ -331,4 +334,34 @@ export async function deliverDue(now = new Date()): Promise<number> {
     for (const uid of who) void pushToUser(uid, { title: 'Tamtim', body: String(r.title), circle: (r.circle_id as number | null) ?? 0, tag: `reminder-${r.id}`, url: '/#/reminders' }).catch(() => 0);
   }
   return due.length;
+}
+
+// ---- the morning summary (TAM-05) -------------------------------------------------------------------------------------
+/** The hour, in each person's own zone, the summary goes out. */
+export const SUMMARY_HOUR = 8;
+/** To each person who turned it on, once a day from 8:00 their time: what is due today. Nothing is sent on a day with nothing. */
+export async function sendSummaries(now = new Date()): Promise<number> {
+  let sent = 0;
+  for (const u of all('SELECT id, tz, lang, daily_summary_day FROM users WHERE daily_summary = 1')) {
+    const tz = validTz(u.tz) ? (u.tz as string) : DEFAULT_TZ;
+    const w = wall(tz, now);
+    if (w.h < SUMMARY_HOUR) continue;
+    const day = `${w.y}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`;
+    if (u.daily_summary_day === day) continue;
+    run('UPDATE users SET daily_summary_day = ? WHERE id = ?', day, u.id);
+    const next = new Date(Date.UTC(w.y, w.m - 1, w.d + 1));
+    const from = fromWall(tz, w.y, w.m, w.d, 0, 0).toISOString();
+    const to = fromWall(tz, next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0).toISOString();
+    const rows = all(`SELECT title FROM reminders WHERE state = 'scheduled'
+                        AND (owner_id = ? OR id IN (SELECT reminder_id FROM reminder_people WHERE user_id = ?))
+                        AND COALESCE(snoozed_until, due_at) >= ? AND COALESCE(snoozed_until, due_at) < ?
+                      ORDER BY COALESCE(snoozed_until, due_at)`, u.id, u.id, from, to);
+    if (!rows.length) continue;
+    const ar = u.lang === 'ar';
+    const titles = rows.slice(0, 3).map(r => String(r.title)).join(ar ? '، ' : ', ') + (rows.length > 3 ? (ar ? ` و${rows.length - 3} غيرها` : ` and ${rows.length - 3} more`) : '');
+    const head = ar ? (rows.length === 1 ? 'تذكير واحد اليوم' : `${rows.length} تذكيرات اليوم`) : (rows.length === 1 ? '1 reminder today' : `${rows.length} reminders today`);
+    void pushToUser(u.id as number, { title: head, body: titles, circle: 0, tag: `summary-${day}`, url: '/#/reminders' }).catch(() => 0);
+    sent++;
+  }
+  return sent;
 }

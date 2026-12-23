@@ -64,7 +64,7 @@ test('the machine room: tracked jobs, a durable error log without phone numbers,
   assert.equal(r.costs.hostingUSD, 20); assert.ok(r.costs.total >= 20); assert.ok(r.costs.percentOfBudget >= 200);
   assert.ok(r.digest.includes('budget') && r.digest.includes('jobs'), 'the daily list says the budget is blown and a job is failing');
   assert.equal(r.badCfg, 400); assert.equal(r.okCfg, 200);
-  assert.deepEqual(r.pub, { minVersion: '1.2.0', latestVersion: '1.3.0', messageAr: 'حدّث', messageEn: 'Update' });
+  assert.deepEqual(r.pub, { minVersion: '1.2.0', latestVersion: '1.3.0', messageAr: 'حدّث', messageEn: 'Update', iosUrl: '', androidUrl: '', codeChannel: 'sms' });
 });
 
 test('restore: staged from the admin screen, applied at the next start, the previous database kept, and later work is rolled back', () => {

@@ -897,7 +897,7 @@ interface OpsInfo {
   errors: Array<{ id: number; at: string; kind: string; route: string | null; message: string }>; errors1h: number; errors24h: number;
   providers: { sms: { provider: string; real: boolean; usedToday: number; dailyCap: number }; push: { devices: number }; ai: { configured: boolean; provider: string | null; model: string | null }; offsite: { kind: string; ready: boolean; lastSnapshotAt: string | null; lastError: string | null }; payments: { connected: boolean; mode?: 'test' | 'live' | null; webhook?: boolean }; database: { megabytes: number | null } };
   costs: { hostingUSD: number; smsEachUSD: number; budgetUSD: number; smsMonth: number; smsCost: number; storageCost: number; aiCalls: number; aiCost: number; total: number; percentOfBudget: number | null };
-  appConfig: { minVersion: string; latestVersion: string; messageAr: string; messageEn: string };
+  appConfig: { minVersion: string; latestVersion: string; messageAr: string; messageEn: string; iosUrl: string; androidUrl: string };
   restore: { pending: { id: string; at: string } | null; last: { at: string | null; id: string | null; error: string | null } };
 }
 interface BackupRow { id: string; createdAt: string; counts: { users: number; messages: number }; files: number }
@@ -908,7 +908,7 @@ function OpsTab() {
   const [o, setO] = useState<OpsInfo | null>(null);
   const [bk, setBk] = useState<BackupRow[]>([]);
   const [cost, setCost] = useState({ hostingUSD: '0', smsEachUSD: '0.05', budgetUSD: '0' });
-  const [app, setApp] = useState({ minVersion: '', latestVersion: '', messageAr: '', messageEn: '' });
+  const [app, setApp] = useState({ minVersion: '', latestVersion: '', messageAr: '', messageEn: '', iosUrl: '', androidUrl: '' });
   const [word, setWord] = useState('');
   const [pick, setPick] = useState('');
   const [msg, setMsg] = useState('');
@@ -971,6 +971,8 @@ function OpsTab() {
           <label className="text-preview text-muted">{t.opLatest}<input className="field !py-1 mt-0.5" dir="ltr" placeholder="1.2.0" value={app.latestVersion} onChange={e => setApp({ ...app, latestVersion: e.target.value })} /></label>
           <input className="field !py-1" placeholder={t.opAppMsgAr} value={app.messageAr} onChange={e => setApp({ ...app, messageAr: e.target.value })} />
           <input className="field !py-1" dir="ltr" placeholder={t.opAppMsgEn} value={app.messageEn} onChange={e => setApp({ ...app, messageEn: e.target.value })} />
+          <input className="field !py-1" dir="ltr" placeholder="https://apps.apple.com/app/…" aria-label="App Store" value={app.iosUrl} onChange={e => setApp({ ...app, iosUrl: e.target.value })} />
+          <input className="field !py-1" dir="ltr" placeholder="https://play.google.com/store/apps/details?id=family.tamtim.app" aria-label="Google Play" value={app.androidUrl} onChange={e => setApp({ ...app, androidUrl: e.target.value })} />
         </div>
         <button className="btn btn-ghost w-full" onClick={() => run(() => api('/admin/ops/app-config', { body: app }))}>{t.save}</button>
       </div>

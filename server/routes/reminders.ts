@@ -2,7 +2,7 @@ import { app } from '../app.ts';
 import { all, one, run } from '../db.ts';
 import { live } from '../live.ts';
 import { limited, membership } from '../lib/helpers.ts';
-import { REPEATS, deliverDue, involved, mineSql, shape, tzOf, validTz, wall } from '../lib/reminders.ts';
+import { REPEATS, deliverDue, sendSummaries, involved, mineSql, shape, tzOf, validTz, wall } from '../lib/reminders.ts';
 
 // Reminders kept by the server (TAM-03..05): lib/reminders.ts. Everyone a reminder is shared with sees it; only its owner
 // changes or deletes it, and anyone it concerns can mark it done or snooze it.
@@ -29,6 +29,14 @@ app.post('/api/reminders/suggestions', async c => {
   const b = await c.req.json().catch(() => ({}));
   run('UPDATE users SET reminder_suggestions = ? WHERE id = ?', b.on === false ? 0 : 1, c.get('user').id);
   return c.json({ ok: true, on: b.on !== false });
+});
+
+/** The morning summary of the day's reminders (off unless turned on). */
+app.post('/api/reminders/summary', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  const on = b.on === true;
+  run('UPDATE users SET daily_summary = ?, daily_summary_day = NULL WHERE id = ?', on ? 1 : 0, c.get('user').id);
+  return c.json({ ok: true, on });
 });
 
 /** The reminders I can see: today, upcoming, overdue, recurring, done, suggested or all. */
@@ -170,3 +178,4 @@ app.delete('/api/reminders/:id', c => {
 // Due reminders are delivered every 20 seconds (and once at start, for any that came due while the server was down).
 setTimeout(() => { void deliverDue().catch(e => console.error('[reminders]', e)); }, 2000).unref();
 setInterval(() => { void deliverDue().catch(e => console.error('[reminders]', e)); }, 20_000).unref();
+setInterval(() => { void sendSummaries().catch(e => console.error('[reminders summary]', e)); }, 60_000).unref();

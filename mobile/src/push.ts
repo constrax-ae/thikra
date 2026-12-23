@@ -17,6 +17,8 @@ import { Storage } from 'expo-sqlite/kv-store';
 import { api } from './api';
 
 const KEY = 'tamtim_push_device';
+/** Set when the person turned notifications off in Tamtim's settings: then start-up does not turn them back on. */
+const OFF = 'tamtim_push_off';
 export type PushState = 'on' | 'off' | 'denied' | 'not_set_up' | 'unsupported';
 type Device = { token: string; platform: 'ios' | 'android'; env?: 'production' | 'sandbox' };
 
@@ -52,6 +54,7 @@ export async function pushStatus(): Promise<PushState> {
 export async function enablePush(): Promise<PushState> {
   const perm = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowBadge: true, allowSound: true } });
   if (!perm.granted) return perm.canAskAgain ? 'off' : 'denied';
+  try { Storage.removeItemSync(OFF); } catch { /* nothing to clear */ }
   const d = await device().catch(e => { console.warn('[push] no token', (e as Error)?.message); return null; });
   if (!d) return 'not_set_up';
   await api('/push/device', { body: d });
@@ -60,7 +63,8 @@ export async function enablePush(): Promise<PushState> {
 }
 
 /** Turn them off for this phone: the server forgets the token (the phone's own permission stays as the person set it). */
-export async function disablePush(): Promise<PushState> {
+export async function disablePush(byChoice = false): Promise<PushState> {
+  if (byChoice) { try { Storage.setItemSync(OFF, '1'); } catch { /* the token is removed anyway */ } }
   const d = saved();
   if (d) await api('/push/device', { method: 'DELETE', body: d }).catch(() => {});
   try { Storage.removeItemSync(KEY); Storage.removeItemSync('tamtim_push_token'); } catch { /* gone */ }
@@ -72,8 +76,14 @@ export async function refreshPush(): Promise<void> {
   try {
     try { Storage.removeItemSync('tamtim_push_token'); } catch { /* an Expo token from an older build: no longer used */ }
     const was = saved();
-    if (!was) return;
     const perm = await Notifications.getPermissionsAsync();
+    if (!was) {
+      // The phone already allows Tamtim's notifications (said yes before push was set up on the server, or for a
+      // reminder) but the server has no token for it: give it one, as WhatsApp does, unless the person turned them off here.
+      let off = false; try { off = !!Storage.getItemSync(OFF); } catch { /* not off */ }
+      if (perm.granted && !off) await enablePush();
+      return;
+    }
     if (!perm.granted) { await disablePush(); return; }
     const d = await device();
     if (!d) return;

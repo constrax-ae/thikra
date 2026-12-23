@@ -48,3 +48,10 @@ test('every page is fetched backwards until a short page, and joined oldest firs
   assert.equal(asked.length, 3);
   assert.deepEqual(all.map(m => m.seq), seqs);
 });
+
+test('a message that disappeared, and a view-once photo or voice note, are left out of the export', () => {
+  assert.equal(messageText(msg({ expired: true }), w), null);
+  assert.equal(messageText(msg({ expiresAt: '2020-01-01 00:00:00' }), w), null);
+  assert.equal(messageText(msg({ viewOnce: { openedBy: [] }, kind: 'voice', hasAudio: 1 }), w), null);
+  assert.equal(messageText(msg({ expiresAt: '2999-01-01 00:00:00', body: 'still here' }), w), 'still here');
+});

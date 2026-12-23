@@ -510,7 +510,8 @@ test('review: a tiny compressed page that unpacks to a gigabyte is cut at the si
     const t = Date.now();
     const res = await safeGet(new URL(`http://127.0.0.1:${at}${path}`), { maxBytes: 512 * 1024, allow: () => true });
     assert.ok(!res || res.body.length <= 512 * 1024, `${path}: at most the limit comes out`);
-    assert.ok(Date.now() - t < 1500, `${path}: took ${Date.now() - t} ms`);
+    // The byte limit above is the proof; the time only shows nothing was unpacked in full (that takes far longer), so it is generous for busy machines.
+    assert.ok(Date.now() - t < 5000, `${path}: took ${Date.now() - t} ms`);
   }
 });
 

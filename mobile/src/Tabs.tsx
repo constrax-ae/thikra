@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons';
 import { t } from './i18n';
 import { font, move, usePalette } from './theme';
 
-export type Tab = 'chats' | 'updates' | 'family' | 'memories' | 'settings';
+export type Tab = 'chats' | 'updates' | 'family' | 'calls' | 'settings';
 const ios = Platform.OS !== 'android';
 
 /**
@@ -22,10 +22,10 @@ export function Tabs({ tab, onPick, unread, newStatus, me }: { tab: Tab; onPick:
   const family: [Tab, IconName, IconName, string] = ['family', 'home', 'home-fill', t.tabFamily];
   const chats: [Tab, IconName, IconName, string] = ['chats', 'chats', 'chats-fill', t.tabChats];
   const updates: [Tab, IconName, IconName, string] = ['updates', 'status', 'status-fill', t.tabUpdates];
-  const memories: typeof family = ['memories', 'sparkle', 'sparkle', t.memoryTitle];
+  const calls: typeof family = ['calls', 'call', 'call-fill', t.callsTitle];
   const you: typeof family = ['settings', 'you', 'you', t.tabYou];
   // WhatsApp for Android's order, Chats first; the same five tabs as the iPhone's, You last with your photo.
-  const items = [chats, updates, family, memories, you];
+  const items = [chats, updates, family, calls, you];
   return (
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: p.paper, paddingBottom: Math.max(inset.bottom, 8), paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>

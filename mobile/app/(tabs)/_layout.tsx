@@ -6,17 +6,17 @@ import { useSession } from '../../src/session';
 import { useNewStatuses } from '../../src/statusDot';
 import { usePalette } from '../../src/theme';
 import { useTabFace } from '../../src/tabAvatar';
-import { t } from '../../src/i18n';
+import { isRtl, t } from '../../src/i18n';
 
-// WhatsApp's iPhone order: Updates, then the rest, Chats next to last (where it opens) and You last, with your own photo.
+// WhatsApp's iPhone order: Updates, Calls, Family (WhatsApp's Communities, with its three-people icon), Chats next to last (where it opens) and You last, with your own photo.
 // The system sizes each tab to its label: room either side spreads three tabs across the bar as WhatsApp's five fill it.
 const wide = (label: string) => `\u2002${label}\u2002`;
 
 export const unstable_settings = { initialRouteName: 'index' };
 
 // Route name ↔ tab. The chat list is the index route, so tamtim:// opens on it.
-const tabOf: Record<string, Tab> = { index: 'chats', updates: 'updates', memory: 'family', memories: 'memories', you: 'settings' };
-const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', family: 'memory', memories: 'memories', settings: 'you' };
+const tabOf: Record<string, Tab> = { index: 'chats', updates: 'updates', memory: 'family', calls: 'calls', you: 'settings' };
+const routeOf: Record<Tab, string> = { chats: 'index', updates: 'updates', family: 'memory', calls: 'calls', settings: 'you' };
 
 /** Android: the same five tabs as the iPhone, drawn with the app's own bar, with a quick cross-fade between them. */
 export default function TabsLayout() {
@@ -33,18 +33,21 @@ export default function TabsLayout() {
         // Before iOS 26 the bar goes clear whenever it thinks the page is scrolled to its end, and it cannot see the
         // app's lists, so it stayed clear and rows showed through the icons (iOS 16). WhatsApp's bar there is frosted
         // glass with a hairline on top; iOS 26 draws its own glass and ignores all three.
-        disableTransparentOnScrollEdge blurEffect="systemChromeMaterial" shadowColor={p.line}>
+        disableTransparentOnScrollEdge blurEffect="systemChromeMaterial" shadowColor={p.line}
+        // The language is the app's own, not the phone's, so iOS does not mirror its bar by itself: in Arabic the tabs run
+        // right to left, Updates on the right, as WhatsApp's do.
+        unstable_nativeProps={{ direction: isRtl ? 'rtl' : 'ltr' }}>
         <NativeTabs.Trigger name="updates">
           <NativeTabs.Trigger.Icon sf={{ default: 'circle.dashed', selected: 'circle.dashed.inset.filled' }} />
           <NativeTabs.Trigger.Label>{wide(t.tabUpdates)}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="memory">
-          <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
-          <NativeTabs.Trigger.Label>{wide(t.tabFamily)}</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="calls">
+          <NativeTabs.Trigger.Icon sf={{ default: 'phone', selected: 'phone.fill' }} />
+          <NativeTabs.Trigger.Label>{wide(t.callsTitle)}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="memories">
-          <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' }} />
-          <NativeTabs.Trigger.Label>{wide(t.memoryTitle)}</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger name="memory">
+          <NativeTabs.Trigger.Icon sf={{ default: 'person.3', selected: 'person.3.fill' }} />
+          <NativeTabs.Trigger.Label>{wide(t.tabFamily)}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger name="index">
           <NativeTabs.Trigger.Icon sf={{ default: 'bubble.left.and.bubble.right', selected: 'bubble.left.and.bubble.right.fill' }} />
@@ -70,7 +73,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" />
       <Tabs.Screen name="updates" />
       <Tabs.Screen name="memory" options={{ sceneStyle: { backgroundColor: p.inset } }} />
-      <Tabs.Screen name="memories" options={{ sceneStyle: { backgroundColor: p.inset } }} />
+      <Tabs.Screen name="calls" />
       <Tabs.Screen name="you" options={{ sceneStyle: { backgroundColor: p.inset } }} />
     </Tabs>
   );

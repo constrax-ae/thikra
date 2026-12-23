@@ -171,14 +171,24 @@ test('nobody answers: both sides get a timeout and a missed-call line', async ()
   } finally { process.env.THIKRA_CALL_RING_MS = '45000'; }
 });
 
-test('the callee has the app closed: the caller is told at once and the missed call is recorded', async () => {
-  const { a, circle } = await pair();
-  const ca = await connect(a.cookie);
-  ca.send({ t: 'call_offer', call: callIdOf(), circle, sdp: SDP });
-  assert.equal((await ca.next(f => f.t === 'call_end')).reason, 'offline');
-  await new Promise(r => setTimeout(r, 50));
-  assert.equal(notices(circle).at(-1)!.k, 'callMissed');
-  ca.ws.close();
+test('the callee has the app closed: "Calling…" (not refused), it rings when they open it, and unanswered it is a missed call', async () => {
+  process.env.THIKRA_CALL_RING_MS = '600';
+  try {
+    const { a, b, circle } = await pair();
+    const ca = await connect(a.cookie);
+    const call = callIdOf();
+    ca.send({ t: 'call_offer', call, circle, sdp: SDP });
+    assert.equal((await ca.next(f => f.t === 'call_waiting')).call, call, '"Calling…"');
+    await ca.quiet(f => f.t === 'call_end' || f.t === 'call_ringing', 100);
+    const cb = await connect(b.cookie);   // B opens Tamtim while it waits
+    const inc = await cb.next(f => f.t === 'call_incoming' && f.call === call);
+    assert.ok(inc.ring_ms <= 1000, 'rung for what is left of the ring (at least a second)');
+    assert.equal((await ca.next(f => f.t === 'call_ringing')).call, call, '"Ringing…"');
+    assert.equal((await ca.next(f => f.t === 'call_end', 3000)).reason, 'timeout');
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(notices(circle).at(-1)!.k, 'callMissed');
+    ca.ws.close(); cb.ws.close();
+  } finally { process.env.THIKRA_CALL_RING_MS = '45000'; }
 });
 
 test('closing the page in the middle of a call hangs up for the other side', async () => {
@@ -333,9 +343,14 @@ test('review: when the callee\'s last page closes while it rings, the call ends 
   ca.send({ t: 'call_offer', call, circle, sdp: SDP });
   await cb.next(f => f.t === 'call_incoming');
   cb.ws.terminate();
-  assert.equal((await ca.next(f => f.t === 'call_end')).reason, 'offline');
-  const cb2 = await connect(b.cookie);   // the callee is free again
-  ca.send({ t: 'call_offer', call: callIdOf(), circle, sdp: SDP });
-  await cb2.next(f => f.t === 'call_incoming');
+  assert.equal((await ca.next(f => f.t === 'call_waiting')).call, call, 'back to "Calling…", not ended');
+  const cb2 = await connect(b.cookie);   // the callee comes back: rung again for the same call
+  await cb2.next(f => f.t === 'call_incoming' && f.call === call);
+  ca.send({ t: 'call_end', call });
+  await cb2.next(f => f.t === 'call_end' && f.call === call);
+  const again = callIdOf();             // and nobody stays busy
+  ca.send({ t: 'call_offer', call: again, circle, sdp: SDP });
+  await cb2.next(f => f.t === 'call_incoming' && f.call === again);
+  ca.send({ t: 'call_end', call: again });
   ca.ws.close(); cb2.ws.close();
 });

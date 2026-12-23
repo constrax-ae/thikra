@@ -8,16 +8,16 @@ import { Text } from './Text';
 import { allowScreenshots, blockScreenshots } from './screenGuard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { File, Paths } from 'expo-file-system';
-import { useAudioPlayer } from 'expo-audio';
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { api, ApiError, sessionHeaders, type Msg } from './api';
+import { api, ApiError, avatarSource, sessionHeaders, type Msg } from './api';
 import { API_URL } from './config';
 import { getE2ee, keptReader } from './e2ee';
 import { askConfirm, toast } from './feedback';
 import { t } from './i18n';
 import { Icon, type IconName } from './icons';
-import { Txt } from './ui';
-import { font, radius, space, type Palette } from './theme';
+import { Avatar, Txt } from './ui';
+import { font, space, type Palette } from './theme';
 
 type Shown = { kind: 'image' | 'video' | 'voice'; uri: string; temp?: File; headers?: Record<string, string> };
 
@@ -25,13 +25,62 @@ function VideoOnce({ uri, headers }: { uri: string; headers?: Record<string, str
   const player = useVideoPlayer({ uri, headers }, p => { p.play(); });
   return <VideoView player={player} style={{ width: '100%', aspectRatio: 16 / 9 }} nativeControls contentFit="contain" />;
 }
-function VoiceOnce({ uri, headers }: { uri: string; headers?: Record<string, string> }) {
-  const player = useAudioPlayer({ uri, headers });
-  useEffect(() => { player.play(); }, [player]);
-  return <View style={{ alignItems: 'center', gap: space.sm, padding: space.xl }}><Icon name="mic" size={40} color="#fff" /><Text style={{ color: '#fff', ...font.medium }}>{t.priv.viewOnceVoice}</Text></View>;
+/** The waveform the sender recorded, or a steady made-up one (an old note has none), resampled to `n` bars of 0..1. */
+function barsOf(wave: number[] | null | undefined, n: number): number[] {
+  if (!wave?.length) return Array.from({ length: n }, (_, i) => 0.3 + 0.5 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.37)));
+  const max = Math.max(...wave, 1);
+  return Array.from({ length: n }, (_, i) => Math.max(0.12, wave[Math.floor((i / n) * wave.length)] / max));
 }
 
-export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mine: boolean; meId: number; p: Palette; onChanged: () => void }) {
+/**
+ * A view-once voice note, as WhatsApp plays one: full screen and dark, who sent it with the view-once ring round their
+ * photo, the time large, the note's own waveform filling in green as it plays, and one big play / pause. It starts by itself.
+ */
+function VoiceOnce({ uri, headers, who, photo, wave }: { uri: string; headers?: Record<string, string>; who: string;
+  photo?: ReturnType<typeof avatarSource>; wave?: number[] | null }) {
+  const player = useAudioPlayer({ uri, headers }, { updateInterval: 100 });
+  const st = useAudioPlayerStatus(player);
+  useEffect(() => { player.play(); }, [player]);
+  const total = st.duration || 0, at = Math.min(st.currentTime || 0, total || Infinity);
+  const ended = total > 0 && at >= total - 0.15 && !st.playing;
+  const clock = (s: number) => { const n = Math.max(0, Math.round(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
+  const toggle = () => {
+    if (st.playing) { player.pause(); return; }
+    if (ended) void player.seekTo(0);
+    player.play();
+  };
+  const bars = barsOf(wave, 46);
+  // Once it has played to the end it looks as it did before: every bar grey, the whole length shown.
+  const started = !ended && (st.playing || at > 0);
+  const done = total && started ? at / total : 0;
+  return (
+    <View style={{ alignItems: 'center', paddingHorizontal: space.xl }}>
+      {/* Their photo in the green view-once ring, the "1" badge on it. */}
+      <View style={{ width: 132, height: 132, borderRadius: 66, borderWidth: 3, borderColor: '#25d366', alignItems: 'center', justifyContent: 'center' }}>
+        <Avatar name={who} size={116} photo={photo} />
+        <View style={{ position: 'absolute', bottom: -2, end: -2, width: 34, height: 34, borderRadius: 17, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="once" size={26} color="#25d366" />
+        </View>
+      </View>
+      <Text style={{ color: '#fff', ...font.heavy, fontSize: 44, marginTop: space.xl, fontVariant: ['tabular-nums'], letterSpacing: 0.5 }}>{clock(started ? at : total)}</Text>
+      <Text style={{ color: 'rgba(255,255,255,0.6)', ...font.regular, fontSize: 14, marginTop: 2, opacity: started ? 1 : 0 }}>{clock(total)}</Text>
+      {/* The waveform: played bars green, the rest grey. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', height: 56, marginTop: space.xl }}
+        accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: Math.round(total), now: Math.round(at) }}>
+        {bars.map((h, i) => (
+          <View key={i} style={{ width: 3, borderRadius: 1.5, height: Math.max(4, h * 56), backgroundColor: i / bars.length < done ? '#25d366' : 'rgba(255,255,255,0.28)' }} />
+        ))}
+      </View>
+      <Pressable onPress={toggle} accessibilityRole="button" accessibilityLabel={st.playing ? t.pause : t.playVoice} hitSlop={10}
+        style={({ pressed }) => ({ width: 76, height: 76, borderRadius: 38, marginTop: space.xl * 1.5, backgroundColor: '#25d366', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+        {!st.isLoaded ? <ActivityIndicator color="#fff" /> : <Icon name={st.playing ? 'pause' : 'play'} size={34} color="#fff" />}
+      </Pressable>
+    </View>
+  );
+}
+
+export function ViewOnceBubble({ msg, mine, meId, p, onChanged, photoAt }: { msg: Msg; mine: boolean; meId: number; p: Palette; onChanged: () => void;
+  /** The sender's photo version, for the voice player. */ photoAt?: string | null }) {
   const inset = useSafeAreaInsets();
   const [shown, setShown] = useState<Shown | null>(null);
   const [opening, setOpening] = useState(false);
@@ -96,17 +145,29 @@ export function ViewOnceBubble({ msg, mine, meId, p, onChanged }: { msg: Msg; mi
       </Pressable>
       <Modal visible={!!shown} animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
         <StatusBar barStyle="light-content" />
-        <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', paddingTop: inset.top, paddingBottom: inset.bottom + space.lg }}>
+        <View style={{ flex: 1, backgroundColor: '#000', paddingTop: inset.top, paddingBottom: inset.bottom + space.md }}>
+          {/* WhatsApp's top bar: close on the left, who sent it and what it is in the middle. */}
+          <View style={{ height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm }}>
+            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={t.priv.viewOnceClose} hitSlop={8}
+              style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'transparent' })}>
+              <Icon name="x" size={24} color="#fff" />
+            </Pressable>
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <Text numberOfLines={1} style={{ color: '#fff', ...font.heavy, fontSize: 16 }}>{msg.author ?? ''}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Icon name="once" size={13} color="rgba(255,255,255,0.7)" />
+                <Text style={{ color: 'rgba(255,255,255,0.7)', ...font.regular, fontSize: 12.5 }}>{t.priv.viewOnceFor} · {what}</Text>
+              </View>
+            </View>
+            <View style={{ width: 44 }} />
+          </View>
           <View style={{ flex: 1, justifyContent: 'center' }}>
             {!shown ? <ActivityIndicator color="#fff" />
               : shown.kind === 'image' ? <Image source={shown.headers ? { uri: shown.uri, headers: shown.headers } : { uri: shown.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
               : shown.kind === 'video' ? <VideoOnce uri={shown.uri} headers={shown.headers} />
-              : <VoiceOnce uri={shown.uri} headers={shown.headers} />}
+              : <VoiceOnce uri={shown.uri} headers={shown.headers} who={msg.author ?? ''} photo={msg.userId ? avatarSource(msg.userId, photoAt) : undefined} wave={msg.waveform} />}
           </View>
-          <Text style={{ color: 'rgba(255,255,255,0.75)', ...font.regular, fontSize: 12, textAlign: 'center', paddingHorizontal: space.xl, marginTop: space.md }}>{t.priv.viewOnceClosing} {t.priv.viewOnceNote}</Text>
-          <Pressable onPress={close} accessibilityRole="button" style={{ marginTop: space.md, marginHorizontal: space.xl, minHeight: 48, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: '#fff', ...font.medium, fontSize: 16 }}>{t.priv.viewOnceClose}</Text>
-          </Pressable>
+          <Text style={{ color: 'rgba(255,255,255,0.55)', ...font.regular, fontSize: 12, lineHeight: 17, textAlign: 'center', paddingHorizontal: space.xl * 1.5, marginTop: space.md }}>{t.priv.viewOnceClosing}</Text>
         </View>
       </Modal>
     </View>

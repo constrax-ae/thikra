@@ -66,16 +66,26 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
     return () => clearTimeout(h);
   }, [left]);
 
+  // Where the code goes (TAM-01): WhatsApp once the server has a WhatsApp sender, otherwise a text message. The server says
+  // which before the number is typed (/app-config codeChannel), and again with each code it sends.
+  const [channel, setChannel] = useState<'whatsapp' | 'sms'>('sms');
+  useEffect(() => {
+    api<{ codeChannel?: string }>('/app-config').then(c => { if (c.codeChannel === 'whatsapp' || c.codeChannel === 'sms') setChannel(c.codeChannel); }).catch(() => {});
+  }, []);
+  const wa = channel === 'whatsapp';
+
   const fail = (e: unknown) => {
     const c = e instanceof ApiError ? e.code : 'generic';
-    setError(c === 'offline' ? t.offline : t.errors[c] ?? t.errors.generic ?? t.failed);
+    setError(c === 'offline' ? t.offline : c === 'sms_failed' && wa ? t.waFailed : t.errors[c] ?? t.errors.generic ?? t.failed);
   };
 
   async function requestCode() {
     if (!e164) return;
     setBusy(true); setError('');
     try {
-      const r = await api<{ newUser: boolean; devCode?: string }>('/auth/request', { body: { phone: e164 } });
+      // The language goes with it: the WhatsApp message is sent in it.
+      const r = await api<{ newUser: boolean; devCode?: string; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
+      if (r.channel) setChannel(r.channel);
       setNewUser(r.newUser); setDevCode(r.devCode); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
@@ -188,7 +198,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
             {step === 'phone' && (
               <>
                 {art('phone')}
-                {heading(t.loginTitle, t.loginSubtitle)}
+                {heading(t.loginTitle, wa ? t.loginNumberNoteWa : t.loginSubtitle)}
                 {/* The country, then the number, in one rounded box. */}
                 <View style={{ borderRadius: 14, overflow: 'hidden', backgroundColor: p.fill, borderWidth: 1, borderColor: invalid ? p.danger : p.fill }}>
                   <Pressable onPress={() => setPicker(true)} accessibilityRole="button" accessibilityLabel={`${t.country}: ${countryName} +${callingCode(country)}`}
@@ -217,14 +227,14 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
             {step === 'code' && (
               <>
                 {art('chats')}
-                {heading(t.codeTitle, <>{t.codeBody} <Text style={{ ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(pretty)}</Text>. {link(t.wrongNumber, back)}</>)}
+                {heading(t.codeTitle, <>{wa ? t.codeBodyWa : t.codeBody} <Text style={{ ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(pretty.replace(/ /g, '\u00a0'))}</Text>. {link(t.wrongNumber, back)}</>)}
                 <Animated.View style={{ transform: [{ translateX: shake }] }}>
                   <CodeBoxes value={code} onChange={onCode} disabled={busy} invalid={!!error} label={t.code} />
                 </Animated.View>
                 {busy ? <ActivityIndicator color={p.brand} /> : errorLine}
                 {/* WhatsApp's "Didn't receive the code?": the way to ask again, with the time left before it can. */}
                 <View style={{ gap: space.xs }}>
-                  <Muted style={{ fontSize: 14, textAlign: 'center' }}>{t.didntGetCode}</Muted>
+                  <Muted style={{ fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{wa ? t.noWhatsapp : t.didntGetCode}</Muted>
                   <Pressable onPress={requestCode} disabled={busy || left > 0} accessibilityRole="button" accessibilityState={{ disabled: busy || left > 0 }}
                     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg, borderRadius: 14,
                       backgroundColor: pressed ? p.pressed : p.fill, opacity: left > 0 ? 0.7 : 1 })}>

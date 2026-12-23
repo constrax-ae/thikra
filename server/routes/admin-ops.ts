@@ -4,12 +4,13 @@ import { appConfig, costSettings, overview, saveAppConfig, saveCostSettings } fr
 import { stageRestore } from '../backup.ts';
 import { cancelPending } from '../pending-restore.ts';
 import { dbFile } from '../db.ts';
+import { codeChannel } from '../lib/auth.ts';
 
 // The machine room, for the owner: background jobs, errors, outside services, cost against a budget, the minimum app version, and restoring a backup (staged, applied at the next start).
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** What apps read at start: the oldest version that still works, the newest one, and a message to show when an update is needed. No sign-in needed. */
-app.get('/api/app-config', c => c.json(appConfig()));
+app.get('/api/app-config', c => c.json({ ...appConfig(), codeChannel: codeChannel() }));   // the sign-in screen says "WhatsApp" or "text message" before a code is asked for
 
 app.get('/api/admin/ops', requireAdmin('metrics'), c => c.json(overview()));
 
@@ -29,8 +30,12 @@ app.post('/api/admin/ops/app-config', requireAdmin('metrics'), async c => {
   const ver = (v: unknown) => (typeof v === 'string' && /^\d{1,4}(\.\d{1,4}){0,2}$/.test(v.trim()) ? v.trim() : v === '' || v === undefined ? '' : null);
   const minVersion = ver(b.minVersion), latestVersion = ver(b.latestVersion);
   if (minVersion === null || latestVersion === null) return c.json({ error: 'invalid_value' }, 400);
+  // Store addresses: only the stores' own https pages, or nothing.
+  const store = (v: unknown, host: RegExp) => { if (v === undefined || v === '') return ''; if (typeof v !== 'string') return null; try { const u = new URL(v.trim()); return u.protocol === 'https:' && host.test(u.hostname) ? u.toString() : null; } catch { return null; } };
+  const iosUrl = store(b.iosUrl, /^(apps|itunes)\.apple\.com$/), androidUrl = store(b.androidUrl, /^play\.google\.com$/);
+  if (iosUrl === null || androidUrl === null) return c.json({ error: 'invalid_value' }, 400);
   const before = appConfig();
-  saveAppConfig({ minVersion, latestVersion, messageAr: text(b.messageAr, 200), messageEn: text(b.messageEn, 200) });
+  saveAppConfig({ minVersion, latestVersion, messageAr: text(b.messageAr, 200), messageEn: text(b.messageEn, 200), iosUrl, androidUrl });
   audit(c, 'ops.set_app_config', { type: 'ops', id: 'app_config' }, { from: { min: before.minVersion, latest: before.latestVersion }, to: { min: minVersion, latest: latestVersion } });
   return c.json({ ok: true });
 });

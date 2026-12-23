@@ -7,7 +7,7 @@
 // good): the Contacts screen and Settings > Notifications keep their own ways in. The web's FindContacts, same words.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Storage } from 'expo-sqlite/kv-store';
@@ -15,7 +15,7 @@ import { getPermissionsAsync as contactsPermission } from 'expo-contacts';
 import * as Notifications from 'expo-notifications';
 import { api, avatarSource, type Chat } from './api';
 import { addMoreContacts, contactsAccess, contactsAllowed, findOnTamtim, readDeviceContacts, type Known, type Unknown } from './addressBook';
-import { INVITE_STEP, InviteRow, LimitedNote } from './Contacts';
+import { InviteRow, LimitedNote } from './Contacts';
 import { API_URL } from './config';
 import { openDirect } from './e2ee';
 import { toast } from './feedback';
@@ -46,7 +46,6 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const [away, setAway] = useState<Unknown[]>([]);
   const [busy, setBusy] = useState(false);
   const [limited, setLimited] = useState(false);
-  const [inviteN, setInviteN] = useState(INVITE_STEP);
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -124,6 +123,7 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
   const hit = (name: string, number: string) => !needle || name.toLowerCase().includes(needle) || (!!digits && number.replace(/\D/g, '').includes(digits));
   const shownHere = here.filter(k => hit(`${k.contactName} ${k.name}`, k.e164));
   const shownAway = away.filter(x => hit(x.name, x.raw));
+  const edge = Platform.OS === 'android' ? StyleSheet.hairlineWidth : 0;   // cardEdge, row by row
   const inviteText = t.contacts.inviteText.replace('{link}', API_URL);
   return (
     <Modal visible animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'} onRequestClose={closeFound} statusBarTranslucent navigationBarTranslucent>
@@ -157,48 +157,55 @@ export function FindContacts({ userId }: { userId: number | undefined }) {
             <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
               <Field icon="search" value={q} onChange={setQ} placeholder={t.contacts.searchPh} clearable onCard />
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" scrollEventThrottle={200}
-              // Everyone in the address book, drawn a batch at a time as the end comes near.
-              onScroll={e => { const { layoutMeasurement: v, contentOffset: o, contentSize: c } = e.nativeEvent; if (o.y + v.height > c.height - 900 && inviteN < shownAway.length) setInviteN(n => n + INVITE_STEP); }}
-              contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg }}>
-              {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
-              {!needle && (
-                <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
-                  <Pressable onPress={() => { void Share.share({ message: inviteText }); }} accessibilityRole="button"
-                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, minHeight: 58, backgroundColor: pressed ? p.pressed : 'transparent' })}>
-                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon name="link" size={19} color={p.onSoft} />
-                    </View>
-                    <Txt style={{ flex: 1, fontSize: 17 }}>{t.ffShareLink}</Txt>
-                  </Pressable>
+            {/* Everyone in the address book, the people not on Tamtim drawn as they scroll in (QA #93): drawn all at once, a big
+                book held the phone long enough for Android to close the app. They still read as one card, as before. */}
+            <FlatList data={away.length ? shownAway : []} keyExtractor={x => x.e164} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+              contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl }}
+              ListHeaderComponent={
+                <View style={{ gap: space.lg, paddingBottom: away.length ? 7 : 0 }}>
+                {limited && <View style={{ marginHorizontal: -space.lg }}><LimitedNote onAddMore={() => { void addMore(); }} /></View>}
+                {!needle && (
+                  <View style={{ backgroundColor: p.card, borderRadius: 14, overflow: 'hidden', ...cardEdge(p) }}>
+                    <Pressable onPress={() => { void Share.share({ message: inviteText }); }} accessibilityRole="button"
+                      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, minHeight: 58, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}>
+                        <Icon name="link" size={19} color={p.onSoft} />
+                      </View>
+                      <Txt style={{ flex: 1, fontSize: 17 }}>{t.ffShareLink}</Txt>
+                    </Pressable>
+                  </View>
+                )}
+
+                <Section title={t.contacts.onTamtim}>
+                  {here.length === 0
+                    ? <Muted style={{ padding: space.lg, fontSize: 15, lineHeight: 21 }}>{t.firstNoneHere}</Muted>
+                    : shownHere.length === 0 ? <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>
+                    : shownHere.map((k, i) => (
+                      // A tap on the person opens the chat, as in WhatsApp's list: no button needed.
+                      <Pressable key={k.id} onPress={() => { void chat(k); }} accessibilityRole="button" accessibilityLabel={`${t.findCt.chat} ${k.contactName}`}
+                        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+                        <Avatar name={k.name} size={44} photo={avatarSource(k.id, k.avatarAt)} />
+                        <View style={{ flex: 1, minWidth: 0, minHeight: 62, justifyContent: 'center', paddingEnd: space.lg,
+                          borderBottomWidth: i < shownHere.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
+                          <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{k.contactName}</Txt>
+                          <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{k.name !== k.contactName ? k.name : k.e164}</Muted>
+                        </View>
+                      </Pressable>
+                    ))}
+                </Section>
+                {away.length > 0 && <Muted style={{ fontSize: 13, letterSpacing: 0.4, textTransform: 'uppercase', paddingHorizontal: space.lg, ...font.medium }}>{t.firstInvite}</Muted>}
+                </View>
+              }
+              renderItem={({ item, index }) => (
+                <View style={[{ backgroundColor: p.card, overflow: 'hidden', borderColor: p.line, borderLeftWidth: edge, borderRightWidth: edge },
+                  index === 0 && { borderTopLeftRadius: 14, borderTopRightRadius: 14, borderTopWidth: edge },
+                  index === shownAway.length - 1 && { borderBottomLeftRadius: 14, borderBottomRightRadius: 14, borderBottomWidth: edge }]}>
+                  <InviteRow person={item} text={inviteText} />
                 </View>
               )}
-
-              <Section title={t.contacts.onTamtim}>
-                {here.length === 0
-                  ? <Muted style={{ padding: space.lg, fontSize: 15, lineHeight: 21 }}>{t.firstNoneHere}</Muted>
-                  : shownHere.length === 0 ? <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>
-                  : shownHere.map((k, i) => (
-                    // A tap on the person opens the chat, as in WhatsApp's list: no button needed.
-                    <Pressable key={k.id} onPress={() => { void chat(k); }} accessibilityRole="button" accessibilityLabel={`${t.findCt.chat} ${k.contactName}`}
-                      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingStart: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
-                      <Avatar name={k.name} size={44} photo={avatarSource(k.id, k.avatarAt)} />
-                      <View style={{ flex: 1, minWidth: 0, minHeight: 62, justifyContent: 'center', paddingEnd: space.lg,
-                        borderBottomWidth: i < shownHere.length - 1 ? StyleSheet.hairlineWidth : 0, borderBottomColor: p.line }}>
-                        <Txt weight="medium" numberOfLines={1} style={{ fontSize: 17 }}>{k.contactName}</Txt>
-                        <Muted numberOfLines={1} style={{ fontSize: 14, writingDirection: 'ltr' }}>{k.name !== k.contactName ? k.name : k.e164}</Muted>
-                      </View>
-                    </Pressable>
-                  ))}
-              </Section>
-
-              {away.length > 0 && (
-                <Section title={t.firstInvite}>
-                  {shownAway.slice(0, inviteN).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
-                  {shownAway.length === 0 && <Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted>}
-                </Section>
-              )}
-            </ScrollView>
+              ListFooterComponent={away.length > 0 && shownAway.length === 0
+                ? <View style={{ backgroundColor: p.card, borderRadius: 14, ...cardEdge(p) }}><Muted style={{ padding: space.lg, fontSize: 15 }}>{t.contacts.searchNone}</Muted></View>
+                : undefined} />
           </>
       </View>
     </Modal>

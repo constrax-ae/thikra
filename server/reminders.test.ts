@@ -198,3 +198,72 @@ test('people mentioned in a status are kept and shown on it', async () => {
   const mine = (await call(a.cookie, '/api/status')).json.mine as any[];
   assert.deepEqual(mine[0].mentions, [b.id]);
 });
+
+test('a voice note naming a time is written out by the server and becomes a suggestion (TAM-03); nothing when everyone turned suggestions off', async () => {
+  const { setTranscriber } = await import('./lib/transcribe.ts');
+  const { resetVoiceTextBudget } = await import('./lib/voiceText.ts');
+  resetVoiceTextBudget();
+  const heard: number[] = [];
+  setTranscriber({ transcribe: async bytes => { heard.push(bytes.length); return 'call me tomorrow at 5pm please'; } });
+  const voice = async (cookie: string, chat: number, extra: Array<[string, string]> = []) => {
+    const fd = new FormData();
+    fd.append('audio', new Blob([Buffer.from('fake-audio-bytes-for-a-voice-note')], { type: 'audio/webm' }), 'v.webm');
+    fd.append('duration', '4000'); fd.append('client_msg_id', `v${n++}`);
+    for (const [k, v] of extra) fd.append(k, v);
+    const res = await app.request(`/api/circles/${chat}/voice`, { method: 'POST', headers: { cookie }, body: fd });
+    return { status: res.status, json: await res.json() as any };
+  };
+  const settle = async () => { for (let i = 0; i < 50 && !heard.length; i++) await new Promise(r => setTimeout(r, 20)); await new Promise(r => setTimeout(r, 50)); };
+  try {
+    const a = await person('Huda'), b = await person('Karim');
+    const chat = await friends(a, b);
+    const sent = await voice(a.cookie, chat);
+    assert.equal(sent.status, 201);
+    await settle();
+    assert.equal(heard.length, 1, 'written out once');
+    assert.equal(one('SELECT transcript FROM messages WHERE id = ?', sent.json.id)!.transcript, 'call me tomorrow at 5pm please');
+    const sb = (await call(b.cookie, '/api/reminders?view=suggested')).json as any[];
+    assert.equal(sb.length, 1);
+    assert.equal(sb[0].source, 'ai');
+    assert.equal((await call(a.cookie, '/api/reminders?view=suggested')).json.length, 1);
+
+    // View once: never written out.
+    heard.length = 0;
+    await voice(a.cookie, chat, [['view_once', '1']]);
+    await settle();
+    assert.equal(heard.length, 0);
+
+    // Nobody wants suggestions: the note is not sent to the service at all.
+    await call(a.cookie, '/api/reminders/suggestions', 'POST', { on: false });
+    await call(b.cookie, '/api/reminders/suggestions', 'POST', { on: false });
+    const quiet = await voice(a.cookie, chat);
+    await settle();
+    assert.equal(heard.length, 0);
+    assert.equal(one('SELECT transcript FROM messages WHERE id = ?', quiet.json.id)!.transcript, null);
+  } finally { setTranscriber(null); }
+});
+
+test('morning summary: off by default; once turned on, one push from 8:00 local on a day with reminders, never twice a day', async () => {
+  const { sendSummaries } = await import('./lib/reminders.ts');
+  const a = await person('Layla');
+  await call(a.cookie, '/api/me/timezone', 'POST', { tz: DUBAI });
+  assert.equal((await call(a.cookie, '/api/me')).json.daily_summary, 0, 'off unless turned on');
+  const d = new Date(Date.now() + 3 * 86400_000), w = wall(DUBAI, d);
+  const atDubai = (h: number, min = 0) => fromWall(DUBAI, w.y, w.m, w.d, h, min);
+  await call(a.cookie, '/api/reminders', 'POST', { title: 'Pay rent', dueAt: atDubai(15).toISOString() });
+  await call(a.cookie, '/api/reminders', 'POST', { title: 'Next day', dueAt: new Date(atDubai(23, 59).getTime() + 3600_000).toISOString() });   // tomorrow there: not in today's summary
+  const mine = () => one('SELECT daily_summary_day FROM users WHERE id = ?', a.id)!.daily_summary_day;
+  await sendSummaries(atDubai(8, 5));
+  assert.equal(mine(), null, 'nothing while it is off');
+  assert.equal((await call(a.cookie, '/api/reminders/summary', 'POST', { on: true })).json.on, true);
+  assert.equal((await call(a.cookie, '/api/me')).json.daily_summary, 1);
+  assert.equal(await sendSummaries(atDubai(7, 59)), 0, 'not before 8 in the morning, their time');
+  assert.equal(await sendSummaries(atDubai(8, 5)), 1);
+  assert.match(String(mine()), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await sendSummaries(atDubai(12)), 0, 'once a day');
+  // A day with nothing due: marked, nothing sent.
+  const empty = new Date(atDubai(8, 5).getTime() + 2 * 86400_000);
+  assert.equal(await sendSummaries(empty), 0);
+  await call(a.cookie, '/api/reminders/summary', 'POST', { on: false });
+  assert.equal((await call(a.cookie, '/api/me')).json.daily_summary, 0);
+});

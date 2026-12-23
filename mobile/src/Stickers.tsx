@@ -85,8 +85,8 @@ const GifCell = memo(function GifCell({ g, size, playing, bg, onPick }: { g: Gif
   );
 });
 
-export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
-  { height: number; enc: boolean; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void;
+export function SharePanel({ height, bottom = 0, enc, onSticker, onGif, onEmoji }:
+  { height: number; /** Room kept at the foot for the phone's own buttons: the height counts it, the panel draws above it. */ bottom?: number; enc: boolean; onSticker: (pack: string, id: string) => void; onGif: (id: string) => void;
     /** An emoji goes into the message box (the panel stays open for more), as on the web. */ onEmoji: (e: string) => void }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
@@ -161,7 +161,7 @@ export function SharePanel({ height, enc, onSticker, onGif, onEmoji }:
         </View>
   );
   return (
-    <View style={{ height, backgroundColor: p.tray }}>
+    <View style={{ height, paddingBottom: bottom, backgroundColor: p.tray }}>
       {!bottomTabs && tabs}
       {tab === 'gifs' ? (gifs && !gifs.configured ? (
         <View accessibilityRole="text" style={{ alignItems: 'center', gap: space.md, paddingVertical: space.xl * 2, paddingHorizontal: space.xl }}>

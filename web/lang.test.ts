@@ -108,3 +108,12 @@ test('no bidi isolate wraps a translated sentence', async () => {
   }
   assert.deepEqual(offenders, [], `wrap the values with fill(), not the sentence:\n${offenders.join('\n')}`);
 });
+
+test('Get the app: an invitation opened on a phone is offered that phone\'s store; a computer is not', async () => {
+  const { storeOf } = await import('./src/storeOf.ts');
+  assert.equal(storeOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'ios');
+  assert.equal(storeOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), 'ios', 'an iPad that says Macintosh');
+  assert.equal(storeOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0), null, 'a Mac');
+  assert.equal(storeOf('Mozilla/5.0 (Linux; Android 14; CPH2581)'), 'android');
+  assert.equal(storeOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), null);
+});

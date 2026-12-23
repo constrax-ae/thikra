@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Text } from './Text';
 import { api, avatarSource } from './api';
+import { live } from './live';
 import { locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { Avatar } from './ui';
@@ -62,6 +63,8 @@ const current = (): CallState => state;
 // ---- signalling over HTTP --------------------------------------------------------------------------------------------
 const client = `ph${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
 const sendFrame = (frame: Record<string, unknown>) => api('/calls/frame', { body: { client, frame } }).catch(() => { /* the next try, or the ring timeout, settles it */ });
+// No socket (tamtim.com's host serves none): "typing…" and "on screen" go over HTTP under this poll's id (server/routes/calls.ts).
+live.setFallback(frame => { void api('/live/frame', { body: { client, frame } }).catch(() => {}); });
 let listening = false;
 let stopFlag = false;
 /** Keep one events request waiting while signed in and the app is in front (so this phone can be rung). */
@@ -307,6 +310,8 @@ export function toggleSpeaker() {
 }
 
 async function onEvent(e: Record<string, any>) {
+  // Who is online and who is typing, for when there is no socket (live.ts drops them while one is open).
+  if (e.t === 'presence' || e.t === 'typing') { live.inject(e as never); return; }
   if (typeof e.t === 'string' && e.t.startsWith('gcall_')) { onGroupEvent(e); return; }   // group calls (groupCalls.tsx)
   if (e.t === 'call_incoming') {
     if ((state.phase !== 'idle' && state.phase !== 'ended') || groupBusy()) { void sendFrame({ t: 'call_end', call: e.call, reason: 'busy' }); return; }

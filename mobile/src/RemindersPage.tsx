@@ -7,6 +7,7 @@ import { AppState, Platform, Pressable, RefreshControl, ScrollView, UIManager, V
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from './api';
+import { addToCalendar } from './reminderIcs';
 import { askConfirm, toast } from './feedback';
 import { isRtl, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -89,7 +90,9 @@ export function Reminders({ focus }: { focus?: number }) {
   const [acting, setActing] = useState<Reminder | null>(null);
   const [editing, setEditing] = useState<Reminder | 'new' | null>(null);
   const [suggestOn, setSuggestOn] = useState(me?.reminder_suggestions !== 0);
+  const [summaryOn, setSummaryOn] = useState(me?.daily_summary === 1);   // off unless chosen
   const focused = useRef(false);
+  const toShare = useRef<Reminder | null>(null);   // "Add to calendar" waits for the actions sheet to close
 
   const load = useCallback(() => api<Reminder[]>('/reminders?view=all').then(setList).catch(() => setList(l => l ?? [])), []);
   useEffect(() => {
@@ -193,6 +196,15 @@ export function Reminders({ focus }: { focus?: number }) {
       {!list ? <ListSkeleton rows={5} /> : (
         <ScrollView contentContainerStyle={{ paddingTop: space.sm, paddingBottom: inset.bottom + space.xxl, gap: space.lg }}
           refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => { setPulling(true); void load().finally(() => setPulling(false)); }} />}>
+          {/* The morning summary: one notification at 8:00 with what is due today (the server sends it, in the person's time zone). */}
+          {view === 'all' && (
+            <View style={{ paddingHorizontal: space.lg }}><Group>
+              <ToggleRow label={t.rmd.summary} note={t.rmd.summaryNote} value={summaryOn} onChange={v => {
+                setSummaryOn(v);
+                void api('/reminders/summary', { body: { on: v } }).then(() => refresh()).catch(() => { setSummaryOn(!v); toast(t.rmd.failed); });
+              }} />
+            </Group></View>
+          )}
           {view === 'all' && (
             !parts.suggested.length && !parts.overdue.length && !parts.today.length && !parts.upcoming.length ? empty(t.rmd.emptyAll) : <>
               {section(t.rmd.suggested, parts.suggested)}
@@ -219,7 +231,9 @@ export function Reminders({ focus }: { focus?: number }) {
       )}
 
       {/* One reminder's actions. */}
-      <Sheet open={!!acting} onClose={() => setActing(null)} title={acting?.title}>
+      <Sheet open={!!acting} onClose={() => setActing(null)} title={acting?.title}
+        // The share sheet cannot open while this one is still closing (iOS drops it): it waits for the sheet to be gone.
+        onClosed={() => { const r = toShare.current; toShare.current = null; if (r) addToCalendar(r).catch(() => toast(t.rmd.failed)); }}>
         {acting && (() => {
           const r = acting;
           const close = (f: () => void) => () => { setActing(null); f(); };
@@ -237,6 +251,7 @@ export function Reminders({ focus }: { focus?: number }) {
               </>}
               {r.mine && <SheetRow icon="pen" label={t.rmd.edit} onPress={close(() => setEditing(r))} />}
             </>}
+            {r.state !== 'suggested' && r.state !== 'dismissed' && <SheetRow icon="calendar" label={t.rmd.toCalendar} onPress={close(() => { toShare.current = r; })} />}
             {!!r.circleId && !!r.messageId && <SheetRow icon="chats" label={t.rmd.openChat} onPress={close(() => openChatAt(null, r.circleId!, r.messageId!))} />}
             {r.mine && r.state !== 'suggested' && <SheetRow icon="trash" label={t.rmd.delete} danger onPress={close(() => { void remove(r); })} />}
           </>;

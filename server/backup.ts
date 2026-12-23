@@ -28,6 +28,22 @@ export interface Manifest {
   counts: { users: number; circles: number; messages: number; media: number };
   blobs: Array<{ hash: string; size: number }>;
 }
+/**
+ * Every place a stored file is used. A file missing here is missing after a restore: until 23 Dec 2026 profile photos,
+ * wallpapers, album photos, statuses, link-preview images and voice notes kept only on their message were left out.
+ */
+export const BLOB_REFS = [
+  'SELECT blob_hash FROM media',
+  "SELECT blob_hash FROM sealed_messages WHERE status IN ('sealed','waiting')",
+  'SELECT avatar_hash FROM users WHERE avatar_hash IS NOT NULL',
+  "SELECT audio_path FROM messages WHERE audio_path IS NOT NULL AND deleted_at IS NULL",
+  'SELECT blob_hash FROM album_items',
+  'SELECT blob_hash FROM wallpapers',
+  'SELECT blob_hash FROM statuses WHERE blob_hash IS NOT NULL',
+  'SELECT thumb_hash FROM statuses WHERE thumb_hash IS NOT NULL',
+  'SELECT image_hash FROM link_previews WHERE image_hash IS NOT NULL',
+].join(' UNION ');
+
 export interface Report { id: string; ok: boolean; problems: string[]; counts?: Manifest['counts']; blobs?: number }
 
 export async function createBackup(): Promise<Manifest> {
@@ -39,7 +55,7 @@ export async function createBackup(): Promise<Manifest> {
   // VACUUM INTO writes a consistent snapshot of the live database without stopping the app.
   db.exec(`VACUUM INTO '${dbOut.replace(/'/g, "''")}'`);
 
-  const refs = all("SELECT DISTINCT b.hash, b.size FROM blobs b WHERE EXISTS (SELECT 1 FROM media m WHERE m.blob_hash = b.hash) OR EXISTS (SELECT 1 FROM sealed_messages s WHERE s.blob_hash = b.hash AND s.status IN ('sealed','waiting'))");
+  const refs = all(`SELECT DISTINCT b.hash, b.size FROM blobs b WHERE b.hash IN (${BLOB_REFS})`);
   for (const { hash, size } of refs) {
     if (!HASH_RE.test(hash)) continue;
     const dest = poolPath(root, hash);

@@ -9,6 +9,7 @@ import { Icon } from './icons';
 import { callingCode, flagEmoji, formatTyped, listCountries, type CountryCode } from '../../core/phone';
 import { initialCountry } from './country';
 import lockupDark from './brand/lockup-dark.png';
+import { storeOf } from './storeOf';
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 60;
@@ -28,6 +29,10 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [newUser, setNewUser] = useState(false);
   const [devCode, setDevCode] = useState<string>();
+  // How the code travels (TAM-01): 'whatsapp' once the server has its WhatsApp provider, else a text message.
+  const [channel, setChannel] = useState<'whatsapp' | 'sms'>('sms');
+  useEffect(() => { api<{ codeChannel?: 'whatsapp' | 'sms' }>('/app-config').then(c => { if (c.codeChannel) setChannel(c.codeChannel); }).catch(() => {}); }, []);
+  const wa = channel === 'whatsapp';
   const [left, setLeft] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,7 +55,7 @@ export function Login({ onDone }: { onDone: () => void }) {
     return () => clearTimeout(h);
   }, [left]);
 
-  const fail = (e: unknown) => setError(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic);
+  const fail = (e: unknown) => setError(wa && e instanceof ApiError && e.code === 'sms_failed' ? t.waFailed : t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic);
 
   function onPhoneChange(value: string) {
     setError('');
@@ -68,7 +73,8 @@ export function Login({ onDone }: { onDone: () => void }) {
     if (!e164) return;
     setBusy(true); setError(''); setConfirming(false);
     try {
-      const r = await api<{ newUser: boolean; devCode?: string }>('/auth/request', { body: { phone: e164 } });
+      const r = await api<{ newUser: boolean; devCode?: string; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
+      if (r.channel) setChannel(r.channel);
       setNewUser(r.newUser); setDevCode(r.devCode); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
     } catch (err) { fail(err); } finally { setBusy(false); }
   }
@@ -139,6 +145,7 @@ export function Login({ onDone }: { onDone: () => void }) {
         <div className="hidden lg:flex justify-end p-6"><LangPicker /></div>
         <div className="flex-1 flex items-start lg:items-center justify-center px-4 sm:px-6 pb-10 -mt-10 lg:mt-0">
           <div className="w-full max-w-[420px]">
+            <GetApp />
             <p className="sr-only" role="status">{`${stepNo} / 3 · ${stepName}`}</p>
             <div className="login-card rounded-3xl bg-card p-6 sm:p-8 lg:p-0 lg:bg-transparent lg:shadow-none">
               {/* Where you are, as three short bars and the step's name. */}
@@ -177,7 +184,7 @@ export function Login({ onDone }: { onDone: () => void }) {
                 {invalid && <p id="login-phone-error" role="alert" className="text-body text-danger animate-fade-in">{t.invalidNumber}</p>}
               </div>
               <BusyButton className="btn w-full !h-[52px] !rounded-2xl text-title font-semibold" busy={busy} disabled={!e164}>{t.next}</BusyButton>
-              <p className="flex items-start gap-2 text-preview text-muted"><Icon name="envelope" className="w-4 h-4 mt-0.5 shrink-0 text-green" />{t.loginNumberNote}</p>
+              <p className="flex items-start gap-2 text-preview text-muted"><Icon name="envelope" className="w-4 h-4 mt-0.5 shrink-0 text-green" />{wa ? t.loginNumberNoteWa : t.loginNumberNote}</p>
             </form>
           )}
 
@@ -186,11 +193,12 @@ export function Login({ onDone }: { onDone: () => void }) {
               <div>
                 <h1 className="text-[1.75rem] leading-tight font-bold tracking-tight text-ink">{t.codeTitle}</h1>
                 <p className="text-body text-muted mt-1">
-                  {t.codeBody} <bdi dir="ltr" className="font-medium text-ink">{parsed?.formatInternational()}</bdi>{' '}
+                  {wa ? t.codeBodyWa : t.codeBody} <bdi dir="ltr" className="font-medium text-ink">{parsed?.formatInternational()}</bdi>{' '}
                   <button className="text-green underline" onClick={() => { setStep('phone'); setError(''); }}>{t.wrongNumber}</button>
                 </p>
               </div>
               <CodeBoxes value={code} onChange={onCodeChange} disabled={busy} invalid={!!error} label={t.code} />
+              {wa && !devCode && <p className="text-preview text-muted">{t.noWhatsapp}</p>}
               {devCode && (
                 <p className="text-preview text-gold-dark bg-gold/10 rounded-xl px-3 py-2.5 flex items-center gap-2">
                   <span className="flex-1">{t.devCode}: <b dir="ltr">{devCode}</b></span>
@@ -257,6 +265,29 @@ export function Login({ onDone }: { onDone: () => void }) {
 
 /** A family conversation drawn without words (so it needs no translation): a message with a heart on it,
  *  a photo, a voice note and a reply, in Tamtim's bubbles. Decoration only; left out on short screens so the panel never overflows. */
+/**
+ * TAM-02, device-aware invitations: someone who opens an invitation (this site) on a phone is offered the app from their own
+ * store. Shown only once the admin has set the store addresses (Admin › Operations › App); a computer is never shown it.
+ */
+function GetApp() {
+  const { t } = useI18n();
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const store = storeOf(navigator.userAgent, navigator.maxTouchPoints);
+    if (!store) return;
+    api<{ iosUrl?: string; androidUrl?: string }>('/app-config').then(c => setUrl((store === 'ios' ? c.iosUrl : c.androidUrl) ?? '')).catch(() => {});
+  }, []);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer"
+      className="mb-4 flex items-center gap-3 rounded-2xl bg-card border border-line px-4 py-3 text-body text-ink hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]">
+      <Icon name="phone" className="w-5 h-5 text-green shrink-0" />
+      <span className="flex-1 min-w-0"><b className="block font-semibold">{t.getAppTitle}</b><span className="block text-caption text-muted">{t.getAppBody}</span></span>
+      <Icon name="chevron-end" className="w-4 h-4 text-muted shrink-0" />
+    </a>
+  );
+}
+
 function ChatArt() {
   return (
     <div className="relative w-full max-w-[340px] h-[200px] mb-10 [@media(max-height:760px)]:hidden">

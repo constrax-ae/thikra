@@ -1,7 +1,10 @@
 import { app } from '../app.ts';
 import { limited } from '../lib/helpers.ts';
 import { callHistory, iceServers } from '../lib/calls.ts';
-import { CLIENT, leavePoll, pollEvents, pollFrame } from '../lib/call-poll.ts';
+import { CLIENT, leavePoll, pollEvents, pollFrame, pollVisible, toPollClients } from '../lib/call-poll.ts';
+import { membership } from '../lib/helpers.ts';
+import { publish } from '../live.ts';
+import { all, one } from '../db.ts';
 
 // ---- voice calls (trial): the list of STUN/TURN servers a call needs ---------------------------------
 // Signalling itself is on the live socket (docs/LIVE-FRAMES.md). The TURN secret never leaves the server: only a username and credential valid for an hour.
@@ -30,6 +33,27 @@ app.get('/api/calls/events', async c => {
   if (!CLIENT.test(client)) return c.json({ error: 'invalid_request' }, 400);
   c.header('cache-control', 'no-store');
   return c.json({ events: await pollEvents(u.id, client, c.req.raw.signal) });
+});
+
+// ---- what the live socket carries, for a page without one (tamtim.com): "on screen" and "typing" ----------------
+// The answers (presence, typing) come back on GET /api/calls/events, the request such a page already keeps waiting.
+app.post('/api/live/frame', async c => {
+  const u = c.get('user');
+  const b = await c.req.json().catch(() => ({}));
+  const f = b.frame;
+  if (typeof b.client !== 'string' || !CLIENT.test(b.client) || typeof f !== 'object' || !f) return c.json({ error: 'invalid_request' }, 400);
+  if (f.t === 'visible') { pollVisible(u.id, b.client, f.on === true); return c.json({ ok: true }); }
+  if (f.t === 'typing') {
+    const circle = Number(f.circle);
+    if (!Number.isInteger(circle) || !membership(circle, u.id)) return c.json({ error: 'not_found' }, 404);
+    if (await limited(`typing:${u.id}`, 2, 1000)) return c.json({ ok: true });   // as on the socket: at most twice a second
+    const name = (one('SELECT name FROM users WHERE id = ?', u.id)?.name as string | undefined) ?? '';
+    const typing = { t: 'typing', circle, user: u.id, name, on: f.on !== false, kind: f.kind === 'voice' ? 'voice' : 'text' };
+    publish(circle, typing, undefined, u.id);   // pages with a socket
+    toPollClients(all('SELECT user_id FROM circle_members WHERE circle_id = ? AND request = 0 AND user_id != ?', circle, u.id).map(r => r.user_id as number), typing);
+    return c.json({ ok: true });
+  }
+  return c.json({ error: 'invalid_request' }, 400);
 });
 
 /** My call history, newest first (the Calls tab). */

@@ -5,6 +5,7 @@ import { NetImage } from './NetImage';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardEvents } from 'react-native-keyboard-controller';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
 import { useMotion } from './prefs';
@@ -829,7 +830,9 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
     const subs = Platform.OS === 'ios'
       ? [Keyboard.addListener('keyboardWillChangeFrame', e => to(screenH - e.endCoordinates.screenY, e.duration || 250)),
          Keyboard.addListener('keyboardWillHide', e => to(0, e.duration || 250))]
-      : [Keyboard.addListener('keyboardDidShow', e => to(e.endCoordinates.height, 120)), Keyboard.addListener('keyboardDidHide', () => to(0, 120))];
+      // Android: React Native's own keyboard events never reach a sheet (it is a window of its own), so the sheet stayed
+      // down and a PIN or a note typed in it was hidden behind the keyboard. The keyboard controller follows the sheet's window too.
+      : [KeyboardEvents.addListener('keyboardWillShow', e => to(e.height, e.duration || 200)), KeyboardEvents.addListener('keyboardWillHide', e => to(0, e.duration || 200))];
     return () => { subs.forEach(x => x.remove()); };
   }, [shown, kbLift]);
   if (!shown) return null;
@@ -948,7 +951,7 @@ export function ask(title: string, body: string, ok: string, cancel: string, onO
 }
 
 /** One choice in an Android drop-down menu. */
-export interface DropItem { label: string; onPress: () => void; danger?: boolean }
+export interface DropItem { label: string; onPress?: () => void; danger?: boolean; /** WhatsApp's "More ▸": the menu shows these in its place. */ more?: DropItem[] }
 
 /**
  * Android's overflow menu, as WhatsApp for Android opens its ⋮: a small card at the top corner, text-only rows, no dimming.
@@ -959,18 +962,23 @@ export function DropMenu({ open, onClose, items, top = 8 }: { open: boolean; onC
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const v = useRef(new Animated.Value(0)).current;
-  useEffect(() => { if (open) { v.setValue(0); Animated.timing(v, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(); } }, [open, v]);
+  const [sub, setSub] = useState<DropItem[] | null>(null);
+  useEffect(() => { if (open) { setSub(null); v.setValue(0); Animated.timing(v, { toValue: 1, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start(); } }, [open, v]);
   if (!open) return null;
-  const pick = (f: () => void) => { onClose(); setTimeout(f, 30); };
+  const pick = (it: DropItem) => {
+    if (it.more) { setSub(it.more); return; }
+    onClose(); if (it.onPress) setTimeout(it.onPress, 30);
+  };
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
       <Pressable accessibilityLabel={t.close} onPress={onClose} style={StyleSheet.absoluteFill} />
       <Animated.View style={[{ position: 'absolute', top: inset.top + top, end: 8, minWidth: 220, maxWidth: 300, paddingVertical: 8, borderRadius: 16,
         backgroundColor: p.menu, opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }, elevation(p, 3)]}>
-        {items.map(it => (
-          <Pressable key={it.label} onPress={() => pick(it.onPress)} accessibilityRole="menuitem" accessibilityLabel={it.label}
-            style={({ pressed }) => [{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 20 }, pressed && { backgroundColor: p.pressed }]}>
-            <Txt numberOfLines={1} style={{ fontSize: 16, color: it.danger ? p.danger : p.ink }}>{it.label}</Txt>
+        {(sub ?? items).map(it => (
+          <Pressable key={it.label} onPress={() => pick(it)} accessibilityRole="menuitem" accessibilityLabel={it.label}
+            style={({ pressed }) => [{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: 20 }, pressed && { backgroundColor: p.pressed }]}>
+            <Txt numberOfLines={1} style={{ flex: 1, fontSize: 16, color: it.danger ? p.danger : p.ink }}>{it.label}</Txt>
+            {!!it.more && <View style={{ transform: [{ rotate: isRtl ? '90deg' : '-90deg' }] }}><Icon name="chevron" size={16} color={p.muted} /></View>}
           </Pressable>
         ))}
       </Animated.View>

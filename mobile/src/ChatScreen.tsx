@@ -29,7 +29,7 @@ import { firstLink } from '../../core/links';
 import { beginShare } from './livelocation';
 import { Recorder, readVoiceDraft, type VoiceDraft } from './Recorder';
 import { Archive } from './Archive';
-import { ChatInfo, infoTitle, type InfoPage } from './ChatInfo';
+import { ChatInfo, clearChatAsk, exportChatNow, infoTitle, type InfoPage } from './ChatInfo';
 import { live } from './live';
 import { E2eeError, NetError, e2eeProblem, getE2ee, keptReader, onChatChange, openDirect, useE2ee } from './e2ee';
 import { hideLocked } from '../../core/e2ee-device/view';
@@ -258,6 +258,10 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const { unlocked: unlockedNow } = useChatLock();
   const [gate, setGate] = useState<null | 'lock' | 'open'>(null);
   const lockedHere = !!(detail?.locked ?? chat.locked);
+  // The chat locked again while it was on screen (the app went to the background, or came back after a while): Face ID /
+  // the PIN is asked straight away, as WhatsApp does; giving up goes back to the list.
+  const hidden = lockedHere && !unlockedNow;
+  useEffect(() => { if (hidden) { Keyboard.dismiss(); setGate(g => g ?? 'open'); } }, [hidden]);
   async function setLocked(lock: boolean, quiet = false) {
     try { await api(`/circles/${chat.id}/prefs`, { method: 'PATCH', body: { locked: lock } }); await loadDetail(); if (!quiet) toast(lock ? t.priv.lockChat : t.priv.unlockChat); }
     catch { toast(t.failed); }
@@ -285,6 +289,10 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Msg[]>([]);
+  // Android, as WhatsApp: searching turns the header into the search box, and the words found are marked in the chat itself
+  // (∧ ∨ go from one to the next) instead of a list of results under it. `found` is what was searched for once asked.
+  const [found, setFound] = useState('');
+  const [hit, setHit] = useState(0);
   const [looking, setLooking] = useState(false);   // a search is on its way: no "nothing matches" yet
   const [failed, setFailed] = useState(false);
   const [pins, setPins] = useState<Msg[]>([]);
@@ -522,7 +530,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
     attachments: job.files.map((f, i) => ({ id: -2000 - k * 10 - i, kind: f.isFile ? 'file' : f.isVideo ? 'video' : 'image', name: f.name, w: f.w, h: f.h, thumb: null, localUri: f.isFile ? undefined : f.path })),
   }) as Msg; }), [queued, msgs, me.id, me.name]);
   const queuedState = (cid?: string) => { const q = cid ? queued.find(x => x.job.cid === cid) : undefined; return q && !q.job.sentId ? { progress: q.progress, waiting: q.waiting, failed: !!q.job.failed, cancel: () => { void discardUpload(q.job.cid); }, retry: () => retryUpload(q.job.cid) } : undefined; };
-  const shown = useMemo(() => [...msgs.map(m => withLocalPictures(starredIds.has(m.id) !== !!m.starred ? { ...m, starred: starredIds.has(m.id) } : m)), ...waiting, ...(uploadingMsg && !queuedMsgs.some(q => q.cid === uploadingMsg.cid) ? [uploadingMsg] : []), ...queuedMsgs, ...cardMsgs], [msgs, waiting, uploadingMsg, queuedMsgs, cardMsgs, starredIds]);
+  // A disappearing message leaves the chat when its time comes (as WhatsApp's): the server wipes it within a minute and
+  // marks it expired; until that arrives, one whose time has passed is already left out here.
+  const shown = useMemo(() => [...msgs.filter(m => !m.expired && !(m.expiresAt && toDate(m.expiresAt).getTime() <= Date.now())).map(m => withLocalPictures(starredIds.has(m.id) !== !!m.starred ? { ...m, starred: starredIds.has(m.id) } : m)), ...waiting, ...(uploadingMsg && !queuedMsgs.some(q => q.cid === uploadingMsg.cid) ? [uploadingMsg] : []), ...queuedMsgs, ...cardMsgs], [msgs, waiting, uploadingMsg, queuedMsgs, cardMsgs, starredIds]);
   // The "N unread messages" line where the person stopped (the web's unreadMark). Fixed at the count the chat was opened with,
   // so it stays put while they read on; only other people's messages count, and with nothing older loaded there is no line.
   const openedUnread = useRef(chat.unread ?? 0);
@@ -719,8 +729,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   // message instead of scrolling to it.
   const [aiming, setAiming] = useState(!!focusId);
   useEffect(() => { if (!aiming) return; const tm = setTimeout(() => setAiming(false), 2500); return () => clearTimeout(tm); }, [aiming]);   // never left hidden
-  const jumpTo = (id: number, instant = false) => {
-    setSearching(false); setQuery('');
+  const jumpTo = (id: number, instant = false, keepSearch = false) => {
+    if (!keepSearch) { setSearching(false); setQuery(''); setFound(''); }
     const index = rev.findIndex(m => m.id === id);
     if (index < 0) { setAiming(false); return; }
     aim.current = { index, tries: 0, instant };
@@ -785,6 +795,21 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const sameBlock = (a?: Msg, b?: Msg) =>
     !!a && !!b && a.kind !== 'system' && b.kind !== 'system' && a.userId === b.userId &&
     Math.abs(toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime()) < 5 * 60_000;
+  // Android's search, as WhatsApp's: the newest match first, ∧ to older ones and ∨ back; the back key ends it.
+  const finding = !ios && searching && !starredOnly && tab === 'chat';
+  const hits = useMemo(() => (found ? results.filter(r => rev.some(m => m.id === r.id)) : []), [found, results, rev]);
+  const closeFind = () => { setSearching(false); setQuery(''); setFound(''); setHit(0); };
+  const stepFind = (by: number) => { if (hits.length) setHit(i => Math.max(0, Math.min(hits.length - 1, i + by))); };
+  useEffect(() => {
+    if (!finding || !found || looking) return;
+    const h = hits[hit];
+    if (h) jumpTo(h.id, false, true); else if (!hits.length) toast(t.chatNoMatch);
+  }, [finding, found, hit, looking, hits.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!finding) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { closeFind(); return true; });
+    return () => sub.remove();
+  }, [finding]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dayKey = (m?: Msg) => (m ? toDate(m.createdAt).toDateString() : '');
 
   return (
@@ -803,6 +828,17 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                 if (await askConfirm({ title: t.pick.delAll, body: '', ok: t.pick.delAll, danger: true })) await bulk(x => (enc ? getE2ee()!.remove(chat.id, x.id) : api(`/messages/${x.id}`, { method: 'DELETE' })));
               }} />
             )}
+          </View>
+        ) : finding ? (
+          <View style={{ minHeight: 56, justifyContent: 'center', paddingHorizontal: space.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, backgroundColor: p.fill, paddingHorizontal: 4 }}>
+              <IconButton size={40} name="arrow-back" label={t.back} onPress={closeFind} />
+              <TextInput autoFocus value={query} onChangeText={v => { setQuery(v); setFound(''); }} placeholder={t.findPh} placeholderTextColor={p.muted}
+                returnKeyType="search" onSubmitEditing={() => { const q = query.trim(); if (q) { setFound(q); setHit(0); Keyboard.dismiss(); } }}
+                style={{ flex: 1, fontSize: 17, ...font.regular, color: p.ink, paddingVertical: 0, textAlign: isRtl ? 'right' : 'left' }} />
+              <IconButton size={40} name="chevron-up" label={t.olderMatch} onPress={() => stepFind(1)} />
+              <IconButton size={40} name="chevron-down" label={t.newerMatch} onPress={() => stepFind(-1)} />
+            </View>
           </View>
         ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
@@ -840,13 +876,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
               // little short and cut the line although the space was there.
               <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{presenceLine}</Txt>))
               : !!subtitle && <Txt color="muted" numberOfLines={1} style={{ alignSelf: 'stretch', fontSize: Math.round(12.5 * hk * 2) / 2, lineHeight: Math.round(16 * hk) }}>{subtitle}</Txt>}
-            {!!detail?.disappearSeconds && !typingNow && (
-              // Disappearing messages are on: said under the name, as the web's badge does.
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Icon name="clock" size={11} color={p.muted} />
-                <Txt size="caption" color="muted" numberOfLines={1}>{detail.disappearSeconds >= 7776000 ? t.priv.d90 : detail.disappearSeconds >= 604800 ? t.priv.d7 : t.priv.d1}</Txt>
-              </View>
-            )}
+            {/* Disappearing messages are not said under the name (as WhatsApp): the line is last seen only. The timer shows in
+                chat info and in the notice in the chat. */}
           </View>
           </Pressable>
           )}
@@ -899,7 +930,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         <Archive chat={chat} detail={detail} />
       ) : (
         <>
-          {searching && (
+          {searching && !finding && (
             <View style={{ backgroundColor: p.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line, padding: space.md, gap: space.sm, maxHeight: 280 }}>
               <View style={s.searchBox}>
                 <Icon name="search" size={18} color={p.muted} />
@@ -1029,7 +1060,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         </View>
                       )}
                       <View style={kind !== 'direct' && m.userId !== me.id ? { flex: 1 } : undefined}>
-                      <Bubble glow={m.id === flash}
+                      <Bubble glow={m.id === flash} mark={finding && found ? found : undefined}
                         msg={m} mine={m.userId === me.id} dark={dark} p={p} meId={me.id} members={members}
                         showAuthor={newDay || !sameBlock(prev, m)} lastOfBlock={!sameBlock(m, next) || dayKey(next) !== dayKey(m)}
                         isGroup={kind !== 'direct'} onLongPress={bubbleLongPress}
@@ -1081,7 +1112,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             </View>
           )}
 
-          {isRequest ? (
+          {finding ? <View style={{ height: inset.bottom + 6 }} /> : isRequest ? (
             // A message request: the answers stand in for the box (they do not see you read it until you accept).
             <View style={{ paddingBottom: inset.bottom }}>
               <RequestBar circleId={chat.id} encrypted={enc}
@@ -1156,7 +1187,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
             )}
           </Reanimated.View>
           {sharing && !recording && (
-            <SharePanel height={restPad + 300} enc={enc} onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }} onEmoji={e => setText(v => v + e)} />
+            <SharePanel height={restPad + 300} bottom={ios ? 0 : restPad} enc={enc} onSticker={(pack, id) => { void sendCard({ type: 'sticker', pack, id }); }} onGif={id => { void sendCard({ type: 'gif', id }); }} onEmoji={e => setText(v => v + e)} />
           )}
           {/* Android (current WhatsApp): a sheet under the box, in the keyboard's place, as on the iPhone. */}
           {!ios && attachOpen && !recording && (
@@ -1191,14 +1222,21 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       <InfoSheet msg={infoFor} onClose={() => setInfoFor(null)} />
       <ChatSecuritySheet open={security} onClose={() => setSecurity(false)} circle={detail} meId={me.id} encrypted={enc} />
       {/* ⋯: the few things wanted often, each a shortcut into the info pages. */}
+      {/* WhatsApp for Android's ⋮: the often-wanted first, the rest under More ▸ (media, report, block, clear, export). */}
       {Platform.OS === 'android' && <DropMenu open={options} onClose={() => setOptions(false)} items={[
-        { label: infoTitle('home', kind), onPress: () => openInfo() },
+        { label: kind === 'direct' ? t.viewContact : infoTitle('home', kind), onPress: () => openInfo() },
         { label: t.searchInChat, onPress: () => setSearching(true) },
         ...(kind === 'circle' ? [{ label: t.archiveTab, onPress: () => setTab('archive') }] : []),
-        { label: t.infoMedia, onPress: () => openInfo('media') },
-        { label: t.infoNotifications, onPress: () => openInfo('notify') },
+        { label: t.muteNotifications, onPress: () => openInfo('notify') },
         ...(kind !== 'circle' ? [{ label: t.priv.disappearing, onPress: () => openInfo('timer') }] : []),
         { label: t.priv.wallpaper, onPress: () => openInfo('wallpaper') },
+        { label: t.moreActions, more: [
+          { label: t.mediaLinksDocs, onPress: () => openInfo('media') },
+          { label: t.priv.reportHead, onPress: () => openInfo('report') },
+          ...(other ? [{ label: blocked ? t.unblock : t.block, onPress: toggleBlock }] : []),
+          { label: t.clearChat, onPress: () => { void clearChatAsk(chat.id, () => { void reload(); toast(t.priv.clearHistory); }); } },
+          { label: t.priv.exportHead, onPress: () => { void exportChatNow(chat.id, detail?.name ?? chat.name, me.id); } },
+        ] },
       ]} />}
       <Sheet open={options && Platform.OS !== 'android'} onClose={() => setOptions(false)}>
         <View style={{ paddingBottom: space.sm }}>
@@ -1215,8 +1253,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       <LockGate open={gate !== null} onClose={() => { if (gate === 'open') onBack(); setGate(null); }}
         onDone={() => { const g = gate; setGate(null); if (g === 'lock') void setLocked(true); }} />
       {/* A locked chat that is not unlocked on this phone (opened from a link or a notification): nothing shows until Face ID / the PIN. */}
-      {lockedHere && !unlockedNow && gate === null && (
-        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl }}>
+      {hidden && (
+        // Over everything, the header too: nothing of the chat (its name, last seen, call or menu) shows or can be pressed.
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50, elevation: 50, backgroundColor: p.paper, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl }}>
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={28} color={p.onBrand} /></View>
           <Txt size="title" weight="medium">{t.priv.lockedChats}</Txt>
           <Button label={t.priv.pinOpen} onPress={() => setGate('open')} style={{ alignSelf: 'stretch' }} />

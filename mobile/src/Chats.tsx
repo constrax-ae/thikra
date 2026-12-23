@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { BackHandler, FlatList, Keyboard, LayoutAnimation, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { FadeIn as FadeInAnim, FadeOut as FadeOutAnim } from 'react-native-reanimated';
 import { Text, TextInput } from './Text';
@@ -81,6 +81,10 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
   // The chosen text size reaches the list too: names, last lines and times (QA #39), not only the bubbles.
   const k = textScale(usePrefs().textSize);
   const swipe = useRef<SwipeableMethods>(null);
+  const pressFrom = useRef<{ x: number; y: number } | null>(null);
+  // A row that leaves the list while swiped open (archived from its own swipe, the list reloaded) is no longer the open one,
+  // or the next tap would only "close" it and not open the chat.
+  useEffect(() => () => { if (openRow?.ref === swipe) openRow = null; }, []);
   const onOpen = (x: Chat) => { if (!closeOpenRow()) openChat(x); };
   const unread = c.unread > 0 || !!c.markedUnread;
   const callLine = useCallIn(c.id);
@@ -99,7 +103,11 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
   const mineLast = (c.lastKind || (enc && dp)) && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
   const iconKind = !!kind && !!KIND_ICON[kind];
   const row = (
-    <Pressable onPress={() => onOpen(c)} onLongPress={() => onMenu(c)} delayLongPress={320}
+    // A finger dragged sideways across the row is not a tap: without this, a swipe on Android (where rows have no swipe
+    // actions) still opened the chat when let go, which WhatsApp never does.
+    <Pressable onPressIn={e => { pressFrom.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }; }}
+      onPress={e => { const f = pressFrom.current; if (f && Math.hypot(e.nativeEvent.pageX - f.x, e.nativeEvent.pageY - f.y) > 12) return; onOpen(c); }}
+      onLongPress={() => onMenu(c)} delayLongPress={320}
       accessibilityRole="button" accessibilityLabel={c.name} accessibilityHint={unread ? `${c.unread}` : undefined}
       accessibilityActions={[{ name: 'longpress', label: t.moreActions }]} onAccessibilityAction={() => onMenu(c)}
       accessibilityState={selected ? { selected: true } : undefined}
@@ -203,7 +211,7 @@ function BarIcon({ icon, label, onPress }: { icon: IconName; label: string; onPr
 }
 
 /** A chat's picture: the person's, the group's, or their initial. Always round, as in WhatsApp. */
-function ChatFace({ c, size }: { c: Chat; size: number }) {
+export function ChatFace({ c, size }: { c: Chat; size: number }) {
   return <Avatar name={c.name} kind={c.kind} round size={size}
     photo={c.kind === 'direct' ? (c.peerId ? avatarSource(c.peerId, c.peerAvatarAt) : undefined) : c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined} />;
 }
@@ -471,7 +479,10 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
   }, [searchingNow]);
   const picked = (list ?? []).filter(c => sel.includes(c.id));
   const onAll = (body: object | ((c: Chat) => object)) => { const cs = picked; setSel([]); setSelecting(false); cs.forEach(c => { void pref(c, typeof body === 'function' ? body(c) : body); }); };
-  const leave = (to: 'group' | 'circle' | 'broadcast' | 'join') => { setMore(false); openNewChat(to); };
+  // The next screen opens once the menu is gone: opening it (and the broadcast sheet on it) while this sheet was still
+  // closing left the menu stuck on top of everything, taking every tap (iOS shows one sheet at a time).
+  const goNext = useRef<null | (() => void)>(null);
+  const leave = (to: 'group' | 'circle' | 'broadcast' | 'join') => { goNext.current = () => openNewChat(to); setMore(false); };
   // Read all (WhatsApp's ⋯ menu, QA #32): every unread chat marked read at its newest message (the server stops at the newest).
   const readAll = async (only?: Chat[]) => {
     setMore(false);
@@ -625,6 +636,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
       )}
     </Pressable>
   );
+  // Calls (TAM-08): the call history, as WhatsApp's Calls; Tamtim's tabs are full, so it opens from here.
   const header = (
     <View style={{ gap: space.md, paddingBottom: space.xs }}>
       {/* WhatsApp's two headings: on the iPhone the buttons sit above a large title, on Android the app's name is the title. */}
@@ -850,7 +862,7 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         { label: t.readAll, onPress: () => { void readAll(); } },
         { label: t.settingsTab, onPress: openSettings },
       ]} />}
-      <Sheet open={more && ios} onClose={() => setMore(false)}>
+      <Sheet open={more && ios} onClose={() => setMore(false)} onClosed={() => { const f = goNext.current; goNext.current = null; f?.(); }}>
         <MenuGroup>
           <MenuItem icon="group" label={t.newGroup} onPress={() => leave('group')} />
           <MenuItem icon="home" label={t.newFamilyCircle} onPress={() => leave('circle')} />

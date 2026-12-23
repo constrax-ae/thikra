@@ -211,6 +211,9 @@ function Find({ value, onChange }: { value: string; onChange: (v: string) => voi
 
 const ios = Platform.OS !== 'android';
 type Someone = { id: number; name: string; avatarAt: string | null; e164?: string; chatId: number | null; second: string };
+type Entry = Someone | Unknown;
+type Section = { title: string; data: Entry[]; invite?: boolean };
+const isSomeone = (x: Entry): x is Someone => 'chatId' in x;
 /** Where the page may be opened: on the list, or straight on one of the ways to start something. */
 /** The A–Z strip at the side of an iPhone contact list. Touching it, or sliding along it, picks a letter. */
 function LetterIndex({ letters, onPick }: { letters: string[]; onPick: (i: number) => void }) {
@@ -356,8 +359,11 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
     for (const x of mine) { const l = letterOf(x.name); if (out.length && out[out.length - 1].title === l) out[out.length - 1].data.push(x); else out.push({ title: l, data: [x] }); }
     return out;
   }, [mine]);
-  const listRef = useRef<SectionList<Someone, { title: string; data: Someone[] }>>(null);
-  const [inviteN, setInviteN] = useState(INVITE_STEP);
+  // The people not on Tamtim are the list's last section, drawn like the rest as they scroll in (QA #93). They were drawn
+  // all at once under the list, 150 more each time its end came near, and a quick scroll through a big address book held
+  // the Oppo for ten seconds until Android closed the app.
+  const sections = useMemo<Section[]>(() => (view === 'list' && rest.length ? [...letters, { title: t.contacts.others, data: rest, invite: true }] : letters), [letters, rest, view]);
+  const listRef = useRef<SectionList<Entry, Section>>(null);
   const picking = view === 'people';
   const title = view === 'list' ? t.newChatTitle : view === 'number' ? t.newChat : view === 'join' ? t.joinWithInvite : kind === 'group' ? t.newGroup : t.newFamilyCircle;
   const pill = { minHeight: 50, borderRadius: 25 };
@@ -396,8 +402,7 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
           <View style={{ flex: 1 }}>
           <SectionList ref={listRef}
             onScrollToIndexFailed={e => listRef.current?.getScrollResponder()?.scrollTo({ y: e.averageItemLength * e.index, animated: false })}
-            sections={letters} keyExtractor={x => String(x.id)} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-            onEndReached={() => setInviteN(n => n + INVITE_STEP)} onEndReachedThreshold={1.5}
+            sections={sections} keyExtractor={x => (isSomeone(x) ? String(x.id) : `+${x.e164}`)} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
             contentContainerStyle={{ paddingBottom: inset.bottom + space.xl }}
             ListHeaderComponent={
               <>
@@ -413,8 +418,11 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                 {mine.length > 0 && !q && <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.lg }}>{t.contacts.onTamtim}</Txt>}
               </>
             }
-            renderSectionHeader={({ section }) => <Txt weight="medium" style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 2 }}>{section.title}</Txt>}
-            renderItem={({ item }) => picking
+            renderSectionHeader={({ section }) => section.invite
+              ? <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: 2 }}>{section.title}</Txt>
+              : <Txt weight="medium" style={{ fontSize: 13.5, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 2 }}>{section.title}</Txt>}
+            renderItem={({ item }) => !isSomeone(item) ? <InviteRow person={item} text={inviteText} />
+              : picking
               ? <KnownRow person={item} second={item.second} onPress={() => toggle(item)} right={<Tick on={chosen.some(x => x.id === item.id)} />} />
               : <KnownRow person={item} second={item.second} onPress={() => { void open(item); }} />}
             ListFooterComponent={
@@ -422,12 +430,6 @@ export function NewChat({ start = 'list', onBack }: { start?: StartAt; onBack: (
                 {phase !== 'ready' && <Gate phase={phase} onRetry={retry} />}
                 {phase === 'ready' && !q && rows.length === 0 && <Muted style={{ textAlign: 'center', padding: space.xl, lineHeight: 20 }}>{t.contacts.noneTitle}</Muted>}
                 {!!q && mine.length === 0 && (picking || rest.length === 0) && !typed && <Muted style={{ textAlign: 'center', padding: space.xl }}>{t.contacts.searchNone}</Muted>}
-                {view === 'list' && rest.length > 0 && (
-                  <>
-                    <Txt weight="medium" style={{ fontSize: 14, color: p.muted, paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: 2 }}>{t.contacts.others}</Txt>
-                    {rest.slice(0, inviteN).map(x => <InviteRow key={x.e164} person={x} text={inviteText} />)}
-                  </>
-                )}
                 {phase === 'ready' && view === 'list' && <Muted style={{ fontSize: 12.5, lineHeight: 17, padding: space.lg }}>{t.contacts.privacy}</Muted>}
               </>
             } />

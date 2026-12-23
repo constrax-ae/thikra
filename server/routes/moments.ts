@@ -1,6 +1,7 @@
 import { isAdts } from '../../core/aac-join.ts';
 import { AUDIO_ALIAS, AUDIO_MIME, MAX_AUDIO, afterMessage, blockedInDirect, cleanWaveform, isFile, clampPage, messagesAfter, messagesBefore, messagesChanged, messagesSince, sendText } from '../lib/moments.ts';
 import { analyze } from '../lib/messages.ts';
+import { voiceToReminder } from '../lib/voiceText.ts';
 import { announce, circleAccess, forOldApps, insertMessage, isFrozen, mayPost } from '../lib/helpers.ts';
 import { app } from '../app.ts';
 import { blobs } from '../storage.ts';
@@ -90,6 +91,8 @@ app.post('/api/circles/:id/voice', async c => {
   if (transcript) {
     analyze(a.circleId, messageId, transcript);
     afterMessage(a.circleId, a.user.id, transcript, messageId);
+  } else if (!once) {
+    void voiceToReminder(a.circleId, a.user.id, messageId, bytes, mime, durationMs);   // written out by the server, then read for a time (TAM-03)
   }
   return c.json({ id: messageId, seq: sent.seq }, 201);
 });

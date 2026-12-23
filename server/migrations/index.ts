@@ -45,6 +45,7 @@ import { chatDeleted } from './0043_chat_deleted.ts';
 import { statusMore } from './0044_status_more.ts';
 import { remindersCalls } from './0045_reminders_calls.ts';
 import { voip } from './0046_voip.ts';
+import { dailySummary } from './0047_daily_summary.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -99,6 +100,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 44, name: 'status_more', up: statusMore, transactional: false },   // rebuilds statuses with foreign keys off (it manages its own transaction)
   { version: 45, name: 'reminders_calls', up: remindersCalls },
   { version: 46, name: 'voip', up: voip },
+  { version: 47, name: 'daily_summary', up: dailySummary },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

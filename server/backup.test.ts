@@ -113,3 +113,25 @@ test('admin endpoints: back up now, list, verify; members cannot', async () => {
   const rep = await j(admin, `/api/admin/backups/${info.id}/verify`, 'POST', {});
   assert.equal(rep.ok, true, rep.problems?.join());
 });
+
+test('profile photos, wallpapers and voice notes are in the backup too, and come back on restore (found in the 23 Dec restore drill)', async () => {
+  const { blobs } = await import('./storage.ts');
+  const { run } = await import('./db.ts');
+  await login('Photo');
+  const me = one('SELECT id FROM users ORDER BY id DESC LIMIT 1')!.id as number;
+  const put = async (tag: string) => {
+    const { hash, size } = await blobs.put(Buffer.from(`bytes of ${tag} ${Date.now()}`));
+    run('INSERT OR IGNORE INTO blobs (hash, size) VALUES (?, ?)', hash, size);
+    return hash;
+  };
+  const avatar = await put('avatar'), wall = await put('wallpaper');
+  run('UPDATE users SET avatar_hash = ? WHERE id = ?', avatar, me);
+  run("INSERT INTO wallpapers (user_id, blob_hash, mime) VALUES (?, ?, 'image/jpeg')", me, wall);
+  const m = await createBackup();
+  assert.ok(m.blobs.some(b => b.hash === avatar), 'the profile photo is backed up');
+  assert.ok(m.blobs.some(b => b.hash === wall), 'the wallpaper is backed up');
+  assert.equal((await verifyBackup(m.id)).ok, true);
+  const target = join(work, 'restored-photos');
+  await restoreBackup(m.id, target);
+  for (const h of [avatar, wall]) assert.ok(existsSync(join(target, 'blobs', h.slice(0, 2), h.slice(2, 4), h)), 'restored');
+});

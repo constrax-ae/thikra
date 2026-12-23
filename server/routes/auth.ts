@@ -1,5 +1,5 @@
 import { ADMIN_PHONES, REGION, app, devMode } from '../app.ts';
-import { checkOtp, issueOtp } from '../lib/auth.ts';
+import { checkOtp, codeChannel, issueOtp } from '../lib/auth.ts';
 import { normPhone } from '../lib/helpers.ts';
 import { one, run } from '../db.ts';
 import { isBanned, suspension } from '../lib/admin.ts';
@@ -16,7 +16,7 @@ app.post('/api/auth/request', async c => {
   if (!known && !flag('signups_open')) return c.json({ error: 'signups_closed' }, 403);   // before any SMS is paid for
   const r = await issueOtp(c, phone, wanted);
   if (!r.ok) return c.json({ error: r.error }, r.status);
-  return c.json({ ok: true, newUser: !known, ...(r.devCode ? { devCode: r.devCode } : {}) });
+  return c.json({ ok: true, newUser: !known, channel: codeChannel(), ...(r.devCode ? { devCode: r.devCode } : {}) });
 });
 app.post('/api/auth/verify', async c => {
   const body = await c.req.json().catch(() => ({}));

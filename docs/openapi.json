@@ -8666,6 +8666,35 @@
     }
    }
   },
+  "/api/live/frame": {
+   "post": {
+    "tags": [
+     "live"
+    ],
+    "summary": "POST /api/live/frame",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/calls/history": {
    "get": {
     "tags": [
@@ -13741,6 +13770,35 @@
      "reminders"
     ],
     "summary": "POST /api/reminders/suggestions",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/reminders/summary": {
+   "post": {
+    "tags": [
+     "reminders"
+    ],
+    "summary": "POST /api/reminders/summary",
     "parameters": [],
     "responses": {
      "200": {

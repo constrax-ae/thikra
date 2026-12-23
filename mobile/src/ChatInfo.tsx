@@ -13,6 +13,7 @@ import { GroupFace, GroupRules } from './Groups';
 import { ReportPage, WallpaperPage } from './ChatOptions';
 import { Viewer, type ViewerItem } from './Viewer';
 import { exportChat } from './exportChat';
+import { MediaAll } from './MediaAll';
 import { askConfirm, toast } from './feedback';
 import { iso, isRtl, lang, t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -21,14 +22,29 @@ import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
 import { AppSwitch, Avatar, BandGroups, ChoiceRows, Group, Muted, bandColor, Picker, Row, Segmented, SettingsSkeleton, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 
 export type InfoPage = 'home' | 'media' | 'notify' | 'wallpaper' | 'timer' | 'permissions' | 'invite' | 'add' | 'agent' | 'people' | 'storage' | 'report';
-interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null }
+interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null; createdAt?: string; author?: string | null }
 interface Common { id: number; kind: 'circle' | 'group'; name: string; photo: number | null; members: number }
 const ios = Platform.OS !== 'android';
 const TIMERS: Array<[number | null, 'off' | 'd1' | 'd7' | 'd90']> = [[null, 'off'], [86400, 'd1'], [604800, 'd7'], [7776000, 'd90']];
 
 /** The words over each page. */
+/** Clear chat (hidden for me alone), after asking: from the info page and from the chat's ⋮ › More. */
+export async function clearChatAsk(circleId: number, onCleared: () => void): Promise<void> {
+  if (!(await askConfirm({ title: t.priv.clearHead, body: t.priv.clearConfirm, ok: t.priv.clearHistory, danger: true }))) return;
+  try { await api(`/circles/${circleId}/clear`, { body: {} }); onCleared(); } catch { toast(t.failed); }
+}
+
+/** WhatsApp's Export chat: the conversation as a .txt (files named, not included), handed to the share sheet. */
+export async function exportChatNow(circleId: number, name: string, meId: number): Promise<void> {
+  try {
+    const w = { you: t.you, deleted: t.priv.exportDeleted, photo: t.priv.exportPhoto, video: t.priv.exportVideo, voice: t.priv.exportVoice,
+      file: t.priv.exportDoc, omitted: t.priv.exportOmitted, location: t.priv.exportLocation, contact: t.priv.exportContact, poll: t.priv.exportPoll };
+    if (!(await exportChat(circleId, t.priv.exportFile.replace('{name}', name), meId, w))) toast(t.priv.exportEmpty);
+  } catch (e) { console.warn('[export chat]', e); toast(t.failed); }
+}
+
 export function infoTitle(page: InfoPage, kind: Chat['kind']): string {
-  return ({ home: kind === 'direct' ? t.contactInfo : kind === 'group' ? t.groupInfo : t.circleInfo, media: t.infoMedia, notify: t.infoNotifications, wallpaper: t.priv.wallpaper, timer: t.priv.disappearing,
+  return ({ home: kind === 'direct' ? t.contactInfo : kind === 'group' ? t.groupInfo : t.circleInfo, media: Platform.OS === 'android' ? t.allMedia : t.infoMedia, notify: t.infoNotifications, wallpaper: t.priv.wallpaper, timer: t.priv.disappearing,
     permissions: t.groupPermissions, invite: t.infoInvite, add: t.contacts.addHead, agent: t.agentMode, people: t.peopleTitle, storage: t.rowStorage, report: t.priv.reportHead })[page];
 }
 
@@ -79,20 +95,11 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
     try { await api(`/circles/${chat.id}/members/${uid}`, { method: 'DELETE' }); if (uid === me.id) onLeft?.(); else reload(); }
     catch (e) { Alert.alert((e as { code?: string })?.code === 'owner_cannot_leave' ? t.ownerCannotLeave : t.failed); }
   }
-  async function clear() {
-    if (!(await askConfirm({ title: t.priv.clearHead, body: t.priv.clearConfirm, ok: t.priv.clearHistory, danger: true }))) return;
-    try { await api(`/circles/${chat.id}/clear`, { body: {} }); onCleared(); } catch { oops(); }
-  }
-  // WhatsApp's Export chat: the conversation as a .txt (files named, not included), handed to the share sheet.
+  const clear = () => clearChatAsk(chat.id, onCleared);
   async function exportIt() {
     if (exporting) return;
     setExporting(true);
-    try {
-      const w = { you: t.you, deleted: t.priv.exportDeleted, photo: t.priv.exportPhoto, video: t.priv.exportVideo, voice: t.priv.exportVoice,
-        file: t.priv.exportDoc, omitted: t.priv.exportOmitted, location: t.priv.exportLocation, contact: t.priv.exportContact, poll: t.priv.exportPoll };
-      if (!(await exportChat(chat.id, t.priv.exportFile.replace('{name}', d.name), me.id, w))) toast(t.priv.exportEmpty);
-    } catch (e) { console.warn('[export chat]', e); oops(); }
-    finally { setExporting(false); }
+    try { await exportChatNow(chat.id, d.name, me.id); } finally { setExporting(false); }
   }
   const photo = other ? avatarSource(other.id, other.avatarAt) : undefined;
   const shown = chat.encrypted ? encMedia?.length ?? 0 : media?.length ?? 0;
@@ -175,7 +182,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       )}
 
       <Group>
-        <Row icon="image" label={t.infoMedia} value={shown ? String(shown) : undefined} onPress={() => setPage('media')} />
+        <Row icon="image" label={Platform.OS === 'android' ? t.mediaLinksDocs : t.infoMedia} value={shown ? String(shown) : undefined} onPress={() => setPage('media')} />
         <Row icon="star" label={t.rowStarred} onPress={onStarred} />
       </Group>
 
@@ -234,9 +241,10 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       {d.kind === 'group' && d.role === 'owner' && <ConvertCard circleId={chat.id} onDone={reload} />}
 
       <Group>
-        <Row action label={prefs.favourite ? t.removeFavourite : t.addFavourite} onPress={() => { void pref({ favourite: !prefs.favourite }); }} />
-        <Row action label={t.priv.exportHead} onPress={() => { void exportIt(); }} />
-        <Row danger label={t.priv.clearHead} onPress={() => { void clear(); }} />
+        {/* Each with its icon, in line with Block and Report below (they were bare green and red words further left), as in WhatsApp. */}
+        <Row icon={prefs.favourite ? 'heart-fill' : 'heart'} label={prefs.favourite ? t.removeFavourite : t.addFavourite} onPress={() => { void pref({ favourite: !prefs.favourite }); }} />
+        <Row icon="upload" label={t.priv.exportHead} onPress={() => { void exportIt(); }} />
+        <Row danger icon="trash" label={t.priv.clearHead} onPress={() => { void clear(); }} />
       </Group>
       <Group>
         {other && onBlock && <Row danger icon="ban" label={`${blocked ? t.unblock : t.block} ${iso(d.name)}`} onPress={onBlock} />}
@@ -250,7 +258,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 
   const pages: Record<InfoPage, () => ReactNode> = {
     home,
-    media: () => <MediaPage chat={chat} media={media} encMedia={encMedia} />,
+    media: () => (Platform.OS === 'android' && !chat.encrypted ? <MediaAll media={media} /> : <MediaPage chat={chat} media={media} encMedia={encMedia} />),
     notify: () => (
       <>
         <Group note={t.infoNotifNote}><Row icon={prefs.muted ? 'mute' : 'bell'} label={t.infoMute} value={prefs.muted ? t.infoMuted : t.infoNotMuted} onPress={() => (prefs.muted ? void pref({ muted: false }) : setMuting(true))} /></Group>

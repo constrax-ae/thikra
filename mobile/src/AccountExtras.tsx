@@ -158,7 +158,7 @@ export function PushCard() {
   return (
     <Group>
       {state === 'on' || state === 'off'
-        ? <ToggleRow label={t.pushToggle} note={note} value={state === 'on'} onChange={v => { if (!busy) void run(v ? enablePush : disablePush); }} />
+        ? <ToggleRow label={t.pushToggle} note={note} value={state === 'on'} onChange={v => { if (!busy) void run(v ? enablePush : () => disablePush(true)); }} />
         : state === 'denied'
           ? <Row icon="gear" label={t.openSettings} sub={note} onPress={() => { void Linking.openSettings(); }} />
           : <Muted style={{ padding: space.lg, lineHeight: 19 }}>{note}</Muted>}

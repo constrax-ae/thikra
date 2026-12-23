@@ -104,7 +104,13 @@ test('maintenance makes the app read-only (HTTP and live), keeps staff and suppo
   const frames: any[] = [];
   ws.on('message', d => frames.push(JSON.parse(String(d))));
   await new Promise<void>(r => ws.once('open', () => r()));
-  const wsSend = async (cmid: string) => { ws.send(JSON.stringify({ t: 'send', circle, client_msg_id: cmid, body: 'hi' })); await new Promise(r => setTimeout(r, 200)); return frames.filter(f => f.client_msg_id === cmid).pop(); };
+  // Waits for the server's answer to THIS send (a new frame for the id), not a fixed time: a busy machine may take longer than 200 ms.
+  const wsSend = async (cmid: string) => {
+    const before = frames.filter(f => f.client_msg_id === cmid).length;
+    ws.send(JSON.stringify({ t: 'send', circle, client_msg_id: cmid, body: 'hi' }));
+    for (const end = Date.now() + 10_000; Date.now() < end && frames.filter(f => f.client_msg_id === cmid).length === before;) await new Promise(r => setTimeout(r, 20));
+    return frames.filter(f => f.client_msg_id === cmid)[before];
+  };
 
   assert.equal((await call(owner.cookie, '/api/admin/maintenance', { on: true, messageAr: 'نحدّث الخادم', messageEn: 'Updating' })).status, 200);
   resetMaintenanceCache();
@@ -131,7 +137,13 @@ test('a frozen family refuses new messages on the live connection too, but a ret
   const frames: any[] = [];
   ws.on('message', d => frames.push(JSON.parse(String(d))));
   await new Promise<void>(r => ws.once('open', () => r()));
-  const wsSend = async (cmid: string) => { ws.send(JSON.stringify({ t: 'send', circle, client_msg_id: cmid, body: 'hi' })); await new Promise(r => setTimeout(r, 200)); return frames.filter(f => f.client_msg_id === cmid).pop(); };
+  // Waits for the server's answer to THIS send (a new frame for the id), not a fixed 200 ms, which a busy machine misses.
+  const wsSend = async (cmid: string) => {
+    const before = frames.filter(f => f.client_msg_id === cmid).length;
+    ws.send(JSON.stringify({ t: 'send', circle, client_msg_id: cmid, body: 'hi' }));
+    for (const end = Date.now() + 10_000; Date.now() < end && frames.filter(f => f.client_msg_id === cmid).length === before;) await new Promise(r => setTimeout(r, 20));
+    return frames.filter(f => f.client_msg_id === cmid)[before];
+  };
   assert.equal((await wsSend('a1')).t, 'ack');
   await call(owner.cookie, `/api/admin/families/${circle}/freeze`, { on: true, reason: 'x' });
   assert.equal((await wsSend('a2')).error, 'circle_frozen');

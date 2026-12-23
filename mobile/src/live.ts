@@ -39,6 +39,9 @@ function schedule() {
   timer = setTimeout(() => { timer = undefined; connect(); }, delay);
 }
 const emit = (f: Frame) => listeners.forEach(l => l(f));
+// Where sockets are not served (tamtim.com's host), "typing…" and "on screen" go over plain HTTP instead (POST /api/live/frame,
+// set by calls.tsx with its poll id), and presence and typing come back on the call poll, which hands them in with `inject`.
+let fallback: ((f: Frame) => void) | null = null;
 
 export const live = {
   /** True while the socket is open; when false, screens and the encryption catch up on a timer instead. */
@@ -52,15 +55,26 @@ export const live = {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     for (const id of ids) if (!joined.has(id)) { joined.add(id); ws.send(JSON.stringify({ t: 'join', circle: id })); }
   },
-  /** true if the frame went out on the socket; false means it did not (no socket: typing simply is not shown). */
+  /** true if the frame went out (on the socket, or for typing over HTTP when there is no socket). */
   send(f: Frame) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (fallback && (f.t === 'typing' || f.t === 'visible')) { fallback(f); return true; }
+      return false;
+    }
     ws.send(JSON.stringify(f));
     return true;
   },
+  /** The HTTP way out for typing / visible frames while there is no socket. */
+  setFallback(f: ((frame: Frame) => void) | null) { fallback = f; },
+  /** A presence or typing frame that came on the call poll: handed to screens as if the socket had sent it (only while it is down). */
+  inject(f: Frame) { if (!live.connected) emit(f); },
   stop() { wanted = false; clearTimeout(timer); timer = undefined; retry = 0; const s = ws; ws = null; s?.close(); },
 };
 
 // Tell the server whether the app is on screen, so it does not send a notification for what you are already looking at.
-function sendVisible() { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'visible', on: AppState.currentState === 'active' })); }
+function sendVisible() {
+  const f = { t: 'visible', on: AppState.currentState === 'active' };
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(f));
+  else fallback?.(f);
+}
 if (Platform.OS !== 'web') AppState.addEventListener('change', sendVisible);

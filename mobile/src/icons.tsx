@@ -19,8 +19,8 @@ export type IconName =
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
   | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
-  | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'message'
-  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors';
+  | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'chevron-up' | 'message'
+  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   // Calls (TAM-08), drawn as Apple's phone.fill, phone.down.fill, speaker.wave.2.fill, mic.fill and mic.slash.fill that
@@ -38,8 +38,11 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   'mic-solid': <Path fill={c} stroke="none" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z" />,
   'mic-off': <Path fill={c} stroke="none" d="M19 11h-1.7c0 .7-.2 1.4-.4 2.1l1.2 1.2c.6-1 .9-2.1.9-3.3zm-4 .2V5a3 3 0 0 0-6 0v.2l6 6zM4.3 3 3 4.3l6 6v.7a3 3 0 0 0 3.7 2.9l1.6 1.7c-.7.3-1.5.5-2.3.5-2.8 0-5.3-2.1-5.3-5.1H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c.9-.1 1.8-.4 2.5-.9l4.2 4.2 1.3-1.3L4.3 3z" />,
   'chevron-down': <Path d="m6 9 6 6 6-6" />,
+  'chevron-up': <Path d="m6 15 6-6 6 6" />,
   // A call in the chat (WhatsApp): the handset with an arrow out (I rang) or in (I missed it).
   'call-out': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M14.5 9.5 20 4M15.5 4H20v4.5" strokeWidth={2} /></>,
+  // The outline handset with a ↙ beside it, for the round "Missed" button on Calls (the outline set's look).
+  'call-missed-line': <><G transform="translate(0 2.6) scale(0.86)"><Path d="M21.5 16.4v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 1.6 3.7 2 2 0 0 1 3.6 1.5h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L7.6 9.4a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" /></G><Path d="M21 2.5l-5 5M15.5 3.5v4.5H20" /></>,
   'call-missed': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M20 4l-5.5 5.5M14.5 5v4.5H19" strokeWidth={2} /></>,
   'call-in': <><G transform="translate(0 2.4) scale(0.9)"><Path fill={c} stroke="none" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.5-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.3 1z" /></G><Path d="M20 4l-5.5 5.5M14.5 5v4.5H19" strokeWidth={2} /></>,
   'x-bold': <Path d="M6.5 6.5l11 11M17.5 6.5l-11 11" strokeWidth={2.6} />,

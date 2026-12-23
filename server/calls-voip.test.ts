@@ -5,6 +5,7 @@ process.env.THIKRA_DB = ':memory:';
 process.env.THIKRA_NO_LISTEN = '1';
 process.env.THIKRA_CALL_POLL_MS = '1500';
 process.env.THIKRA_CALL_GONE_MS = '300';
+process.env.THIKRA_CALL_RING_MS = '1500';   // a short ring, so an unanswered call ends inside the test
 
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,6 +43,15 @@ const notices = (circle: number) => all("SELECT body FROM messages WHERE circle_
 const SDP = 'v=0\r\na=fingerprint:sha-256 AA:BB\r\n';
 const frame = (cookie: string, client: string, f: unknown) => api('/api/calls/frame', cookie, { client, frame: f });
 const events = async (cookie: string, client: string) => (await api(`/api/calls/events?client=${client}`, cookie)).json.events as any[];
+/** Keeps asking, as a phone does, until a frame like this arrives; returns everything that came. */
+async function until(cookie: string, client: string, want: (e: any) => boolean, first?: Promise<any[]>) {
+  const seen: any[] = [];
+  for (let i = 0; i < 6; i++) {
+    seen.push(...await (i === 0 && first ? first : events(cookie, client)));
+    if (seen.some(want)) break;
+  }
+  return seen;
+}
 
 
 const pushes: Array<{ userId: number; payload: Record<string, unknown> }> = [];
@@ -74,7 +84,7 @@ test('a closed app is rung by push; when it wakes it gets the call and can answe
   assert.ok(inc && inc.call === call && inc.sdp === SDP, 'the woken phone gets the call');
   const aWaits = events(a.cookie, ca);
   await frame(b.cookie, cb, { t: 'call_answer', call, sdp: SDP });
-  assert.ok((await aWaits).some(e => e.t === 'call_answer'), 'A hears the answer');
+  assert.ok((await until(a.cookie, ca, e => e.t === 'call_answer', aWaits)).some(e => e.t === 'call_answer'), 'A hears the answer');
   await frame(a.cookie, ca, { t: 'call_end', call });
   assert.ok(notices(circle).includes('callEnded'));
 });
@@ -106,12 +116,15 @@ test('an app that went to the background (left) is rung by push, not left to rin
   await frame(a.cookie, ca, { t: 'call_end', call });
 });
 
-test('no iPhone to push to: still "offline" at once', async () => {
+test('no iPhone to push to: "Calling…" until the ring ends, then a missed call (as WhatsApp; no longer refused at once)', async () => {
   const { a, circle } = await pair();
   canPush = false;
   try {
     const ca = 'callerA4-' + n;
     await frame(a.cookie, ca, { t: 'call_offer', call: `call-nopush-${n}`, circle, sdp: SDP });
-    assert.ok((await events(a.cookie, ca)).some(e => e.t === 'call_end' && e.reason === 'offline'));
+    const got = await until(a.cookie, ca, e => e.t === 'call_end');
+    assert.ok(got.some(e => e.t === 'call_waiting'), '"Calling…"');
+    assert.ok(got.some(e => e.t === 'call_end' && e.reason !== 'offline'), 'ends when the ring runs out');
+    assert.ok(notices(circle).includes('callMissed'));
   } finally { canPush = true; }
 });

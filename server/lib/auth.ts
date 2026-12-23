@@ -61,7 +61,8 @@ export async function issueOtp(c: Context, phone: string, wanted: unknown): Prom
     phone, sha(code), Date.now() + 5 * 60_000,
   );
   if (real) {
-    try { await sms.send(phone, otpText(code, normLang(wanted, 'ar'))); count('sms_sent'); logSms(phone, 'sent', sms.name); }
+    const lang = normLang(wanted, 'ar');
+    try { await sms.send(phone, otpText(code, lang), { code, lang }); count('sms_sent'); logSms(phone, 'sent', sms.name); }
     catch (e) {
       run('DELETE FROM otps WHERE phone = ?', phone); // no valid code exists that nobody received
       count('sms_failed'); logSms(phone, 'failed', sms.name); console.error('[sms]', e instanceof Error ? e.message : e);
@@ -88,4 +89,6 @@ export function checkOtp(phone: string, code: string): 'ok' | 'code_expired' | '
 }
 
 /** What the admin screen shows about the SMS setup (no secrets). */
+/** How sign-in codes travel now: WhatsApp once that provider is set (TAM-01), otherwise a text message. The screens word themselves by it. */
+export const codeChannel = (): 'whatsapp' | 'sms' => (sms.name === 'whatsapp' ? 'whatsapp' : 'sms');
 export const smsInfo = () => ({ provider: sms.name, dailyCap: SMS_DAILY_CAP, allowedCodes: ALLOWED_CODES });

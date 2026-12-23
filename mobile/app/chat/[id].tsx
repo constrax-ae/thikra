@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Chat } from '../../src/api';
 import { ChatScreen } from '../../src/ChatScreen';
+import { ChatFace } from '../../src/Chats';
 import { LockGate } from '../../src/ChatLockUi';
 import { chatLock } from '../../src/chatLock';
 import { cachedChat, consumeFlags, loadChat } from '../../src/chatCache';
 import { t } from '../../src/i18n';
 import { goBack, openChat, openSealed } from '../../src/nav';
 import { useMe } from '../../src/session';
-import { usePalette } from '../../src/theme';
-import { Button, EmptyState, MessagesSkeleton } from '../../src/ui';
+import { space, usePalette } from '../../src/theme';
+import { Button, EmptyState, MessagesSkeleton, Txt } from '../../src/ui';
+import { Icon } from '../../src/icons';
+
+// The first chat opened after the app starts costs the Oppo about a second to draw (everything in it runs for the first
+// time), and nothing moved in the meantime, so the tap looked missed (QA #8). That first time the screen comes up at once
+// with the chat's header on its wall, and the chat itself is drawn in the next frame; later chats draw straight away.
+let warmed = Platform.OS !== 'android';
 
 /** One chat, by id. From the list it draws at once; from a notification or a link it shows the message skeleton while the row loads. */
 export default function ChatRoute() {
@@ -30,11 +37,22 @@ export default function ChatRoute() {
   // A locked chat asks first, however it was reached (the list, Contacts, the family row, search, a notification, a link):
   // only the folder itself, once unlocked, lets its chats through without asking again (as WhatsApp does).
   const [passed, setPassed] = useState(() => chatLock.isUnlocked());
+  // A chat that was open unlocked and is locked from inside it (Contact info › Lock chat, which just asked for Face ID or the
+  // PIN) stays open, as in WhatsApp; the lock applies from the next time in.
+  const shownOpen = !!chat && !chat.locked;
+  useEffect(() => { if (shownOpen) setPassed(true); }, [shownOpen]);
   // Leaving a locked chat locks the folder again, as WhatsApp does: the next way in asks again.
   const lockedNow = !!chat?.locked;
   useEffect(() => () => { if (lockedNow) chatLock.lock(); }, [lockedNow]);
   // The invite / archive flag opens its sheet once; coming back later should not reopen it.
   useEffect(() => { if (chat) consumeFlags(chat.id); }, [chat]);
+
+  const [shell, setShell] = useState(() => !warmed);
+  useEffect(() => {
+    if (!shell) return;
+    const h = requestAnimationFrame(() => { warmed = true; setShell(false); });
+    return () => cancelAnimationFrame(h);
+  }, [shell]);
 
   if (chat === undefined) return <View style={{ flex: 1, backgroundColor: p.wall, paddingTop: inset.top + 64 }}><MessagesSkeleton /></View>;
   if (chat === null) {
@@ -48,6 +66,19 @@ export default function ChatRoute() {
     return (
       <View style={{ flex: 1, backgroundColor: p.wall }}>
         <LockGate open onClose={goBack} onDone={() => setPassed(true)} />
+      </View>
+    );
+  }
+  if (shell) {
+    return (
+      <View style={{ flex: 1, backgroundColor: p.wall }}>
+        <View style={{ backgroundColor: p.card, paddingTop: inset.top }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm, minHeight: 56 }}>
+            <View style={{ width: 34, height: 44, alignItems: 'center', justifyContent: 'center' }}><Icon name="arrow-back" size={24} color={p.ink} /></View>
+            <ChatFace c={chat} size={40} />
+            <Txt weight="bold" numberOfLines={1} style={{ flex: 1, fontSize: 17, lineHeight: 22, marginLeft: 4 }}>{chat.name}</Txt>
+          </View>
+        </View>
       </View>
     );
   }

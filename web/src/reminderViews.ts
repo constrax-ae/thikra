@@ -55,3 +55,37 @@ export function snoozeTimes(now: Date): { h1: number; tomorrow: number } {
   const t = new Date(now); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0);
   return { h1: now.getTime() + 3600_000, tomorrow: t.getTime() };
 }
+
+// ---- Add to calendar (TAM-05): one reminder as an .ics file the phone's or computer's calendar opens ----------------
+const icsText = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsTime = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+/** Lines over 75 bytes are folded (RFC 5545 3.1), never inside a UTF-8 character. */
+function fold(line: string): string {
+  const enc = new TextEncoder();
+  if (enc.encode(line).length <= 75) return line;
+  const out: string[] = []; let cur = '', size = 0, limit = 75;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (size + n > limit) { out.push(cur); cur = ''; size = 0; limit = 74; }   // a continued line starts with a space
+    cur += ch; size += n;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+const RRULE: Record<NonNullable<Repeat>, string> = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
+export function reminderIcs(r: ServerReminder, now = new Date()): string {
+  const start = new Date(nextAt(r));
+  const about = [r.notes, r.quote, r.circleName].filter(Boolean).join('\n');
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Tamtim//Reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:reminder-${String(r.id).replace(/[^\w-]/g, '')}@tamtim.com`,
+    `DTSTAMP:${icsTime(now)}`, `DTSTART:${icsTime(start)}`, `DTEND:${icsTime(new Date(start.getTime() + 15 * 60_000))}`,
+    `SUMMARY:${icsText(r.title)}`,
+    ...(about ? [`DESCRIPTION:${icsText(about)}`] : []),
+    ...(r.repeat ? [`RRULE:FREQ=${RRULE[r.repeat]}`] : []),
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(r.title)}`, 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR',
+  ];
+  return lines.map(fold).join('\r\n') + '\r\n';
+}

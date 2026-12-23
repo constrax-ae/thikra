@@ -188,3 +188,43 @@ test('the provider is chosen by name, and an unknown name is refused loudly', ()
   assert.equal(pick({ THIKRA_SMS_PROVIDER: 'twilio', TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_FROM: '+1' } as any).name, 'twilio');
   assert.throws(() => pick({ THIKRA_SMS_PROVIDER: 'dreamsoft' } as any), /unknown THIKRA_SMS_PROVIDER/);
 });
+
+test('whatsapp: the approved template is filled with the bare code, the key goes in the header from its own secret, and a refusal fails safely', async () => {
+  const { whatsappProvider } = await import('./sms.ts');
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  let answer = () => new Response('{"status":"accepted"}', { status: 200 });
+  const fetchFn = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return answer(); }) as unknown as typeof fetch;
+  const env = { WHATSAPP_OTP_API_KEY: 'k-123', WHATSAPP_OTP_URL: 'https://wa.example/send',
+    WHATSAPP_OTP_BODY: '{"phone":"{to_digits}","template":"tamtim_otp","language":"{lang}","code":"{code}"}', WHATSAPP_OTP_OK: 'accepted' };
+  const p = whatsappProvider(env, fetchFn);
+  assert.equal(p.name, 'whatsapp');
+  await p.send('+966550001122', 'Tamtim code: 123456', { code: '123456', lang: 'fr' });
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { phone: '966550001122', template: 'tamtim_otp', language: 'en', code: '123456' });
+  assert.equal((calls[0].init.headers as Record<string, string>).authorization, 'Bearer k-123');
+  await p.send('+966550001122', 'x', { code: '654321', lang: 'ar' });
+  assert.equal(JSON.parse(String(calls[1].init.body)).language, 'ar');
+  answer = () => new Response('{"status":"rejected","reason":"not on whatsapp"}', { status: 200 });
+  await assert.rejects(p.send('+966550001122', 'x', { code: '1', lang: 'ar' }), (e: Error) => /did not confirm/.test(e.message));
+  answer = () => new Response('nope', { status: 401 });
+  await assert.rejects(p.send('+966550001122', 'x', { code: '1', lang: 'ar' }), (e: Error) => /401/.test(e.message));
+  assert.throws(() => whatsappProvider({ WHATSAPP_OTP_URL: 'https://wa.example/send', WHATSAPP_OTP_BODY: '{}' }, fetchFn), /WHATSAPP_OTP_API_KEY/);
+});
+
+test('with the WhatsApp provider the screens say WhatsApp, and the template gets the bare code in the asked language; a wrong or reused code fails', async () => {
+  resetDailyBudget();
+  const sent: Array<{ to: string; code?: string; lang?: string }> = [];
+  setSmsProvider({ name: 'whatsapp', async send(to, _text, otp) { sent.push({ to, code: otp?.code, lang: otp?.lang }); } });
+  const post = (p: string, b: unknown) => app.request(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal(((await (await app.request('/api/app-config')).json()) as any).codeChannel, 'whatsapp');
+  const r = await post('/api/auth/request', { phone: '+966500000601', lang: 'en' });
+  const j = await r.json() as any;
+  assert.equal(r.status, 200); assert.equal(j.channel, 'whatsapp'); assert.equal(j.devCode, undefined);
+  assert.deepEqual({ to: sent[0].to, lang: sent[0].lang }, { to: '+966500000601', lang: 'en' });
+  assert.match(sent[0].code!, /^\d{6}$/);
+  const wrong = sent[0].code === '000000' ? '111111' : '000000';
+  assert.equal((await post('/api/auth/verify', { phone: '+966500000601', code: wrong, name: 'T' })).status, 400, 'a wrong code fails');
+  assert.equal((await post('/api/auth/verify', { phone: '+966500000601', code: sent[0].code, name: 'T' })).status, 200, 'the WhatsApp code signs in');
+  assert.equal((await post('/api/auth/verify', { phone: '+966500000601', code: sent[0].code, name: 'T' })).status, 400, 'and cannot be used twice');
+  setSmsProvider(null);
+  assert.equal(((await (await app.request('/api/app-config')).json()) as any).codeChannel, 'sms');
+});

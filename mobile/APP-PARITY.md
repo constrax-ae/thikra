@@ -175,13 +175,13 @@ Web reference = the file to copy behaviour from. Tick both boxes for an item whe
 | [x] | [x] | Bubble: play button, waveform with smooth playhead, speed 1x/1.5x/2x, length, played mark, "Show text" — *Android 1 Dec: play, speed 1x/1.5x/2x, playhead runs right-to-left in Arabic; length now exact on both (FIXED); partly on Android: playback only, speed not tested* | `VoiceUi.tsx` (VoiceMessage) |
 | [x] | [x] | One player at a time; next voice note plays by itself (setting) — *3 Dec: FIXED the next note never played by itself on either phone (the earlier iOS tick was wrong): now the web's rule (core nextVoiceNote) and its setting "Play the next voice message automatically" (on; under Privacy next to keep-archived). Android: starting a note pauses the other (keeps its place); 0:07 ended and the 0:13 after it started; iOS tested 30 Nov–1 Dec* | `VoiceUi.tsx`, `voice.ts` |
 | [x] | [x] | Keeps playing with the screen locked (background audio), stops for a call — *3 Dec: checked by locking both simulators. Android: FIXED it stopped (and every later note stayed silent: "couldn't acquire audio focus") — the playing note now holds lock-screen controls (a media playback service), handed to the next note before clearing; 4 notes played back to back with the screen off; lock-screen card with pause. iPhone: 0:07 finished and 0:13 started while locked. Gaps: Android Play from the lock screen after pausing there does nothing (expo-audio drops the card on pause); stopping for a phone call untestable* | native |
-| [ ] | [ ] | Voice-to-text (when the key exists; off in encrypted chats or disclosed) — *blocked: QA server runs without the AI key (by choice: it would send audio to OpenAI), and the simulator mic is silent* | `Privacy.tsx` (useTranscribe) |
+| [x] | [ ] | Voice-to-text (when the key exists; off in encrypted chats or disclosed) — *iOS 23 Dec: "Show as text" on a received voice note returned the exact words (transcription key now set on the test server); Android not re-checked. Earlier: blocked: QA server runs without the AI key (by choice: it would send audio to OpenAI), and the simulator mic is silent* | `Privacy.tsx` (useTranscribe) |
 
 ### 5.7 Cards in messages
 | ✓ iOS | ✓ Android | Feature | Web reference |
 |---|---|---|---|
 | [x] | [x] | Stickers (packs, Arabic stickers) | `Cards.tsx` (SharePanel, StickerView) |
-| [ ] | [ ] | GIFs (when the GIPHY key exists) — *blocked: no GIPHY key on QA server* | `Cards.tsx` |
+| [x] | [ ] | GIFs (when the GIPHY key exists) — *iOS 21 Dec: GIPHY key set; GIFs search, send, and play only while on screen (scrolling fixed); Android not re-checked* | `Cards.tsx` |
 | [x] | [x] | Polls: create (single/multiple), vote, voters, close; also encrypted — *encrypted poll not tried on either; Android: create, vote, close* | `Poll.tsx` |
 | [x] | [x] | Link previews (server fetches, on/off setting) — *Android: preview while typing, sent* | `Cards.tsx` (LinkCard), `links.ts` |
 | [x] | [x] | Contact card: pick from phone contacts or type; tap to message / save — *Android: typed and sent; contacts picker not tried (permission)* | `Cards.tsx` (ContactSheet, ContactCard) |

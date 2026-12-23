@@ -96,6 +96,8 @@ export interface Msg {
   /** What the message answers, as the server sends it (a short quote, not the whole message). */
   replyToId?: number | null; replyTo?: { id: number; author: string | null; kind: string; deleted: boolean; text: string; card?: string | null } | null;
   editedAt?: string | null; forwardCount?: number;
+  /** Disappearing messages: when it goes, and `expired` once the server has wiped it (the chat drops it, it never shows as deleted). */
+  expiresAt?: string | null; expired?: boolean;
   archiveStatus?: 'archived' | 'skipped' | 'rejected' | 'none' | null;
   category?: string | null; score?: number | null; reason?: string | null;
   /** One entry per person who reacted: who (u) and with what (e). */
@@ -143,6 +145,8 @@ export interface Me {
   read_receipts?: number; push_preview?: number;
   /** 0 when this person turned off reminder suggestions from their chats (TAM-03); on by default. */
   reminder_suggestions?: number;
+  /** 1 when this person asked for the morning summary of the day's reminders (one push at 8:00); off by default. */
+  daily_summary?: number;
   /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
   link_previews?: number;
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's own. */

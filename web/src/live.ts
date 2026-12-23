@@ -2,6 +2,8 @@
 // through plain HTTP, so while this is down (offline, server asleep, a proxy that refuses upgrades) the app falls
 // back to polling and sends over HTTP. When it comes back, screens re-sync by seq and nothing is lost.
 
+import { calls } from './callSignal';
+
 type Frame = Record<string, any> & { t: string };
 type Listener = (f: Frame) => void;
 
@@ -60,9 +62,9 @@ export const live = {
     if (!ws || !open || ws.readyState !== WebSocket.OPEN) return;
     for (const id of ids) if (!joined.has(id)) { joined.add(id); ws.send(JSON.stringify({ t: 'join', circle: id })); }
   },
-  /** true if the frame went out on the socket; false means the caller must use HTTP. */
+  /** true if the frame went out on the socket; false means the caller must use HTTP. (Typing has no other way: it goes over the call channel.) */
   send(f: Frame) {
-    if (!ws || !open || ws.readyState !== WebSocket.OPEN) return false;
+    if (!ws || !open || ws.readyState !== WebSocket.OPEN) { if (f.t === 'typing') calls.sendLive(f); return false; }
     ws.send(JSON.stringify(f));
     return true;
   },
@@ -72,14 +74,25 @@ export const live = {
   },
 };
 
-// Tell the server whether the app is on screen, so it does not send a notification for what you are already looking at.
+// Tell the server whether the app is on screen: it is "online" for the others, and no notification is sent for what you are looking at.
+// Said on the socket when there is one AND on the call channel, which every signed-in page keeps open: tamtim.com refuses
+// sockets, so without this nobody there ever showed as online. The server counts each of the two as a connection of its own.
 const isShown = () => typeof document !== 'undefined' && !document.hidden && document.hasFocus();
-function sendVisible() { if (ws && open && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'visible', on: isShown() })); }
+let signedIn = false;
+function sendVisible() {
+  if (ws && open && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'visible', on: isShown() }));
+  if (signedIn) calls.sendLive({ t: 'visible', on: isShown() });
+}
 if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', sendVisible);
   window.addEventListener('focus', sendVisible);
   window.addEventListener('blur', sendVisible);
+  setInterval(() => { if (signedIn && isShown()) sendVisible(); }, 60_000);   // again after a server restart, which forgets it
 }
+// Presence and typing that came over the call channel reach the screens like socket frames.
+calls.on(f => { if (f.t === 'presence' || f.t === 'typing') emit(f); });
+/** Called when a person signs in or out: only a signed-in page reports itself. */
+export function setLiveSignedIn(on: boolean) { signedIn = on; if (on) sendVisible(); }
 
 // A phone that wakes up or regains network should not wait out the backoff.
 if (typeof window !== 'undefined') {

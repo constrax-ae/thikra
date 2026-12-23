@@ -44,7 +44,8 @@ export function costs() {
   return { ...c, smsMonth, smsCost, storageCost: storage, aiCalls: Number(ai.calls), aiCost, total, percentOfBudget: c.budgetUSD ? Math.round((total / c.budgetUSD) * 100) : null };
 }
 
-export const appConfig = () => { const a = setting('app_config'); return { minVersion: String(a.minVersion ?? ''), latestVersion: String(a.latestVersion ?? ''), messageAr: String(a.messageAr ?? ''), messageEn: String(a.messageEn ?? '') }; };
+/** iosUrl / androidUrl (TAM-02): where an invitation link sends a phone once the apps are in the stores; empty until then (the web is offered). */
+export const appConfig = () => { const a = setting('app_config'); return { minVersion: String(a.minVersion ?? ''), latestVersion: String(a.latestVersion ?? ''), messageAr: String(a.messageAr ?? ''), messageEn: String(a.messageEn ?? ''), iosUrl: String(a.iosUrl ?? ''), androidUrl: String(a.androidUrl ?? '') }; };
 export const saveAppConfig = (a: ReturnType<typeof appConfig>) => save('app_config', a);
 
 export function overview() {

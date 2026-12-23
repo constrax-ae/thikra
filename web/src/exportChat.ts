@@ -16,6 +16,8 @@ export const stamp = (d: Date) => `${two(d.getDate())}/${two(d.getMonth() + 1)}/
 /** What one message says, as text. Null when it has nothing to show (a notice, or one this device cannot read). */
 export function messageText(m: Message, w: ExportWords): string | null {
   if (m.kind === 'system' || m.undecryptable || m.waiting) return null;
+  // A disappeared message is gone, and a view-once photo or voice note is never written out (as WhatsApp's export).
+  if (m.expired || (m.expiresAt && Date.parse(m.expiresAt.replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(m.expiresAt) ? '' : 'Z')) <= Date.now()) || m.viewOnce) return null;
   if (m.deleted) return w.deleted;
   const parts: string[] = [];
   for (const a of m.attachments ?? []) {

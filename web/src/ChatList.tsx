@@ -360,7 +360,9 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
 
   // The rail's "Archived" opens this list on the archived chats (they are a filter here, not a screen of their own).
   useEffect(() => {
-    const on = (e: Event) => { const f = (e as CustomEvent<string>).detail; if (f === 'archived') { sessionStorage.removeItem('thikra:filter'); setFilter('archived'); setListId(null); setQuery(''); } };
+    const on = (e: Event) => { const f = (e as CustomEvent<string>).detail;
+      if (f === 'all') { setFilter(x => (x === 'archived' ? 'all' : x)); return; }   // the rail's "Chats": out of Archived, back to the list (as WhatsApp)
+      if (f === 'archived') { sessionStorage.removeItem('thikra:filter'); setFilter('archived'); setListId(null); setQuery(''); } };
     // The rail can ask before this list is on screen (it was closing a panel): the wish waits here.
     if (sessionStorage.getItem('thikra:filter') === 'archived') { sessionStorage.removeItem('thikra:filter'); setFilter('archived'); setListId(null); setQuery(''); }
     window.addEventListener('thikra:filter', on);

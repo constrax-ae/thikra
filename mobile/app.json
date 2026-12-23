@@ -29,6 +29,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "family.tamtim.app",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 1,
       "userInterfaceStyle": "automatic"
     },

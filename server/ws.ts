@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { one, all, type Row } from './db.ts';
 import { attach, isJoined, join, publish, setVisible } from './live.ts';
+import { toPollClients } from './lib/call-poll.ts';
 import { suspension } from './lib/admin.ts';
 import { trackSocket } from './lib/sockets.ts';
 import { count } from './metrics.ts';
@@ -127,7 +128,10 @@ export function attachGateway(server: Server, deps: GatewayDeps) {
           // `kind` says what they are doing: writing, or recording a voice note. Anything else (or an older client that sends none) is writing.
           // The name rides along so a screen that has not loaded the members (the chat list) can still say who.
           const name = (one('SELECT name FROM users WHERE id = ?', userId)?.name as string | undefined) ?? '';
-          return void publish(circle, { t: 'typing', circle, user: userId, name, on: f.on !== false, kind: f.kind === 'voice' ? 'voice' : 'text' }, undefined, userId);
+          const typing = { t: 'typing', circle, user: userId, name, on: f.on !== false, kind: f.kind === 'voice' ? 'voice' : 'text' };
+          publish(circle, typing, undefined, userId);
+          // …and to the others' pages that have no socket (tamtim.com refuses them).
+          return void toPollClients(all('SELECT user_id FROM circle_members WHERE circle_id = ? AND request = 0 AND user_id != ?', circle, userId).map(r => r.user_id as number), typing);
         }
         case 'sync': {
           if (!deps.membership(circle, userId)) return send({ t: 'err', error: 'not_found' });

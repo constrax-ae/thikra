@@ -15,9 +15,11 @@ export const stamp = (d: Date) => `${two(d.getDate())}/${two(d.getMonth() + 1)}/
 // The server's times are UTC without a zone ("2026-12-22 14:05:00").
 const toDate = (s: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s.replace(' ', 'T')}Z`);
 
-/** What one message says, as text. Null when it has nothing to show (a notice, or one this phone cannot read). */
+/** What one message says, as text. Null when it has nothing to show (a notice, one that expired or was view once, or one this phone cannot read). */
 export function messageText(m: Msg, w: ExportWords): string | null {
   if (m.kind === 'system' || m.undecryptable || m.waiting) return null;
+  // A disappearing message whose time came is gone, not "deleted"; a view-once photo or voice note is never kept anywhere.
+  if (m.expired || m.viewOnce) return null;
   if (m.deleted) return w.deleted;
   const parts: string[] = [];
   for (const a of m.attachments ?? []) {

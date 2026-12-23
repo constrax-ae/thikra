@@ -46,7 +46,7 @@ export function NavRail({ at, go, onArchived, onStarred, onBroadcast, me, isAdmi
   return (
     <nav aria-label={t.appName} className="w-16 shrink-0 flex flex-col items-center gap-1 py-3 border-e border-line bg-[var(--color-rail)]">
       <ul className="flex flex-col items-center gap-1">
-        {item('chats', 'chats', t.tabChats, () => go('/'), at === 'chats')}
+        {item('chats', 'chats', t.tabChats, () => { go('/'); window.dispatchEvent(new CustomEvent('thikra:filter', { detail: 'all' })); }, at === 'chats')}
         {item('updates', 'status', t.st.tab, () => go('/updates'), at === 'updates')}
         {item('calls', 'call', t.cl.title, () => go('/calls'), at === 'calls')}
         {item('memory', 'memory', t.tabMemory, () => go('/memory'), at === 'memory')}

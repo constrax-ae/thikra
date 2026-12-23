@@ -8,6 +8,7 @@
 // with reactions. Before the browser's own microphone question, a dimmed screen points at it ("Allow microphone").
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { api } from './api';
+import { setLiveSignedIn } from './live';
 import { calls } from './callSignal';
 import { useI18n } from './i18n';
 import { Icon } from './icons';
@@ -301,7 +302,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   // Frames from the server. Every handler reads the current call through uiRef.
   // The page listens for calls while it is open (signed in): one long-poll request at a time.
-  useEffect(() => { calls.start(); void agoraOn(); return () => calls.stop(); }, []);
+  // The call channel also carries "online" and "typing" for a page without a socket (web/src/live.ts).
+  useEffect(() => { calls.start(); setLiveSignedIn(true); void agoraOn(); return () => { setLiveSignedIn(false); calls.stop(); }; }, []);
   useEffect(() => calls.on(f => {
     if (f.t === 'call_incoming') {
       const ph = uiRef.current.phase;

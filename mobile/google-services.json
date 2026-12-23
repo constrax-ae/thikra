@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "718245710814",
+    "project_id": "tamtim-6ff41",
+    "storage_bucket": "tamtim-6ff41.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:718245710814:android:e3a6df31f78b98b6fbab4f",
+        "android_client_info": {
+          "package_name": "family.tamtim.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCeHekfVxG1piWgFmCeci90N6Wanbeeumc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -22,11 +22,16 @@ export interface CallSignal {
   on(fn: (f: CallFrame) => void): () => void;
   start(): void;
   stop(): void;
+  /** What the live socket would carry ("on screen", "typing"), for a page that has none: answers come back on the same events request. */
+  sendLive(f: CallFrame): void;
+  /** This page is closing: tell the server now, so a call to this person shows "Calling…" at once (else it waits up to 45 s for the page to stop asking). */
+  leave(): void;
 }
 
 export function callSignal(doFetch: Fetch = (...a) => fetch(...a), wait = (ms: number) => new Promise(r => setTimeout(r, ms))): CallSignal {
   const client = newClientId();
   const listeners = new Set<(f: CallFrame) => void>();
+  let left: (() => void) | null = null;
   let running = false, gen = 0, connected = true, abort: AbortController | null = null, queue: Promise<unknown> = Promise.resolve();
   const emit = (f: CallFrame) => { for (const fn of [...listeners]) { try { fn(f); } catch { /* one listener's bug does not stop the others */ } } };
 
@@ -58,8 +63,15 @@ export function callSignal(doFetch: Fetch = (...a) => fetch(...a), wait = (ms: n
       return true;
     },
     on(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    start() { if (running) return; running = true; void loop(++gen); },
+    start() {
+      if (running) return; running = true; void loop(++gen);
+      if (!left && typeof window !== 'undefined') { left = () => this.leave(); window.addEventListener('pagehide', left); }
+    },
     stop() { running = false; abort?.abort(); },
+    // keepalive lets the request finish after the page has gone. A page that comes back (back/forward cache) is counted
+    // again by its next events request.
+    sendLive(f) { void doFetch('/api/live/frame', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client, frame: f }) }).catch(() => {}); },
+    leave() { void doFetch('/api/calls/leave', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client }) }).catch(() => {}); },
   };
 }
 

@@ -11,7 +11,8 @@
 //   THIKRA_SMS_ALLOWED_CODES="966,971,962"   only these country calling codes may receive codes (default: all)
 //   THIKRA_SMS_DAILY_CAP=2000                the most messages this server will send per day (default 2000), whatever happens
 
-export interface SmsProvider { name: string; send(to: string, text: string): Promise<void> }
+/** `otp` is the bare code and the person's language, for a channel that fills an approved template rather than sending free text (WhatsApp). */
+export interface SmsProvider { name: string; send(to: string, text: string, otp?: { code: string; lang: string }): Promise<void> }
 
 export class SmsError extends Error { constructor(public code: 'sms_unavailable' | 'sms_failed' | 'sms_blocked', msg: string) { super(msg); } }
 
@@ -63,35 +64,38 @@ export function twilioProvider(env: NodeJS.ProcessEnv = process.env, fetchFn: ty
  * {text} the message. Each is escaped for where it lands: JSON-escaped in a JSON body, percent-encoded in a URL or a form body,
  * so an Arabic message or an unexpected character cannot break the request or smuggle fields into it.
  */
-export function httpProvider(env: NodeJS.ProcessEnv = process.env, fetchFn: typeof fetch = fetch): SmsProvider {
-  const url = (env.THIKRA_SMS_URL ?? '').trim();
-  if (!url) throw new Error('THIKRA_SMS_URL is required when THIKRA_SMS_PROVIDER=http');
-  const method = (env.THIKRA_SMS_METHOD ?? 'POST').trim().toUpperCase();
-  if (method !== 'POST' && method !== 'GET') throw new Error('THIKRA_SMS_METHOD must be POST or GET');
+export function httpProvider(env: NodeJS.ProcessEnv = process.env, fetchFn: typeof fetch = fetch, prefix = 'THIKRA_SMS_', name = 'http', key = ''): SmsProvider {
+  const url = (env[prefix + 'URL'] ?? '').trim();
+  if (!url) throw new Error(`${prefix}URL is required`);
+  const method = (env[prefix + 'METHOD'] || 'POST').trim().toUpperCase();
+  if (method !== 'POST' && method !== 'GET') throw new Error(`${prefix}METHOD must be POST or GET`);
   let headers: Record<string, string> = {};
-  if ((env.THIKRA_SMS_HEADERS ?? '').trim()) {
+  const rawHeaders = (env[prefix + 'HEADERS'] ?? '').trim() || (key ? '{"Authorization":"Bearer {key}"}' : '');
+  if (rawHeaders) {
     let parsed: unknown;
-    try { parsed = JSON.parse(env.THIKRA_SMS_HEADERS!); } catch { throw new Error('THIKRA_SMS_HEADERS must be a JSON object'); }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('THIKRA_SMS_HEADERS must be a JSON object');
-    headers = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    try { parsed = JSON.parse(rawHeaders); } catch { throw new Error(`${prefix}HEADERS must be a JSON object`); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${prefix}HEADERS must be a JSON object`);
+    // {key} in a header is the API key from its own secret, so the key never has to be pasted into a header setting.
+    headers = Object.fromEntries(Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k.toLowerCase(), String(v).replace(/\{key\}/g, key)]));
   }
-  const bodyTemplate = env.THIKRA_SMS_BODY ?? '';
-  if (method === 'POST' && !bodyTemplate.trim()) throw new Error('THIKRA_SMS_BODY is required when THIKRA_SMS_METHOD=POST');
+  const bodyTemplate = env[prefix + 'BODY'] ?? '';
+  if (method === 'POST' && !bodyTemplate.trim()) throw new Error(`${prefix}BODY is required when the method is POST`);
   if (method === 'POST' && !headers['content-type']) headers['content-type'] = 'application/json';
-  const expect = (env.THIKRA_SMS_OK ?? '').trim();
+  const expect = (env[prefix + 'OK'] ?? '').trim();
 
   // How a value must be escaped depends on where it is being put, not on what it is.
-  const fill = (template: string, to: string, text: string, how: 'json' | 'url') => {
-    const esc = how === 'json' ? (v: string) => JSON.stringify(v).slice(1, -1) : encodeURIComponent;
-    return template.replace(/\{(to|to_digits|text)\}/g, (_m, k) => esc(k === 'to' ? to : k === 'to_digits' ? to.replace(/^\+/, '') : text));
+  const fill = (template: string, v: Record<string, string>, how: 'json' | 'url') => {
+    const esc = how === 'json' ? (x: string) => JSON.stringify(x).slice(1, -1) : encodeURIComponent;
+    return template.replace(/\{(to|to_digits|text|code|lang|key)\}/g, (_m, k) => esc(v[k] ?? ''));
   };
 
   return {
-    name: 'http',
-    async send(to, text) {
+    name,
+    async send(to, text, otp) {
       const bodyIsJson = (headers['content-type'] ?? '').includes('json');
-      const target = fill(url, to, text, 'url');                            // a URL is always percent-encoded
-      const body = method === 'POST' ? fill(bodyTemplate, to, text, bodyIsJson ? 'json' : 'url') : undefined;
+      const v = { to, to_digits: to.replace(/^\+/, ''), text, code: otp?.code ?? '', lang: otp?.lang ?? 'ar', key };
+      const target = fill(url, v, 'url');                                   // a URL is always percent-encoded
+      const body = method === 'POST' ? fill(bodyTemplate, v, bodyIsJson ? 'json' : 'url') : undefined;
       let res: Response;
       try {
         res = await fetchFn(target, { method, headers, body, signal: AbortSignal.timeout(10_000) });
@@ -111,7 +115,30 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): SmsProvid
   if (name === 'console' || name === '') return consoleProvider;
   if (name === 'twilio') return twilioProvider(env);
   if (name === 'http') return httpProvider(env);
+  if (name === 'whatsapp') return whatsappProvider(env);
   throw new Error(`unknown THIKRA_SMS_PROVIDER "${name}"`);
+}
+
+/**
+ * Sign-in codes on WhatsApp (TAM-01), through the WhatsApp Business provider the owner registered the number with.
+ * WhatsApp only lets a business start a conversation with an APPROVED authentication template, so the body fills the
+ * template with {code}; free text ({text}) would be refused. Configured like the http provider, under its own names:
+ *
+ *   THIKRA_SMS_PROVIDER=whatsapp
+ *   WHATSAPP_OTP_API_KEY   the provider's API key (a secret)                    required
+ *   WHATSAPP_OTP_URL       the provider's send endpoint                         required
+ *   WHATSAPP_OTP_BODY      e.g. {"phone":"{to_digits}","template":"tamtim_otp","language":"{lang}","code":"{code}"}
+ *   WHATSAPP_OTP_HEADERS   default {"Authorization":"Bearer {key}"}
+ *   WHATSAPP_OTP_METHOD    POST (default) or GET;  WHATSAPP_OTP_OK  text the answer must contain to count as sent
+ *
+ * Placeholders: {to} {to_digits} {code} {lang} (ar or en: the template languages) {key} {text}.
+ */
+export function whatsappProvider(env: NodeJS.ProcessEnv = process.env, fetchFn: typeof fetch = fetch): SmsProvider {
+  const key = (env.WHATSAPP_OTP_API_KEY ?? '').trim();
+  if (!key) throw new Error('WHATSAPP_OTP_API_KEY is required when THIKRA_SMS_PROVIDER=whatsapp');
+  const p = httpProvider(env, fetchFn, 'WHATSAPP_OTP_', 'whatsapp', key);
+  // The approved templates are Arabic and English; anyone else gets English (as the SMS text does).
+  return { name: 'whatsapp', send: (to, text, otp) => p.send(to, text, otp && { code: otp.code, lang: otp.lang === 'ar' ? 'ar' : 'en' }) };
 }
 
 /** The calling code of an E.164 number among the allowed list, or null if it is not allowed. An empty list allows everyone. */

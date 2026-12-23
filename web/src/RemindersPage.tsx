@@ -15,7 +15,7 @@ import { PaneHead, HeadButton, Chips, SectionTitle, WaRow, RowAction, IconAvatar
 import { live } from './live';
 import { askConfirm, tellUser } from './confirm';
 import { forget, remind, useReminders, JUMP_KEY, JUMP_EVENT } from './reminders';
-import { VIEWS, bucket, firstView, fromDevice, nextAt, snoozeTimes, type Repeat, type ServerReminder, type View } from './reminderViews';
+import { VIEWS, bucket, firstView, fromDevice, nextAt, reminderIcs, snoozeTimes, type Repeat, type ServerReminder, type View } from './reminderViews';
 
 type Mode = 'loading' | 'server' | 'device' | 'failed';
 
@@ -35,6 +35,14 @@ function useReminderList(meId: number) {
   return { mode, list, load };
 }
 
+/** Hands one reminder to the device's calendar as an .ics file. */
+function addToCalendar(r: ServerReminder) {
+  const url = URL.createObjectURL(new Blob([reminderIcs(r)], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `${r.title.replace(/[\\/:*?"<>|\n]/g, ' ').trim().slice(0, 60) || 'reminder'}.ics`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 const localValue = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 export function RemindersPane({ meId }: { meId: number }) {
@@ -90,6 +98,7 @@ export function RemindersPane({ meId }: { meId: number }) {
     { icon: 'check', label: t.rm.complete, onSelect: () => void complete(r) },
     { icon: 'clock', label: t.rm.snooze1h, onSelect: () => void snooze(r, snoozes.h1) },
     { icon: 'calendar', label: t.rm.snoozeTomorrow, onSelect: () => void snooze(r, snoozes.tomorrow) },
+    { icon: 'upload', label: t.rm.toCalendar, onSelect: () => addToCalendar(r) },
     ...(r.circleId ? [{ icon: 'chats' as const, label: t.rm.open, onSelect: () => open(r) }] : []),
     ...(r.mine !== false ? ['sep' as const, { icon: 'trash' as const, label: t.rm.remove, danger: true, onSelect: () => void remove(r) }] : []),
   ];
@@ -107,6 +116,7 @@ export function RemindersPane({ meId }: { meId: number }) {
       <Chips<View> value={shown} onChange={setView} items={VIEWS.map(v => [v, t.rm[v], groups[v].length] as [View, string, number])} />
       {mode === 'device' && <p className="px-5 pb-2 text-caption text-muted">{t.rm.deviceNote}</p>}
       {shown === 'suggested' && mode === 'server' && <SuggestSwitch />}
+        {shown === 'today' && mode === 'server' && <SummarySwitch />}
 
       <div className="flex-1 min-h-0 overflow-y-auto pb-4">
         {mode === 'failed' ? <p className="px-6 py-10 text-center text-muted">{t.errors.generic}</p>
@@ -163,6 +173,25 @@ function SuggestSwitch() {
     <label className="px-5 py-3 flex items-center gap-4 cursor-pointer shrink-0 hover:bg-[var(--color-selected)]">
       <Icon name="sparkle" className="w-5 h-5 text-muted shrink-0" />
       <span className="flex-1 text-body text-ink">{t.rm.suggestOn}</span>
+      <input type="checkbox" role="switch" className="w-4 h-4 accent-[var(--color-brand)]" checked={on} onChange={flip} />
+    </label>
+  );
+}
+
+/** "Morning summary": at 8:00 your time, one notification with what is due today (TAM-05). Off unless turned on. */
+function SummarySwitch() {
+  const { t } = useI18n();
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => { api<{ daily_summary?: number }>('/me').then(m => setOn(m.daily_summary === 1)).catch(() => setOn(null)); }, []);
+  if (on === null) return null;
+  const flip = () => { const next = !on; setOn(next); api('/reminders/summary', { body: { on: next } }).catch(() => { setOn(!next); void tellUser(t.errors.generic); }); };
+  return (
+    <label className="px-5 py-3 flex items-center gap-4 cursor-pointer shrink-0 hover:bg-[var(--color-selected)]">
+      <Icon name="bell" className="w-5 h-5 text-muted shrink-0" />
+      <span className="flex-1 min-w-0">
+        <span className="block text-body text-ink">{t.rm.summaryOn}</span>
+        <span className="block text-caption text-muted">{t.rm.summaryHint}</span>
+      </span>
       <input type="checkbox" role="switch" className="w-4 h-4 accent-[var(--color-brand)]" checked={on} onChange={flip} />
     </label>
   );

@@ -37,3 +37,24 @@ test('snooze: an hour from now, or tomorrow at 9', () => {
   assert.equal(new Date(s.tomorrow).getHours(), 9);
   assert.equal(new Date(s.tomorrow).getDate(), 22);
 });
+
+test('Add to calendar: an .ics a calendar opens: UTC start, repeat rule, alarm, escaped text, folded lines', async () => {
+  const { reminderIcs } = await import('../web/src/reminderViews.ts');
+  const r = { id: 42, title: 'Pay rent; call Omar, then dinner', notes: null, dueAt: '2027-01-05T14:30:00.000Z', repeat: 'monthly' as const,
+    state: 'scheduled' as const, snoozedUntil: null, source: 'ai' as const, circleId: 3, messageId: 9, circleName: 'عائلة ' + 'ك'.repeat(60), quote: 'rent is due on the 5th' };
+  const ics = reminderIcs(r, new Date('2027-01-01T00:00:00Z'));
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+  assert.match(ics, /\r\nDTSTART:20270105T143000Z\r\n/);
+  assert.match(ics, /\r\nDTEND:20270105T144500Z\r\n/);
+  assert.match(ics, /\r\nRRULE:FREQ=MONTHLY\r\n/);
+  assert.match(ics, /SUMMARY:Pay rent\\; call Omar\\, then dinner/);
+  assert.match(ics, /UID:reminder-42@tamtim\.com/);
+  assert.match(ics, /BEGIN:VALARM/);
+  for (const line of ics.split('\r\n')) assert.ok(new TextEncoder().encode(line).length <= 75, `too long: ${line}`);
+  const unfolded = ics.replace(/\r\n /g, '');
+  assert.match(unfolded, /DESCRIPTION:rent is due on the 5th\\nعائلة ك{60}/, 'folding never splits a letter');
+  // A snoozed one goes in at its new time; no repeat, no rule.
+  const s = reminderIcs({ ...r, repeat: null, snoozedUntil: '2027-01-06T08:00:00.000Z' });
+  assert.match(s, /DTSTART:20270106T080000Z/);
+  assert.doesNotMatch(s, /RRULE/);
+});

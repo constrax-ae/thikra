@@ -5,13 +5,18 @@
 // is a socket like any other: it is attached once and detached when it stops asking, so ringing, busy, "offline" and
 // the end of a call it was in behave exactly as with a socket.
 import { attachCalls, callFrame, setLiveCheck, type Sink } from './calls.ts';
+import { live } from '../live.ts';
+
+// The same request also carries what the live socket would, for a page that has no socket (tamtim.com): who is online
+// (`presence` frames) and who is typing. The page says whether it is on screen with POST /api/live/frame {visible}, which
+// counts for "online" exactly as the socket's `visible` frame does; a page that goes away stops counting.
 
 const WAIT_MS = () => Math.max(50, Number(process.env.THIKRA_CALL_POLL_MS) || 25_000);   // how long one events request waits
 const GONE_MS = () => Math.max(100, Number(process.env.THIKRA_CALL_GONE_MS) || 45_000);  // no request for this long: the device has gone
 const MAX_QUEUE = 300;
 export const CLIENT = /^[A-Za-z0-9_-]{8,64}$/;
 
-interface Client { userId: number; sink: Sink; queue: unknown[]; wake?: () => void; detach: () => void; lastSeen: number; waiting: number }
+interface Client { userId: number; sink: Sink; queue: unknown[]; wake?: () => void; detach: () => void; lastSeen: number; waiting: number; visible: boolean }
 const clients = new Map<string, Client>();
 const bySink = new Map<Sink, Client>();
 // A device is really there while it has a request waiting, or asked a moment ago. One whose app went to the background
@@ -26,12 +31,17 @@ function clientOf(userId: number, client: string): Client {
   if (!c) {
     const queue: unknown[] = [];
     const me: Client = {
-      userId, queue, lastSeen: Date.now(), waiting: 0, detach: () => {},
+      userId, queue, lastSeen: Date.now(), waiting: 0, detach: () => {}, visible: false,
       sink: e => { if (queue.length < MAX_QUEUE) queue.push(e); me.wake?.(); },
     };
     clients.set(k, (c = me));
     bySink.set(me.sink, me);
-    me.detach = attachCalls(userId, me.sink);
+    const offCalls = attachCalls(userId, me.sink);
+    const offLive = live.attach(userId, e => { if ((e as { t?: string })?.t === 'presence') me.sink(e); });   // presence goes to people
+    me.detach = () => {
+      offCalls(); offLive();
+      if (me.visible) { me.visible = false; live.setVisible(userId, true, false); }   // a page that went away is not on screen
+    };
   }
   c.lastSeen = Date.now();
   return c;
@@ -70,6 +80,19 @@ export function sweepPollClients(now = Date.now()): number {
   return n;
 }
 setInterval(() => sweepPollClients(), 5_000).unref();
+
+/** The page says whether it is on screen (as the socket's `visible` frame): this is what "online" counts. */
+export function pollVisible(userId: number, client: string, on: boolean) {
+  const c = clientOf(userId, client);
+  if (c.visible === on) return;
+  live.setVisible(userId, c.visible, on);
+  c.visible = on;
+}
+/** Typing reaches pages without a socket this way (people, not chat rooms: a page without a socket is in no room). */
+export function toPollClients(userIds: number[], event: unknown) {
+  const want = new Set(userIds);
+  for (const c of clients.values()) if (want.has(c.userId)) c.sink(event);
+}
 
 /** For tests: forget every device. */
 export function resetPollClients() { for (const c of clients.values()) c.detach(); clients.clear(); bySink.clear(); }

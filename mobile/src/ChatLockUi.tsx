@@ -3,7 +3,7 @@
 //    time, a 6-digit PIN is chosen (typed twice) and stays on this phone.
 //  - LockedFolder: once open, the locked chats; tap one to open it; "Lock now" closes them again.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mediaSource, type Chat } from './api';
@@ -29,8 +29,8 @@ export function LockGate({ open, onClose, onDone, otherDevice }: { open: boolean
   const [first, setFirst] = useState<string | null>(null);   // choosing: the first entry, waiting for the repeat
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // While the system's Face ID window is up nothing can be typed, so the PIN places are not shown; when Face ID gives
-  // way (no match, or cancelled) they come back with the keyboard up.
+  // The PIN places stay on screen while the system's Face ID window is up (an empty sheet behind it looked stuck); when
+  // Face ID gives way (no match, or cancelled) the keyboard comes up for them.
   const [bioBusy, setBioBusy] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
 
@@ -53,6 +53,9 @@ export function LockGate({ open, onClose, onDone, otherDevice }: { open: boolean
   // closed anyway opens nothing.
   const openRef = useRef(open); openRef.current = open;
   async function tryBio() {
+    // The keyboard goes down while the Face ID window is up (it sat behind the window and looked jammed); it comes back
+    // for the PIN if Face ID gives way.
+    Keyboard.dismiss();
     setBioBusy(true);
     const ok = await chatLock.withBiometrics(t.priv.lockedChats);
     setBioBusy(false);
@@ -85,7 +88,7 @@ export function LockGate({ open, onClose, onDone, otherDevice }: { open: boolean
         <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: p.brand, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock" size={26} color={p.onBrand} /></View>
         <Txt size="title" weight="medium" style={{ textAlign: 'center', alignSelf: 'stretch' }}>{hasPin === null ? t.priv.lockedChats : title}</Txt>
         {hasPin === false && <Muted style={{ textAlign: 'center' }}>{otherDevice ? t.priv.pinOtherDevice : t.lockPinNote}</Muted>}
-        {hasPin !== null && <View style={{ alignSelf: 'stretch', opacity: bioBusy ? 0 : 1 }} pointerEvents={bioBusy ? 'none' : 'auto'}><CodeBoxes value={pin} onChange={v => { void entered(v); }} label={title} secure invalid={!!error} focusKey={focusKey}
+        {hasPin !== null && <View style={{ alignSelf: 'stretch' }}><CodeBoxes value={pin} onChange={v => { void entered(v); }} label={title} secure invalid={!!error} focusKey={focusKey} disabled={bioBusy}
           // The fingerprint / Face ID prompt comes up by itself here, so no keyboard behind it; tapping the boxes brings it.
           autoFocus={!(hasPin && bio)} /></View>}
         {/* A native spinner: it keeps turning while the PIN check holds the JS thread. */}

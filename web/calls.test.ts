@@ -120,3 +120,37 @@ test('a failed events request marks the page not connected until one succeeds', 
   assert.equal(s.connected, true);
   s.stop();
 });
+
+test('signal: a closing page tells the server it left (keepalive), with its own page id', async () => {
+  const sent: Array<{ url: string; init?: RequestInit }> = [];
+  const fake = (async (url: string, init?: RequestInit) => {
+    sent.push({ url, init });
+    if (url.startsWith('/api/calls/events')) return new Promise(() => {});   // the long poll keeps waiting
+    return new Response('{}');
+  }) as unknown as typeof fetch;
+  const s = callSignal(fake, async () => {});
+  s.start();
+  await new Promise(r => setTimeout(r, 0));
+  const client = new URL(sent[0].url, 'http://x').searchParams.get('client');
+  s.leave();
+  await new Promise(r => setTimeout(r, 0));
+  const bye = sent.find(x => x.url === '/api/calls/leave');
+  assert.ok(bye, 'sent');
+  assert.equal(bye!.init?.keepalive, true, 'outlives the page');
+  assert.deepEqual(JSON.parse(String(bye!.init?.body)), { client });
+  s.stop();
+});
+
+test('signal: "on screen" and "typing" go over the call channel for a page without a socket, with the page id', async () => {
+  const sent: Array<{ url: string; init?: RequestInit }> = [];
+  const fake = (async (url: string, init?: RequestInit) => { sent.push({ url, init }); return url.startsWith('/api/calls/events') ? new Promise(() => {}) : new Response('{}'); }) as unknown as typeof fetch;
+  const s = callSignal(fake, async () => {});
+  s.start();
+  await new Promise(r => setTimeout(r, 0));
+  const client = new URL(sent[0].url, 'http://x').searchParams.get('client');
+  s.sendLive({ t: 'typing', circle: 5, on: true, kind: 'text' });
+  await new Promise(r => setTimeout(r, 0));
+  const f = sent.find(x => x.url === '/api/live/frame');
+  assert.deepEqual(JSON.parse(String(f!.init?.body)), { client, frame: { t: 'typing', circle: 5, on: true, kind: 'text' } });
+  s.stop();
+});

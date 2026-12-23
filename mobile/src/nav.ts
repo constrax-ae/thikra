@@ -4,7 +4,13 @@ import type { Chat } from './api';
 import { rememberChat } from './chatCache';
 
 /** Open a chat over the tabs. The row is handed over so the screen draws at once. */
+// A second tap on the same chat while it is still sliding in opened it twice (back then showed the same chat again);
+// WhatsApp takes it once.
+let lastOpen = { id: 0, at: 0 };
 export function openChat(c: Chat): void {
+  const now = Date.now();
+  if (lastOpen.id === c.id && now - lastOpen.at < 1000) return;
+  lastOpen = { id: c.id, at: now };
   rememberChat(c);
   router.push({ pathname: '/chat/[id]', params: { id: String(c.id) } });
 }

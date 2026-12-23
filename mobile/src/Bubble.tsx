@@ -119,10 +119,11 @@ function Ticks({ msg, members, meId, p }: { msg: Msg; members: Member[]; meId: n
  * as speech rather than as a list of rows.
  */
 export const Bubble = memo(function Bubble(
-  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, onMention, circleId = 0, upload, glow = false }:
+  { msg, mine, showAuthor, lastOfBlock, members, meId, isGroup, dark, p, onLongPress, onOpenArchive, onRetry, onSwipeReply, onJump, selecting = false, selected = false, onToggle, onOpenPhoto, onOpenVideo, onChanged, onMention, circleId = 0, upload, glow = false, mark }:
   {
     /** Just jumped to (a star, a reply, a pin): the bubble lights up for a moment, as in WhatsApp. Only the bubble. */
     glow?: boolean;
+    /** Words searched for in this chat: marked in the text (WhatsApp's yellow). */ mark?: string;
     /** Photos or files on their way from this phone: how far, and cancel / retry. */
     upload?: { progress: number; failed?: boolean; waiting?: boolean; cancel: () => void; retry: () => void };
     msg: Msg; mine: boolean; showAuthor: boolean; lastOfBlock: boolean; members: Member[]; meId: number;
@@ -335,7 +336,7 @@ export const Bubble = memo(function Bubble(
             // Android measured the line short and cut its last word ("… على هذا" without "الجهاز").
             ? <Formatted text={msg.waiting ? t.encWaiting : t.encCantRead} style={{ fontSize: Math.round(16 * k), ...font.regular, fontStyle: isRtl ? 'normal' : 'italic', color: p.muted, lineHeight: Math.round(23 * k), writingDirection: 'auto' }} />
             : msg.viewOnce
-            ? <ViewOnceBubble msg={msg} mine={mine} meId={meId} p={p} onChanged={() => onChanged?.()} />
+            ? <ViewOnceBubble msg={msg} mine={mine} meId={meId} p={p} onChanged={() => onChanged?.()} photoAt={members.find(m => m.id === msg.userId)?.avatarAt} />
             : msg.card?.type === 'location' && !msg.deleted
             ? <LocationCard card={msg.card} mine={mine} p={p} />
             : msg.card?.type === 'live' && !msg.deleted
@@ -350,7 +351,7 @@ export const Bubble = memo(function Bubble(
             ? <VoiceNote msg={msg} mine={mine} p={p} meId={meId} others={Math.max(0, members.length - 1)} meta={meta} />
             : bigEmoji
             ? <Text style={{ fontSize: Math.round((emojiCount(msg.body) === 1 ? 52 : 40) * k), lineHeight: Math.round((emojiCount(msg.body) === 1 ? 62 : 50) * k), alignSelf: mine ? 'flex-end' : 'flex-start' }}>{msg.body!.trim()}</Text>
-            : !!msg.body && <Formatted text={msg.body} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={hold} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
+            : !!msg.body && <Formatted text={msg.body} mark={mark} mentions={msg.mentions} onMention={selecting ? undefined : onMention} onLinkLongPress={hold} tail={inline ? <Text style={{ fontSize: 11, color: Platform.OS === 'android' ? (mine ? p.mine : p.other) : 'transparent' }}>{room}</Text> : undefined}
                 style={{ fontSize: Math.round(16 * k), ...font.regular, color: mine ? p.mineInk : p.ink, lineHeight: Math.round((startsRtl(msg.body) ? 24 : 21) * k), ...alignOwn(msg.body) }} />}
 
           {msg.card?.type === 'link' && !msg.deleted && previewsOn() && (
