@@ -16,7 +16,9 @@ import { readFileSync } from 'node:fs';
 
 export type ApnsEnv = 'production' | 'sandbox';
 export interface ApnsMessage { title: string; body: string; threadId: string; data: Record<string, unknown>; collapseId?: string;
-  /** The number for the app icon: everything still unread, not an increment. */ badge?: number }
+  /** The number for the app icon: everything still unread, not an increment. */ badge?: number;
+  /** 'message': the app's Reply / Mark as read actions. `mutable`: the notification extension may redraw it (sender photo). */
+  category?: string; mutable?: boolean }
 /** What Apple said about one notification. */
 export type ApnsResult = { ok: true } | { ok: false; status: number; reason: string };
 
@@ -58,7 +60,8 @@ export function apnsToken(c: Config, now = Date.now()): string {
 export function apnsPayload(m: ApnsMessage): string {
   // `badge` is the whole unread count, not an increment, so a phone that missed a notification still lands on the
   // right number. Left out when the server did not work one out.
-  return JSON.stringify({ aps: { alert: { title: m.title, body: m.body }, sound: 'default', 'thread-id': m.threadId, ...(m.badge !== undefined ? { badge: m.badge } : {}) }, body: m.data });
+  return JSON.stringify({ aps: { alert: { title: m.title, body: m.body }, sound: 'default', 'thread-id': m.threadId, ...(m.badge !== undefined ? { badge: m.badge } : {}),
+    ...(m.category ? { category: m.category } : {}), ...(m.mutable ? { 'mutable-content': 1 } : {}) }, body: m.data });
 }
 
 const sessions = new Map<ApnsEnv, ClientHttp2Session>();

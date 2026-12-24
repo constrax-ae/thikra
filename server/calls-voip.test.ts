@@ -128,3 +128,18 @@ test('no iPhone to push to: "Calling…" until the ring ends, then a missed call
     assert.ok(notices(circle).includes('callMissed'));
   } finally { canPush = true; }
 });
+
+test('a closed iPhone: "Calling…" while it is out of reach, "Ringing…" the moment the push wakes it and it asks', async () => {
+  const { a, b, circle } = await pair();
+  const ca = 'callerA5-' + n, cb = 'wokenPhoneB-' + n, call = `call-woken-${n}`;
+  await frame(a.cookie, ca, { t: 'call_offer', call, circle, sdp: SDP });
+  const first = await events(a.cookie, ca);
+  assert.ok(first.some(e => e.t === 'call_waiting' && e.call === call), 'Apple took the push, but no phone has the call yet: "Calling…"');
+  assert.ok(!first.some(e => e.t === 'call_ringing'), 'not "Ringing…" for a phone that may be offline');
+  // The push woke B's phone (it has internet): it asks the server and is given the call.
+  const got = await until(b.cookie, cb, e => e.t === 'call_incoming');
+  assert.ok(got.some(e => e.t === 'call_incoming' && e.call === call), 'the woken phone gets the call');
+  const now = await until(a.cookie, ca, e => e.t === 'call_ringing');
+  assert.ok(now.some(e => e.t === 'call_ringing' && e.call === call), 'the caller now sees "Ringing…"');
+  await frame(a.cookie, ca, { t: 'call_end', call });
+});

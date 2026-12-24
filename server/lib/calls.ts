@@ -9,6 +9,10 @@ import { isFrozen, limited, membership, systemMessage } from './helpers.ts';
 import { suspension } from './admin.ts';
 import { maintenanceNow } from './announce.ts';
 import { count } from '../metrics.ts';
+import { pushToUser } from '../push.ts';
+import { isVisible } from '../live.ts';
+import { moreWords } from './texts.ts';
+import { actToken, avatarPath } from './pushActions.ts';
 
 export type Sink = (event: unknown) => void;
 interface Call {
@@ -27,7 +31,8 @@ interface Call {
 let isLive: (s: Sink) => boolean = () => true;
 export const setLiveCheck = (f: ((s: Sink) => boolean) | null) => { isLive = f ?? (() => true); };
 // Ringing a closed iPhone (lib/voip.ts), swappable for tests.
-type PushRinger = { can: (userId: number) => boolean; ring: (userId: number, payload: Record<string, unknown>) => Promise<number> };
+type PushRinger = { can: (userId: number) => boolean; ring: (userId: number, payload: Record<string, unknown>) => Promise<number>;
+  /** The ring is over (answered, declined, cancelled, timed out): a closed Android phone stops ringing. */ stop?: (userId: number, payload: Record<string, unknown>) => void };
 let pushRinger: PushRinger | null = null;
 export const setPushRinger = (r: PushRinger | null) => { pushRinger = r; };
 /** Can this person be rung on a closed iPhone (group calls use it too)? */
@@ -59,6 +64,13 @@ export function toUser(userId: number, e: unknown): number {
   const set = conns.get(userId);
   for (const s of set ?? []) deliver(s, e);
   return set?.size ?? 0;
+}
+/** A device of this person that had gone quiet (a closed app, a phone woken by a call's push) asks again: a call
+ *  waiting for them is with them now, so the caller sees "Ringing…". */
+export function deviceBack(userId: number) {
+  for (const c of calls.values()) {
+    if (c.callee === userId && c.state === 'ringing' && c.waiting) { c.waiting = false; deliver(c.callerSink, { t: 'call_ringing', call: c.id }); }
+  }
 }
 /** Is any device of this person really there now (not a phone gone to the background)? */
 export const reachable = (userId: number) => [...(conns.get(userId) ?? [])].some(s => isLive(s));
@@ -102,7 +114,7 @@ function end(c: Call, reason: string) {
   if (inCall.get(c.caller) === c) inCall.delete(c.caller);
   if (inCall.get(c.callee) === c) inCall.delete(c.callee);
   const e = { t: 'call_end', call: c.id, reason };
-  if (c.pushed) endedPushed.set(c.id, { callee: c.callee, reason, at: Date.now() });
+  if (c.pushed) { endedPushed.set(c.id, { callee: c.callee, reason, at: Date.now() }); try { pushRinger?.stop?.(c.callee, { call: c.id, circle: c.circle, reason }); } catch { /* best effort */ } }
   deliver(c.callerSink, e);
   if (c.calleeSink) deliver(c.calleeSink, e); else for (const s of conns.get(c.callee) ?? []) deliver(s, e);
   record(c, reason);
@@ -121,7 +133,10 @@ function record(c: Pick<Call, 'circle' | 'caller' | 'callee' | 'answeredAt'>, re
     // "Missed voice call" for the one called); `name` stays for apps from before.
     if (c.answeredAt) return void systemMessage(c.circle, 'callEnded', { secs: Math.max(0, Math.round((Date.now() - c.answeredAt) / 1000)), caller: c.caller });
     if (reason === 'declined') return void systemMessage(c.circle, 'callDeclined', { name: nameOf(c.callee), caller: c.caller });
-    if (['cancelled', 'timeout', 'busy', 'offline'].includes(reason)) systemMessage(c.circle, 'callMissed', { name: nameOf(c.caller), caller: c.caller });
+    if (['cancelled', 'timeout', 'busy', 'offline'].includes(reason)) {
+      systemMessage(c.circle, 'callMissed', { name: nameOf(c.caller), caller: c.caller });
+      missedCallPush(c.circle, c.caller, c.callee);
+    }
   } catch (e) { console.error('[calls record]', e); }
 }
 
@@ -187,9 +202,11 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   if (suspension(other)) return missed('offline');
   // Nobody there right now: an iPhone with the app closed is woken by a VoIP push and rings through CallKit.
   const byPush = !ringing.some(s => isLive(s)) && !!pushRinger?.can(other);
-  // Nobody there and no closed iPhone to wake: as WhatsApp, the call is not refused. It waits ("Calling…") for the ring
-  // time, and rings the moment one of their devices connects; otherwise it ends as a missed call.
-  const waiting = !ringing.length && !byPush;
+  // As WhatsApp: "Ringing…" only once a device of theirs really has the call. One that is on now rings at once; a closed
+  // iPhone woken by the push says so when it asks the server (deviceBack below), which it can only do with internet. Until
+  // then the call waits ("Calling…") for the ring time, and otherwise ends as a missed call. (Apple accepts a push even
+  // for a phone that is off or offline, so that alone never meant it rang.)
+  const waiting = !ringing.some(s => isLive(s));
   if (inCall.has(other) || groupBusy(other)) return missed('busy');
   const c: Call = { id, circle, caller: userId, callee: other, callerSink: sink, state: 'ringing', held: [], sent: { caller: 0, callee: 0 } };
   calls.set(id, c); inCall.set(userId, c); inCall.set(other, c);
@@ -251,4 +268,35 @@ export function callHistory(me: number, limit = 100) {
 export function callParticipants(id: string): { caller: number; callee: number; circle: number; state: 'ringing' | 'active' } | null {
   const c = calls.get(id);
   return c ? { caller: c.caller, callee: c.callee, circle: c.circle, state: c.state } : null;
+}
+
+/**
+ * "📞 Missed voice call" from the caller, as WhatsApp shows it on the lock screen (the chat line itself is a system message,
+ * which wakes nobody). Not when the app is on screen, where the chat already shows it, and not with "show previews" off,
+ * which gets only the caller-less words.
+ */
+function missedCallPush(circle: number, caller: number, callee: number) {
+  if (isVisible(callee)) return;
+  const u = one('SELECT lang, push_preview FROM users WHERE id = ?', callee);
+  const who = one('SELECT name, avatar_hash FROM users WHERE id = ?', caller);
+  if (!u || !who) return;
+  const line = moreWords(u.lang).missedCall;
+  const open = u.push_preview === 1 && !one('SELECT 1 FROM chat_prefs WHERE user_id = ? AND circle_id = ? AND locked = 1', callee, circle);
+  const seq = Number(one('SELECT COALESCE(MAX(seq), 0) AS s FROM messages WHERE circle_id = ?', circle)!.s);
+  void pushToUser(callee, {
+    title: open ? String(who.name) : 'Tamtim', body: line, circle, tag: `circle-${circle}`, category: 'call', kind: 'missed_call',
+    act: actToken(callee, circle, seq), chatName: open ? String(who.name) : undefined, isGroup: false,
+    ...(open ? { senderId: caller, senderName: String(who.name), preview: line, ...(who.avatar_hash ? { avatar: avatarPath(callee, caller) } : {}) } : {}),
+  }).catch(e => console.error('[push]', e));
+}
+
+/**
+ * "Decline" pressed on a call notification of a closed phone (POST /api/push/act/decline, the notification's signed token):
+ * the call to this person in this chat that is still ringing ends as declined, as if the app had said so.
+ */
+export function declineFromNotification(userId: number, circle: number, callId?: string): boolean {
+  for (const c of calls.values()) {
+    if (c.callee === userId && c.circle === circle && c.state === 'ringing' && (!callId || c.id === callId)) { end(c, 'declined'); return true; }
+  }
+  return false;
 }

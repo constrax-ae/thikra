@@ -1,7 +1,8 @@
 import { all, one, type Row } from '../db.ts';
 import { isVisible } from '../live.ts';
 import { pushToUser } from '../push.ts';
-import { cardWord, words as wordsFor, type CardWord } from './texts.ts';
+import { cardWord, clock, moreWords, words as wordsFor, type CardWord } from './texts.ts';
+import { actToken, avatarPath } from './pushActions.ts';
 import { cardTypeOf } from './cards.ts';
 import { plainText } from '../../core/format.ts';
 /**
@@ -48,6 +49,8 @@ export function notifyMembers(circleId: number, row: Row) {
         -- someone you blocked never wakes your phone, not even from a group you share
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = cm.user_id AND b.blocked_id = ?)`,
     circleId, row.userId ?? 0, row.id, row.id, row.userId ?? 0);
+  const kind: MsgKind = row.kind === 'voice' ? 'voice' : card === 'gif' || card === 'sticker' || card === 'contact' || card === 'location' ? card
+    : one('SELECT 1 FROM polls WHERE message_id = ?', row.id) ? 'poll' : att === 'image' ? 'photo' : att === 'video' ? 'video' : att ? 'document' : 'text';
   for (const r of recipients) {
     if (isVisible(r.id)) continue;
     const words = wordsFor(r.lang);
@@ -58,12 +61,49 @@ export function notifyMembers(circleId: number, row: Row) {
       pushToUser(r.id, { title: 'Tamtim', body: words.msg, circle: circleId, tag: `circle-${circleId}`, ...(quiet ? {} : { enc: 1, seq: row.seq }), badge: unreadTotal(r.id as number) }).catch(e => console.error('[push]', e));
       continue;
     }
-    const text = plainText(String(row.body || row.transcript || '')).slice(0, 90);   // *bold* reads as bold's words, without the stars
-    const what = card ? cardWord(r.lang, card) : row.kind === 'voice' ? words.voice : att === 'image' ? words.photo : att === 'video' ? words.video : att ? words.file : text;
     // A view-once or disappearing message never puts its content in a notification: the text would outlive the message on the device.
+    // Nor does a locked chat or "show previews" off: then only "New message", with no name and no photo (WhatsApp's rule).
     const hidden = !r.preview || row.viewOnce || row.expiresAt;
-    const body = hidden ? words.msg : circle.kind === 'direct' ? what : `${row.author ?? ''}: ${what}${att && text && !card ? ' ' + text : ''}`;
-    const title = hidden ? 'Tamtim' : circle.kind === 'direct' ? (row.author ?? 'Tamtim') : circle.name;
-    pushToUser(r.id, { title, body, circle: circleId, tag: `circle-${circleId}`, badge: unreadTotal(r.id as number) }).catch(e => console.error('[push]', e));
+    const what = preview(r.lang, row, kind);
+    const group = circle.kind !== 'direct';
+    const body = hidden ? words.msg : group ? `${row.author ?? ''}: ${what}` : what;
+    const title = hidden ? 'Tamtim' : group ? circle.name : (row.author ?? 'Tamtim');
+    const badge = unreadTotal(r.id as number);
+    pushToUser(r.id, {
+      title, body, circle: circleId, tag: `circle-${circleId}`, badge,
+      // For the phone to draw it as WhatsApp does (sender photo, grouped by chat, Reply / Mark as read). Old builds read only the fields above.
+      category: 'message', messageId: row.id, unread: badge, act: actToken(r.id as number, circleId, Number(row.seq)),
+      ...(hidden ? { kind: 'hidden' } : {
+        chatName: circle.name, isGroup: group, senderId: row.userId ?? 0, senderName: row.author ?? '', kind, preview: what,
+        ...(row.userId && hasPhoto(row.userId) ? { avatar: avatarPath(r.id as number, row.userId) } : {}),
+      }),
+    }).catch(e => console.error('[push]', e));
+  }
+}
+
+export type MsgKind = 'text' | 'photo' | 'video' | 'voice' | 'document' | 'gif' | 'sticker' | 'contact' | 'location' | 'poll';
+const hasPhoto = (userId: number) => !!one('SELECT 1 FROM users WHERE id = ? AND avatar_hash IS NOT NULL', userId);
+/**
+ * The line WhatsApp shows for a message, in the reader's language: the words for text, "📷 Photo" (or "📷 caption"),
+ * "🎤 Voice message (0:12)", "📄 name.pdf", "📊 POLL: question", "📍 Location", "👤 Contact", "GIF", "💟 Sticker".
+ */
+export function preview(lang: unknown, row: Row, kind: MsgKind): string {
+  const w = wordsFor(lang), more = moreWords(lang);
+  const text = plainText(String(row.body || '')).replace(/\s+/g, ' ').trim().slice(0, 140);   // *bold* reads as bold's words, without the stars
+  switch (kind) {
+    case 'text': return text;
+    case 'photo': return text ? `📷 ${text}` : w.photo;
+    case 'video': return text ? `🎥 ${text}` : w.video;
+    case 'voice': {
+      const ms = one("SELECT duration_ms FROM media WHERE message_id = ? AND kind = 'audio' ORDER BY id LIMIT 1", row.id)?.duration_ms as number | null | undefined;
+      return ms ? `${w.voice} (${clock(ms)})` : w.voice;
+    }
+    case 'document': {
+      const name = one("SELECT name FROM media WHERE message_id = ? AND kind = 'file' ORDER BY id LIMIT 1", row.id)?.name as string | null | undefined;
+      return name ? `📄 ${name}` : w.file;
+    }
+    case 'poll': return `${more.poll} ${text}`.trim();
+    case 'sticker': return more.sticker;
+    default: return cardWord(lang, kind);
   }
 }

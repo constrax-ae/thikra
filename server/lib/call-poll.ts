@@ -4,7 +4,7 @@
 // What the device sends (offer, answer, ICE candidates, hang up) goes in an ordinary POST. To lib/calls.ts such a device
 // is a socket like any other: it is attached once and detached when it stops asking, so ringing, busy, "offline" and
 // the end of a call it was in behave exactly as with a socket.
-import { attachCalls, callFrame, setLiveCheck, type Sink } from './calls.ts';
+import { attachCalls, callFrame, deviceBack, setLiveCheck, type Sink } from './calls.ts';
 import { live } from '../live.ts';
 
 // The same request also carries what the live socket would, for a page that has no socket (tamtim.com): who is online
@@ -21,7 +21,8 @@ const clients = new Map<string, Client>();
 const bySink = new Map<Sink, Client>();
 // A device is really there while it has a request waiting, or asked a moment ago. One whose app went to the background
 // may still look attached for a while: a call to it rings by VoIP push instead (lib/calls.ts).
-setLiveCheck(s => { const c = bySink.get(s); return !c || c.waiting > 0 || Date.now() - c.lastSeen < 4_000; });
+const isThere = (c: Client) => c.waiting > 0 || Date.now() - c.lastSeen < 4_000;
+setLiveCheck(s => { const c = bySink.get(s); return !c || isThere(c); });
 const key = (userId: number, client: string) => `${userId}:${client}`;
 
 /** The device's place in the call relay, attached on its first request. */
@@ -43,7 +44,10 @@ function clientOf(userId: number, client: string): Client {
       if (me.visible) { me.visible = false; live.setVisible(userId, true, false); }   // a page that went away is not on screen
     };
   }
+  const back = !isThere(c);
   c.lastSeen = Date.now();
+  // Back from the background (or woken by a call's push): a call waiting for this person rings now.
+  if (back) deviceBack(userId);
   return c;
 }
 

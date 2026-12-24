@@ -8,7 +8,12 @@ import { apnsConfig, apnsSend, type ApnsEnv } from './apns.ts';
 import { fcmConfig, fcmSend } from './fcm.ts';
 
 export interface PushPayload { title: string; body: string; circle: number; tag: string; url?: string; enc?: 1;
-  /** Everything still unread, for the number on the app icon (plan §24). */ badge?: number }
+  /** Everything still unread, for the number on the app icon (plan §24). */ badge?: number;
+  /** A chat message, drawn by the phone as WhatsApp does (the iPhone's notification extension, Android's MessagingStyle):
+   *  `category` 'message' gives it Reply and Mark as read; `act` is the signed token those use (server/lib/pushActions.ts). */
+  category?: 'message' | 'call'; messageId?: number; chatName?: string; isGroup?: boolean; senderId?: number; senderName?: string;
+  /** Path of a one-day signed link to the sender's photo (no session needed). */ avatar?: string;
+  kind?: string; preview?: string; unread?: number; act?: string }
 export type Transport = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<void>;
 
 // VAPID keys identify this server to push services. Generated once and kept in the database so subscriptions survive restarts.
@@ -67,13 +72,27 @@ export class GoneToken extends Error {}
 const defaultPhoneTransport: PhoneTransport = async (d, p) => {
   // The badge travels in the data too: iOS sets it from `aps`, and Android has no badge of its own, so the app
   // puts the number on its icon itself when it reads the notification.
-  const data = { circle: p.circle, ...(p.enc ? { enc: 1 } : {}), ...(p.url ? { url: p.url } : {}), ...(p.badge !== undefined ? { badge: p.badge } : {}) };
+  const data = phoneData(p);
   if (d.kind === 'apns') {
-    const r = await apnsSend(d.env, d.token, { title: p.title, body: p.body, threadId: p.tag, badge: p.badge, data });
+    const r = await apnsSend(d.env, d.token, { title: p.title, body: p.body, threadId: p.tag, badge: p.badge, data, ...(p.category ? { category: p.category, mutable: true } : {}) });
     return r === 'gone' ? 'gone' : { ...d, env: r };
   }
   return (await fcmSend(d.token, { title: p.title, body: p.body, tag: p.tag, data })) === 'gone' ? 'gone' : d;
 };
+/** This server as phones reach it. THIKRA_PUSH_BASE when the API is not at the public address (a local test server). */
+const pushBase = () => (process.env.THIKRA_PUSH_BASE ?? process.env.THIKRA_PUBLIC_URL ?? 'https://tamtim.com').replace(/\/$/, '');
+/** What a phone gets besides the title and body. The old fields stay (circle, enc, url, badge) so builds already installed still work. */
+export function phoneData(p: PushPayload): Record<string, unknown> {
+  const extra = Object.fromEntries((['category', 'messageId', 'chatName', 'isGroup', 'senderId', 'senderName', 'kind', 'preview', 'unread', 'act'] as const)
+    .filter(k => p[k] !== undefined).map(k => [k, p[k]]));
+  return {
+    circle: p.circle, ...(p.enc ? { enc: 1 } : {}), ...(p.url ? { url: p.url } : {}), ...(p.badge !== undefined ? { badge: p.badge } : {}), ...extra,
+    // The photo as a full address: the notification extension knows no server of its own.
+    ...(p.avatar ? { avatar: `${pushBase()}${p.avatar}` } : {}),
+    // Where Reply and Mark as read go (POST {api}/api/push/act/…): the phone's native code has no server address of its own.
+    ...(p.act ? { api: pushBase() } : {}),
+  };
+}
 let phoneTransport: PhoneTransport = defaultPhoneTransport;
 export const setPhoneTransport = (t: PhoneTransport | null) => { phoneTransport = t ?? defaultPhoneTransport; };
 export function savePhone(userId: number, d: PhoneDevice, ua: string) {
@@ -107,7 +126,7 @@ export async function pushToUser(userId: number, payload: PushPayload): Promise<
       } else {
         // A browser gets exactly what its service worker reads and nothing else: the badge is the phone's app icon
         // (plan §24), and an extra field here would travel to every browser for nothing.
-        const { badge, ...web } = payload;
+        const { badge, category, messageId, chatName, isGroup, senderId, senderName, avatar, kind, preview, unread, act, ...web } = payload;
         await transport({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(web));
       }
       run("UPDATE push_subscriptions SET last_ok_at = datetime('now') WHERE endpoint = ?", s.endpoint);

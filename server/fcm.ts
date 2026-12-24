@@ -8,7 +8,8 @@
 import { createPrivateKey, createSign, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-export interface FcmMessage { title: string; body: string; tag: string; data: Record<string, unknown> }
+export interface FcmMessage { title: string; body: string; tag: string; data: Record<string, unknown>;
+  /** Seconds Google keeps it for a phone that is off: a ring is worthless once the ring time is over. */ ttl?: number }
 interface Account { projectId: string; email: string; key: KeyObject; tokenUri: string }
 
 let account: Account | null | undefined;
@@ -44,8 +45,11 @@ async function accessToken(a: Account): Promise<string> {
 
 /** The message as Google wants it: data only, so the app's notification library builds the notification (and its tap). */
 export function fcmBody(token: string, m: FcmMessage) {
-  return { message: { token, android: { priority: 'HIGH', ttl: '86400s' },
-    data: { title: m.title, message: m.body, body: JSON.stringify(m.data), channelId: 'messages', sound: 'default', tag: m.tag, threadIdentifier: m.tag } } };
+  return { message: { token, android: { priority: 'HIGH', ttl: `${m.ttl ?? 86400}s` },
+    data: { title: m.title, message: m.body, body: JSON.stringify(m.data), channelId: 'messages', sound: 'default', tag: m.tag, threadIdentifier: m.tag,
+      // The WhatsApp-style fields (sender, chat, kind, preview, avatar, act…) also flat, as strings, for the app's MessagingStyle.
+      // `body` above keeps the same object as JSON for builds that read only that.
+      ...Object.fromEntries(Object.entries(m.data).filter(([k, v]) => v !== undefined && v !== null && !['title', 'message', 'body', 'tag'].includes(k)).map(([k, v]) => [k, String(v)])) } } };
 }
 
 export type FcmSend = (token: string, m: FcmMessage) => Promise<'ok' | 'gone'>;

@@ -8,6 +8,7 @@ import { one, run } from '../db.ts';
 import { toMs } from '../lib/deletes.ts';
 import { isEncrypted } from '../lib/e2ee.ts';
 import { MAX_TEXT } from '../../core/format.ts';
+import { unreadTotal } from '../lib/push.ts';
 
 // ---- receipts, reactions, edits ------------------------------------------------------------
 
@@ -17,7 +18,7 @@ app.post('/api/circles/:id/read', async c => {
   if (!a) return c.json({ error: 'not_found' }, 404);
   const b = await c.req.json().catch(() => ({}));
   markRead(a.circleId, a.user.id, Number(b.seq));
-  return c.json({ ok: true });
+  return c.json({ ok: true, unread: unreadTotal(a.user.id) });   // the phone's icon badge, as WhatsApp keeps it: what is still unread
 });
 // "Info" on your own message: who has read it and who has received it, with the time for each person. Only the author may ask.
 app.get('/api/messages/:mid/info', c => {
