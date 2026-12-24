@@ -526,7 +526,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   const [encWhy, setEncWhy] = useState<string | null>(null);
   const [encBusy, setEncBusy] = useState(false);
   /** Rows from the server -> messages to draw. In an encrypted chat they are decrypted here (and control messages applied); in any other chat they pass through untouched. */
+  /** The newest message the server sent, shown or not: an old encrypted message that is hidden still counts as read once the chat is open. */
+  const serverTop = useRef(0);
   const dec = useCallback(async (rows: Message[]): Promise<Message[]> => {
+    serverTop.current = Math.max(serverTop.current, ...rows.map(r => r.seq ?? 0));
     if (enc && e2ee) return e2ee.decryptRows(circle.id, rows as any);
     if (!rows.some(r => (r as any).encKind || (r.replyTo && !r.replyTo.deleted && !r.replyTo.text))) return rows;
     // Encryption switched off: what was sent while this chat was encrypted is read from what this browser kept.
@@ -963,7 +966,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
   // Tell the server how far we have read, whenever the chat is on screen and something newer arrived.
   useEffect(() => {
     if (requestOpen) return;   // a request not yet accepted is not "read" (the server ignores it too)
-    const top = Math.max(0, ...msgs.map(m => m.seq ?? 0));
+    const top = Math.max(0, serverTop.current, ...msgs.map(m => m.seq ?? 0));
     if (top <= reportedRead.current || document.hidden) return;
     reportedRead.current = top;
     if (!live.send({ t: 'read', circle: circle.id, seq: top })) api(`/circles/${circle.id}/read`, { body: { seq: top } }).catch(() => { reportedRead.current = 0; });
