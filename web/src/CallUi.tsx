@@ -195,12 +195,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const preJoin = (call: string, s: MediaStream) => {
     const key = agoraKey.current;
     if (!key) return;
-    agoraJoin.current = enterAgora(call, key, s.getAudioTracks()[0]!).then(sess => {
+    const j: Promise<AgoraSession | null> = enterAgora(call, key, s.getAudioTracks()[0]!).then(sess => {
       if (uiRef.current.call !== call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') { sess.leave(); return null; }
       agora.current = sess; sess.setMuted(mutedRef.current);
       if (viaAgora.current) sess.publish().catch(e => { console.warn('[call] Agora could not send', e); hangUp('failed'); });
       return sess;
-    }, e => { console.warn('[call] Agora could not start', e); if (viaAgora.current && uiRef.current.call === call) hangUp('failed'); return null; });
+    }, e => {
+      console.warn('[call] Agora could not start', e);
+      if (agoraJoin.current === j) agoraJoin.current = null;   // so the answer can join again
+      if (viaAgora.current && uiRef.current.call === call) hangUp('failed');
+      return null;
+    });
+    agoraJoin.current = j;
   };
   const guardConnect = () => { clearTimeout(timers.current.guard); timers.current.guard = setTimeout(() => { const ph = uiRef.current.phase; if (ph !== 'active' && ph !== 'idle' && ph !== 'ended') hangUp('failed'); }, 25_000); };
 
@@ -330,7 +336,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         // Agora it is: this connection stops carrying the voice, and the channel joined while ringing starts sending.
         viaAgora.current = true; turn.current = true;
         p?.getSenders().forEach(x => { if (x.track?.kind === 'audio' || !x.track) x.replaceTrack(null).catch(() => {}); });
-        agora.current?.publish().catch(e => { console.warn('[call] Agora could not send', e); hangUp('failed'); });
+        if (agora.current) agora.current.publish().catch(e => { console.warn('[call] Agora could not send', e); hangUp('failed'); });
+        // The join while it rang did not work (or never started): join now, the call is surely on the server (preJoin publishes).
+        else if (!agoraJoin.current && stream.current) preJoin(u.call, stream.current);
       } else {
         agoraJoin.current?.then(x => x?.leave()).catch(() => {}); agoraJoin.current = null; agora.current = null;
         safetyCode(offerSdp.current, f.sdp).then(setCode);

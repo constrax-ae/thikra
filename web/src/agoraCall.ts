@@ -33,11 +33,12 @@ export function agoraIn(sdp: string | undefined | null): string | null {
 }
 
 interface Pass { appId: string; channel: string; uid: number; token: string }
-/** The token for this call. The callee's is refused (409) until the server has seen the answer: a few quick retries. */
+/** The token for this call. The callee's is refused (409) until the server has seen the answer, and the caller's is not
+ *  found (404) until the server has the offer (it goes in its own request, which may still be on the way): a few quick retries. */
 async function pass(call: string): Promise<Pass> {
   for (let i = 0; ; i++) {
     try { return await api<Pass>(`/calls/${encodeURIComponent(call)}/agora`); }
-    catch (e: any) { if (i >= 8 || e?.status !== 409) throw e; await new Promise(r => setTimeout(r, 250)); }
+    catch (e: any) { if (i >= 12 || (e?.status !== 409 && e?.status !== 404)) throw e; await new Promise(r => setTimeout(r, 250)); }
   }
 }
 
