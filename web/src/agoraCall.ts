@@ -10,6 +10,7 @@
 // Agora's servers (wrapped in Agora's RSA key, which is why it may be at most 62 bytes), so this guards the audio on the way,
 // not from Agora itself.
 // The peer-to-peer connection is still made, for the in-call reactions; it just carries no audio.
+import type { IAgoraRTCRemoteUser } from 'agora-rtc-sdk-ng';   // the type only: the code itself is loaded when a call needs it
 import { api } from './api';
 
 export const AGORA_ATTR = 'a=x-tamtim-agora:';
@@ -33,8 +34,8 @@ export function agoraIn(sdp: string | undefined | null): string | null {
 }
 
 interface Pass { appId: string; channel: string; uid: number; token: string }
-/** The token for this call. The callee's is refused (409) until the server has seen the answer, and the caller's is not
- *  found (404) until the server has the offer (it goes in its own request, which may still be on the way): a few quick retries. */
+/** The token for this call. The caller's is not found (404) until the server has the offer (it goes in its own request,
+ *  which may still be on the way): a few quick retries. (409 was a server from before, which made the callee wait for the answer.) */
 async function pass(call: string): Promise<Pass> {
   for (let i = 0; ; i++) {
     try { return await api<Pass>(`/calls/${encodeURIComponent(call)}/agora`); }
@@ -42,10 +43,15 @@ async function pass(call: string): Promise<Pass> {
   }
 }
 
+/** Fetch Agora's code (about 1 MB) ahead of time: when a call starts or rings, so that joining does not wait for the download. */
+export const preloadAgora = () => { void import('agora-rtc-sdk-ng').catch(() => { /* the join will say */ }); };
+
 export interface AgoraSession {
-  /** Start sending the microphone. */ publish(): Promise<void>;
-  /** Another microphone in the middle of the call. */ replaceTrack(track: MediaStreamTrack): Promise<void>;
+  /** Start sending the microphone (nothing happens while there is none yet). */ publish(): Promise<void>;
+  /** The microphone, or another one in the middle of the call. */ replaceTrack(track: MediaStreamTrack): Promise<void>;
   /** Mute or unmute (silence keeps being sent, as on the direct path). */ setMuted(muted: boolean): void;
+  /** Start hearing the other side, after a join with `hold`. */ listen(): void;
+  /** The connection to Agora was lost (or another device of this person took its place): this session is of no more use. */ readonly lost: boolean;
   /** Leave the channel and close everything. Safe to call twice. */ leave(): void;
 }
 export interface AgoraHandlers {
@@ -53,45 +59,65 @@ export interface AgoraHandlers {
   /** 'good' | 'weak' | 'bad' from Agora's own network grades. */ onQuality(q: 'good' | 'weak' | 'bad'): void;
   /** The connection to Agora was lost for good. */ onFailed(): void;
 }
+export interface AgoraJoin {
+  /** Join without hearing anyone until listen(): a call that is still ringing here (nothing is played before the answer). */ hold?: boolean;
+  /** Aborted when the call ends: a join still on its way stops, so it cannot take the place of the device that answered. */ signal?: AbortSignal;
+}
 
-/** Join the call's channel with this microphone track (not sending yet: publish() does that). */
-export async function joinAgora(call: string, key: string, track: MediaStreamTrack, h: AgoraHandlers): Promise<AgoraSession> {
-  const { default: AgoraRTC } = await import('agora-rtc-sdk-ng');   // about 1 MB, loaded only when a call uses it
+/** Join the call's channel, with this microphone track when there is one already (not sending yet: publish() does that). */
+export async function joinAgora(call: string, key: string, track: MediaStreamTrack | null, h: AgoraHandlers, opts: AgoraJoin = {}): Promise<AgoraSession> {
+  // Agora's code (about 1 MB, loaded only when a call uses it), the salt and the token are fetched at the same time.
+  const [{ default: AgoraRTC }, digest, p] = await Promise.all([
+    import('agora-rtc-sdk-ng'),
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(call)),
+    pass(call),
+  ]);
+  const { signal } = opts;
+  if (signal?.aborted) throw new Error('call ended');
   AgoraRTC.setLogLevel(3);   // errors only in the console
   const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
-  const salt = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(call)));
+  const salt = new Uint8Array(digest);
   client.setEncryptionConfig('aes-128-gcm2', key, salt);
-  client.on('user-published', async (user, kind) => {
-    if (kind !== 'audio') return;
+  let holding = !!opts.hold, lost = false;
+  const hear = async (user: IAgoraRTCRemoteUser) => {
     try { await client.subscribe(user, 'audio'); const tr = user.audioTrack?.getMediaStreamTrack(); if (tr) h.onRemote(tr); } catch { /* the call may be ending */ }
-  });
+  };
+  client.on('user-published', (user, kind) => { if (kind === 'audio' && !holding) void hear(user); });
   client.on('network-quality', s => {
     const worst = Math.max(s.downlinkNetworkQuality || 0, s.uplinkNetworkQuality || 0);   // 0 unknown, 1 best … 6 down
     if (worst) h.onQuality(worst <= 2 ? 'good' : worst <= 4 ? 'weak' : 'bad');
   });
-  client.on('connection-state-change', (now, _prev, reason) => { if (now === 'DISCONNECTED' && reason !== 'LEAVE') h.onFailed(); });
+  client.on('connection-state-change', (now, _prev, reason) => { if (now === 'DISCONNECTED' && reason !== 'LEAVE') { lost = true; h.onFailed(); } });
   client.on('token-privilege-will-expire', async () => { try { await client.renewToken((await pass(call)).token); } catch { /* the call ends when it runs out */ } });
-  const p = await pass(call);
-  await client.join(p.appId, p.channel, p.token, p.uid);
+  const quit = () => { client.removeAllListeners(); client.leave().catch(() => {}); };   // leaving stops a join that is on its way
+  signal?.addEventListener('abort', quit);
+  try { await client.join(p.appId, p.channel, p.token, p.uid); }
+  finally { signal?.removeEventListener('abort', quit); }
+  if (signal?.aborted) { quit(); throw new Error('call ended'); }
   // Agora gets its own copy of the microphone track: closing an Agora track stops the track it was made from, and the call's
   // own track must outlive Agora (when the answer turns Agora down, the direct connection goes on with it).
-  let mine = track.clone();
-  let local = AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: mine });
-  let gone = false, sending = false;
+  let mine = track?.clone() ?? null;
+  let local = mine && AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: mine });
+  let gone = false, sending = false, muted = false;
   return {
-    async publish() { if (gone || sending) return; sending = true; await client.publish([local]); },
+    async publish() { if (gone || sending || !local) return; sending = true; await client.publish([local]); },
     // An audio track cannot be swapped in place here: the old one stops being sent and the new one starts.
     async replaceTrack(tr) {
-      const old = local, muted = !mine.enabled;
+      const old = local;
       mine = tr.clone(); mine.enabled = !muted;
       local = AgoraRTC.createCustomAudioTrack({ mediaStreamTrack: mine });
-      if (!sending || gone) { old.close(); return; }
-      await client.unpublish([old]).catch(() => {});
-      old.close();
+      if (!sending || gone) { old?.close(); if (gone) { local.close(); mine.stop(); } return; }
+      if (old) { await client.unpublish([old]).catch(() => {}); old.close(); }
       await client.publish([local]).catch(() => {});
     },
-    setMuted(m) { mine.enabled = !m; },
-    leave() { if (gone) return; gone = true; local.close(); mine.stop(); client.removeAllListeners(); client.leave().catch(() => {}); },
+    setMuted(m) { muted = m; if (mine) mine.enabled = !m; },
+    listen() {
+      if (!holding || gone) return;
+      holding = false;
+      for (const u of client.remoteUsers) if (u.hasAudio) void hear(u);   // already sending when we started to listen
+    },
+    get lost() { return lost; },
+    leave() { if (gone) return; gone = true; local?.close(); mine?.stop(); client.removeAllListeners(); client.leave().catch(() => {}); },
   };
 }
 

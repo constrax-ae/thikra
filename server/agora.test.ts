@@ -1,5 +1,5 @@
 process.env.THIKRA_DEV = '1';
-// Agora tokens for call audio: only the two people in a call, the callee only after answering, never without keys.
+// Agora tokens for call audio: only the two people in a call, only while it rings or goes on, never without keys.
 process.env.THIKRA_DB = ':memory:';
 process.env.THIKRA_NO_LISTEN = '1';
 process.env.THIKRA_BACKUP = '0';
@@ -43,7 +43,7 @@ test('the token is a signed Agora token for this call and this person', () => {
   assert.ok(!p.token.includes(process.env.AGORA_APP_CERTIFICATE!), 'the certificate itself never leaves the server');
 });
 
-test('only the caller (while ringing) and the callee (once answered) get a token; nobody else, and not after the end', async () => {
+test('the caller and the callee get a token while it rings and once answered; nobody else, and not after the end', async () => {
   const a = await person('Caller'), b = await person('Callee'), stranger = await person('Stranger');
   const circle = (await a.call('/api/direct', { phone: b.phone })).json.id as number;
   assert.equal((await a.call('/api/calls/agora')).json.configured, true);
@@ -58,7 +58,10 @@ test('only the caller (while ringing) and the callee (once answered) get a token
   const mine = await a.call(`/api/calls/${id}/agora`);
   assert.equal(mine.status, 200);
   assert.equal(mine.json.channel, id); assert.equal(mine.json.uid, a.id);
-  assert.equal((await b.call(`/api/calls/${id}/agora`)).status, 409, 'not before answering');
+  // The callee joins the channel while it rings (silently; neither side sends before the answer), so answering is instant.
+  const early = await b.call(`/api/calls/${id}/agora`);
+  assert.equal(early.status, 200); assert.equal(early.json.uid, b.id); assert.equal(early.json.channel, id);
+  assert.notEqual(early.json.token, mine.json.token, 'each person has their own token');
   assert.equal((await stranger.call(`/api/calls/${id}/agora`)).status, 404);
   assert.equal((await a.call('/api/calls/nope!/agora')).status, 404);
 
@@ -71,4 +74,20 @@ test('only the caller (while ringing) and the callee (once answered) get a token
   await a.call('/api/calls/frame', { client: ca, frame: { t: 'call_end', call: id, reason: 'hangup' } });
   await new Promise(r => setTimeout(r, 50));
   assert.equal((await a.call(`/api/calls/${id}/agora`)).status, 404, 'a finished call has no channel');
+});
+
+test('a call that was declined has no token for either side any more', async () => {
+  const a = await person('Caller'), b = await person('Callee');
+  const circle = (await a.call('/api/direct', { phone: b.phone })).json.id as number;
+  const ca = 'web-caller-5678', cb = 'web-callee-5678';
+  void a.call(`/api/calls/events?client=${ca}`); void b.call(`/api/calls/events?client=${cb}`);
+  await new Promise(r => setTimeout(r, 50));
+  const id = `call-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  assert.equal((await a.call('/api/calls/frame', { client: ca, frame: { t: 'call_offer', call: id, circle, sdp: SDP } })).status, 200);
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal((await b.call(`/api/calls/${id}/agora`)).status, 200);
+  assert.equal((await b.call('/api/calls/frame', { client: cb, frame: { t: 'call_end', call: id, reason: 'decline' } })).status, 200);
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal((await b.call(`/api/calls/${id}/agora`)).status, 404);
+  assert.equal((await a.call(`/api/calls/${id}/agora`)).status, 404);
 });

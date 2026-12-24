@@ -15,7 +15,7 @@ import { Icon } from './icons';
 import { PersonAvatar } from './Groups';
 import { EmojiTab } from './EmojiTab';
 import * as sound from './callSounds';
-import { agoraIn, agoraOn, joinAgora, newAgoraKey, withAgora, type AgoraSession } from './agoraCall';
+import { agoraIn, agoraOn, joinAgora, newAgoraKey, preloadAgora, withAgora, type AgoraJoin, type AgoraSession } from './agoraCall';
 import { clock, endKey, gradeQuality, readQuality, safetyCode, type Quality, type StatsMark } from './calls';
 
 type Phase = 'idle' | 'incoming' | 'calling' | 'connecting' | 'active' | 'ended';
@@ -71,6 +71,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const agoraKey = useRef('');
   const agora = useRef<AgoraSession | null>(null);
   const agoraJoin = useRef<Promise<AgoraSession | null> | null>(null);
+  const agoraStop = useRef<AbortController | null>(null);   // stops a join that is still on its way when the call ends
   const viaAgora = useRef(false);
   const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; guard?: ReturnType<typeof setTimeout>; ended?: ReturnType<typeof setTimeout> }>({});
 
@@ -87,6 +88,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     dc.current = null;
     pc.current?.close(); pc.current = null;
     agora.current?.leave(); agora.current = null;
+    agoraStop.current?.abort(); agoraStop.current = null;
     agoraJoin.current?.then(x => x?.leave()).catch(() => {}); agoraJoin.current = null;
     agoraKey.current = ''; viaAgora.current = false;
     stream.current?.getTracks().forEach(x => x.stop()); stream.current = null;
@@ -125,9 +127,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     cleanup();
   }, [cleanup, endWith, noteFor]);
 
-  async function mic(deviceId?: string): Promise<MediaStream | null> {
+  async function mic(deviceId?: string, known?: string): Promise<MediaStream | null> {
     if (!navigator.mediaDevices?.getUserMedia) { endWith(t.calls.micUnavailable); return null; }
-    const state = await micPermission();
+    const state = known ?? await micPermission();
     if (state === 'denied') { endWith(t.calls.micDenied); return null; }
     if (state === 'prompt') setAskMic(true);
     try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }); }
@@ -182,20 +184,23 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }
   /** A connection that has not come up 25 s after the answer is given up on, with the reason shown. */
   /** Join this call's Agora channel with the microphone (sending only after publish). Its events only touch this call. */
-  const enterAgora = (call: string, key: string, track: MediaStreamTrack) => joinAgora(call, key, track, {
+  const enterAgora = (call: string, key: string, track: MediaStreamTrack | null, opts?: AgoraJoin) => joinAgora(call, key, track, {
     onRemote: tr => {
       if (uiRef.current.call !== call || !audio.current) return;
       audio.current.srcObject = new MediaStream([tr]); audio.current.play().catch(() => {});
       connected();
     },
     onQuality: q => { if (uiRef.current.call === call && viaAgora.current) setQuality(q); },
-    onFailed: () => { if (uiRef.current.call === call && viaAgora.current) { console.warn('[call] Agora connection lost'); hangUp('failed'); } },
-  });
+    // Only the channel the voice really goes through ends the call: one joined while it rang here and lost before the answer
+    // (another device of ours took its place) is simply joined again on answer.
+    onFailed: () => { if (uiRef.current.call === call && viaAgora.current && agora.current) { console.warn('[call] Agora connection lost'); hangUp('failed'); } },
+  }, opts);
+  const stopper = () => { agoraStop.current?.abort(); return (agoraStop.current = new AbortController()).signal; };
   /** The caller joins while it rings (so the voice starts at once on answer); a late join of an ended call leaves again. */
   const preJoin = (call: string, s: MediaStream) => {
     const key = agoraKey.current;
     if (!key) return;
-    const j: Promise<AgoraSession | null> = enterAgora(call, key, s.getAudioTracks()[0]!).then(sess => {
+    const j: Promise<AgoraSession | null> = enterAgora(call, key, s.getAudioTracks()[0]!, { signal: stopper() }).then(sess => {
       if (uiRef.current.call !== call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') { sess.leave(); return null; }
       agora.current = sess; sess.setMuted(mutedRef.current);
       if (viaAgora.current) sess.publish().catch(e => { console.warn('[call] Agora could not send', e); hangUp('failed'); });
@@ -208,6 +213,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
     agoraJoin.current = j;
   };
+  /** The one called joins while it rings here too, silently: nothing is sent (there is no microphone yet) and nothing is
+   *  heard before the answer (`hold`), so answering only has to start the sound. Declined, missed or taken elsewhere: release() leaves. */
+  const ringJoin = (call: string, key: string) => {
+    agoraJoin.current = enterAgora(call, key, null, { hold: true, signal: stopper() }).then(sess => {
+      if (uiRef.current.call !== call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') { sess.leave(); return null; }
+      return sess;
+    }, () => null);   // it did not work: the answer joins as before
+  };
   const guardConnect = () => { clearTimeout(timers.current.guard); timers.current.guard = setTimeout(() => { const ph = uiRef.current.phase; if (ph !== 'active' && ph !== 'idle' && ph !== 'ended') hangUp('failed'); }, 25_000); };
 
   const start = useCallback(async (circle: number, name: string, peer?: Peer) => {
@@ -219,6 +232,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!calls.connected) return endWith(t.calls.notConnected);
     const alive = () => uiRef.current.call === call && uiRef.current.phase !== 'ended';   // the person may cancel while a permission prompt or a request is still open
     const ice = iceConfig();   // asked at the same time as the microphone
+    void agoraOn().then(on => { if (on) preloadAgora(); });   // Agora's code comes down while the microphone opens
     if (await micPermission() === 'granted') {
       // The microphone is already allowed: ring the other side at once and open the microphone meanwhile (it takes a second or
       // two on a Mac). The offer carries an empty audio sender; the microphone's track takes its place when it is ready.
@@ -270,37 +284,64 @@ export function CallProvider({ children }: { children: ReactNode }) {
     stopRing.current?.(); stopRing.current = null;
     put({ ...u, phase: 'connecting', answered: true });
     const alive = () => uiRef.current.call === u.call && uiRef.current.phase === 'connecting';   // the caller may give up while we wait for the microphone
+    const here = () => uiRef.current.call === u.call && uiRef.current.phase !== 'ended' && uiRef.current.phase !== 'idle';   // once answered: the voice may already be up
+    const stop = (x: MediaStream | null) => x?.getTracks().forEach(y => y.stop());
     const ice = iceConfig();
-    const s = await mic();
-    if (!s) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return; }
-    if (!alive()) return s.getTracks().forEach(x => x.stop());
-    stream.current = s;
     // The caller supports Agora and so does this server: the voice goes through Agora (the answer says so).
     const key = agoraIn(offerSdp.current);
-    const useAgora = !!key && key !== '1' && await agoraOn();
+    const [on, allowed] = await Promise.all([key && key !== '1' ? agoraOn() : false, micPermission()]);
+    const useAgora = !!key && key !== '1' && on;
+    // Over Agora the answer does not need the microphone (the direct connection carries no voice), so when the microphone is
+    // already allowed the answer goes out at once and the microphone opens meanwhile (it takes a second or two on a Mac).
+    const early = useAgora && allowed === 'granted';
+    const micP = mic(undefined, allowed);
+    let s: MediaStream | null = null;
+    if (!early) {
+      s = await micP;
+      if (!s) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return; }
+      if (!alive()) return stop(s);
+      stream.current = s;
+    }
     const p = await connection(u.call, ice);
-    if (!p) { send({ t: 'call_end', call: u.call, reason: 'decline' }); return; }
-    if (!alive()) { p.close(); if (pc.current === p) pc.current = null; return; }
+    if (!p) { send({ t: 'call_end', call: u.call, reason: 'decline' }); if (early) void micP.then(stop); return; }
+    if (!alive()) { p.close(); if (pc.current === p) pc.current = null; if (early) void micP.then(stop); return; }
     if (useAgora) { viaAgora.current = true; turn.current = true; agoraKey.current = key!; }
-    else s.getTracks().forEach(tr => p.addTrack(tr, s));
+    else s!.getTracks().forEach(tr => p.addTrack(tr, s!));
     await p.setRemoteDescription({ type: 'offer', sdp: offerSdp.current });
     remoteSet.current = true;
     const ans = await p.createAnswer();
     await p.setLocalDescription(ans);
-    if (!alive()) return;
+    if (!alive()) { if (early) void micP.then(stop); return; }
     answerSdp.current = useAgora ? withAgora(ans.sdp ?? '', '1') : ans.sdp ?? '';
     send({ t: 'call_answer', call: u.call, sdp: answerSdp.current });
-    if (!useAgora) safetyCode(offerSdp.current, answerSdp.current).then(setCode);
-    await flush(p);
     guardConnect();
-    if (useAgora) {
-      try {
-        const sess = await enterAgora(u.call, key!, s.getAudioTracks()[0]!);
-        if (uiRef.current.call !== u.call || uiRef.current.phase === 'ended' || uiRef.current.phase === 'idle') return sess.leave();
-        agora.current = sess; sess.setMuted(mutedRef.current);
-        await sess.publish();
-      } catch (e) { console.warn('[call] Agora could not start', e); if (uiRef.current.call === u.call) hangUp('failed'); }
-    }
+    if (!useAgora) { safetyCode(offerSdp.current, answerSdp.current).then(setCode); await flush(p); return; }
+    void flush(p);
+    try {
+      // The channel joined while it rang (joined now if that did not work, or was lost) starts to hear the caller at once…
+      const joined = (async () => {
+        let sess = await agoraJoin.current;
+        if (sess?.lost) { sess.leave(); sess = null; }
+        if (!sess && here()) { agoraJoin.current = null; sess = await enterAgora(u.call, key!, null, { signal: stopper() }); }
+        if (!sess || !here()) { sess?.leave(); return null; }
+        agora.current = sess; sess.setMuted(mutedRef.current); sess.listen();
+        return sess;
+      })();
+      joined.catch(() => {});   // looked at below, after the microphone
+      // …and sends our voice as soon as the microphone is open.
+      if (early) {
+        s = await micP;
+        if (!s) { send({ t: 'call_end', call: u.call }); return; }   // mic() has already said why
+        if (!here()) return stop(s);
+        stream.current = s;
+        s.getAudioTracks().forEach(x => { x.enabled = !mutedRef.current; });
+      }
+      const sess = await joined;
+      if (!sess || !here() || agora.current !== sess) return;
+      if (sess.lost) throw new Error('agora lost');
+      await sess.replaceTrack(s!.getAudioTracks()[0]!);
+      await sess.publish();
+    } catch (e) { console.warn('[call] Agora could not start', e); if (uiRef.current.call === u.call) hangUp('failed'); }
   }
   async function flush(p: RTCPeerConnection) {
     for (const c of pending.current.splice(0)) if (c) await p.addIceCandidate(c).catch(() => {});
@@ -318,6 +359,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       offerSdp.current = f.sdp;
       stopRing.current = sound.ringtone();
       put({ phase: 'incoming', call: f.call, circle: f.circle, name: f.from?.name ?? '', answered: false, peer: Number.isInteger(f.from?.id) ? { id: f.from.id, avatarAt: f.from.avatarAt ?? null } : null });
+      // The caller offers Agora: its code comes down and the channel is joined while it rings, so answering starts the sound at once.
+      const key = agoraIn(f.sdp);
+      if (key && key !== '1') void agoraOn().then(on => { if (on && uiRef.current.call === f.call && uiRef.current.phase === 'incoming' && !agoraJoin.current) ringJoin(f.call, key); });
       return;
     }
     const u = uiRef.current;
@@ -340,6 +384,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         // The join while it rang did not work (or never started): join now, the call is surely on the server (preJoin publishes).
         else if (!agoraJoin.current && stream.current) preJoin(u.call, stream.current);
       } else {
+        agoraStop.current?.abort(); agoraStop.current = null;
         agoraJoin.current?.then(x => x?.leave()).catch(() => {}); agoraJoin.current = null; agora.current = null;
         safetyCode(offerSdp.current, f.sdp).then(setCode);
       }
