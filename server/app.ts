@@ -46,7 +46,7 @@ app.use('*', async (c, next) => {
 const FRAME_ANCESTORS = process.env.THIKRA_FRAME_ANCESTORS?.trim() || "'none'";
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
-  "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self' ws: wss:", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
+  "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self' ws: wss: https://*.agora.io https://*.sd-rtn.com", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
   `frame-ancestors ${FRAME_ANCESTORS}`,
 ].join('; ');
 app.use('*', async (c, next) => {
