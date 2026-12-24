@@ -61,7 +61,7 @@ export function MessageActions(
   const canEdit = !!m && mine && m.kind === 'text' && minutes < 15 && !(m.encrypted && !enc);
   // The server forwards text only; the agent can only read words (a voice note's transcript).
   // An old message from when the chat was encrypted is passed on as its words only (its files stay locked).
-  const canForward = !!m && m.kind === 'text' && !!m.body && !(m.encrypted && !enc && m.attachments?.length);
+  const canForward = !!m && forwardable(m, enc);
   // Delete for everyone, the web's rule: your own for 48 hours; a group's managers anyone's for 7 days; never someone
   // else's in a one-to-one chat (it has no managers).
   const age = m ? Date.now() - new Date(String(m.createdAt).replace(' ', 'T') + (String(m.createdAt).includes('Z') ? '' : 'Z')).getTime() : 0;
@@ -301,12 +301,24 @@ function Lifted({ open, onClose, onClosed, mine, top, message, menu }: { open: b
   );
 }
 
+/** What can be passed on, as WhatsApp allows and the server copies: text, photos, videos, files and voice notes; not polls,
+ *  view-once, deleted messages or cards. In an encrypted chat (or one sent while encrypted) only words travel. */
+export function forwardable(m: Msg, enc = false): boolean {
+  if (m.deleted || m.viewOnce || m.poll || (m.card && m.card.type !== 'link')) return false;
+  if (enc || m.encrypted) return m.kind === 'text' && !!m.body && !m.attachments?.length;
+  return (m.kind === 'text' && (!!m.body || !!m.attachments?.length)) || m.kind === 'voice';
+}
+
 /**
  * Forward a message to up to five chats (the server's limit), the web's picker on a phone:
  * every chat you are in, tick the ones it should go to, then send.
  */
-export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; onClose: () => void; enc?: boolean }) {
+export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | Msg[] | null; onClose: () => void; enc?: boolean }) {
   const p = usePalette();
+  // One message, or several chosen in the chat (sent in the order they were written).
+  const list = !msg ? [] : Array.isArray(msg) ? [...msg].sort((a, b) => a.id - b.id) : [msg];
+  // A chain message (forwarded five times or more) goes to one chat at a time, as WhatsApp does; the server says the same.
+  const max = list.some(m => (m.forwardCount ?? 0) >= 5) ? 1 : 5;
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [pick, setPick] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -315,27 +327,32 @@ export function ForwardSheet({ msg, onClose, enc = false }: { msg: Msg | null; o
     // Words from an encrypted chat go only to encrypted chats, and a readable chat's only to readable ones (the web's rule).
     api<Chat[]>('/circles').then(l => setChats(l.filter(c => !c.archived && !!c.encrypted === enc))).catch(() => setChats([]));
   }, [msg]);
-  const toggle = (id: number) => setPick(cur => cur.includes(id) ? cur.filter(x => x !== id) : cur.length >= 5 ? cur : [...cur, id]);
+  const toggle = (id: number) => setPick(cur => cur.includes(id) ? cur.filter(x => x !== id) : max === 1 ? [id] : cur.length >= max ? cur : [...cur, id]);
   async function send() {
-    if (!msg || !pick.length || busy) return;
+    if (!list.length || !pick.length || busy) return;
     setBusy(true);
     try {
-      if (enc) { const e2ee = getE2ee(); if (!e2ee) throw new Error('not_ready'); for (const to of pick) await e2ee.sendText(to, msg.body); }
-      // Sent while the chat was encrypted (encryption since switched off): the server cannot copy it, so this phone sends its words.
-      else if (msg.encrypted) { for (const to of pick) await api(`/circles/${to}/messages`, { body: { body: msg.body, client_msg_id: `fwd-${msg.id}-${to}-${Date.now()}` } }); }
-      else await api(`/messages/${msg.id}/forward`, { body: { circles: pick } });
+      for (const m of list) {
+        if (enc) { const e2ee = getE2ee(); if (!e2ee) throw new Error('not_ready'); for (const to of pick) await e2ee.sendText(to, m.body); }
+        // Sent while the chat was encrypted (encryption since switched off): the server cannot copy it, so this phone sends its words.
+        else if (m.encrypted) { for (const to of pick) await api(`/circles/${to}/messages`, { body: { body: m.body, client_msg_id: `fwd-${m.id}-${to}-${Date.now()}` } }); }
+        else await api(`/messages/${m.id}/forward`, { body: { circles: pick } });
+      }
       onClose(); toast(t.forwardSent);
     }
     catch (e) { console.warn('[forward]', (e as Error)?.message); toast(t.failed); }
     finally { setBusy(false); }
   }
   return (
-    <Sheet open={!!msg} onClose={onClose} title={t.forwardTo}>
-      {!!msg && (
+    <Sheet open={list.length > 0} onClose={onClose} title={t.forwardTo}>
+      {list.length > 0 && (
         <View style={{ padding: space.sm, borderRadius: radius.md, backgroundColor: p.fill, marginBottom: space.sm }}>
-          <Text numberOfLines={2} style={{ ...font.regular, fontSize: 14, color: p.muted }}>{plainText(msg.body)}</Text>
+          <Text numberOfLines={2} style={{ ...font.regular, fontSize: 14, color: p.muted }}>
+            {list.length > 1 ? t.pick.count.replace('{n}', String(list.length)) : plainText(list[0].body) || (list[0].kind === 'voice' ? t.voice : t.photo)}
+          </Text>
         </View>
       )}
+      {max === 1 && <Text style={{ ...font.regular, fontSize: 13, color: p.goldDark, marginBottom: space.sm }}>{t.chainOneChat}</Text>}
       {(chats ?? []).map(c => {
         const on = pick.includes(c.id);
         return (

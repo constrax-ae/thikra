@@ -181,3 +181,80 @@ function Sweep({ circleId, has, onDone }: { circleId: number; has: ChatUse; onDo
     </View>
   );
 }
+
+/**
+ * One chat's own storage, as WhatsApp's "Manage storage" for a chat: what it holds by kind on one coloured bar, its
+ * biggest files (a tap opens the message), and for a manager, clearing old files. Under the family vault card on the
+ * chat's Storage page, so the page is not one lone card.
+ */
+export function ChatStorage({ circleId }: { circleId: number }) {
+  const p = usePalette();
+  const [row, setRow] = useState<ChatUse | null | undefined>(undefined);
+  const [big, setBig] = useState<BigFile[]>([]);
+  const load = () => {
+    api<BigFile[]>('/storage/large').then(l => setBig(l.filter(f => f.circleId === circleId).slice(0, 8))).catch(() => setBig([]));
+    return api<ChatUse[]>('/storage/chats').then(l => setRow(l.find(r => r.id === circleId) ?? null)).catch(() => setRow(null));
+  };
+  useEffect(() => { void load(); }, [circleId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (row === undefined) return <ActivityIndicator color={p.green} accessibilityLabel={t.store.loading} style={{ paddingVertical: space.lg }} />;
+  const total = row?.bytes ?? 0;
+  const parts = ([[t.store.photos, row?.imageBytes ?? 0, '#1daa61', 'image'], [t.store.videos, row?.videoBytes ?? 0, '#007bfc', 'video'],
+    [t.store.voice, row?.voiceBytes ?? 0, '#fa9d2a', 'mic'], [t.store.files, row?.fileBytes ?? 0, '#8e7cc3', 'file']] as Array<[string, number, string, 'image' | 'video' | 'mic' | 'file']>);
+  const manager = row?.role === 'owner' || row?.role === 'admin';
+
+  return (
+    <View style={{ gap: space.xl }}>
+      <Group title={t.storInChat}>
+        <View style={{ padding: space.lg, gap: space.md }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Txt weight="bold" style={{ fontSize: 26, lineHeight: 32 }}>{ltr(sizeText(total))}</Txt>
+            {!!row?.files && <Muted style={{ fontSize: 14 }}>{t.storFilesCount.replace('{n}', String(row.files))}</Muted>}
+          </View>
+          <View style={{ height: 10, borderRadius: 5, backgroundColor: p.fill, overflow: 'hidden', flexDirection: 'row', gap: total ? 2 : 0 }}>
+            {total > 0 && parts.filter(([, v]) => v > 0).map(([label, v, colour]) => <View key={label} style={{ flex: Math.max(v / total, 0.012), backgroundColor: colour }} />)}
+          </View>
+        </View>
+        {/* Each kind on its own row with its icon, as a settings list, so the page reads at a glance even when it is all zero. */}
+        {parts.map(([label, v, colour, icon], i) => (
+          <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 50, paddingHorizontal: space.lg,
+            borderTopWidth: i === 0 ? StyleSheet.hairlineWidth : 0, borderTopColor: p.line }}>
+            <View style={{ width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colour + '26' }}>
+              <Icon name={icon} size={17} color={colour} />
+            </View>
+            <Txt style={{ flex: 1, fontSize: 16 }}>{label}</Txt>
+            <Muted style={{ fontSize: 15 }}>{ltr(sizeText(v))}</Muted>
+          </View>
+        ))}
+      </Group>
+
+      {big.length > 0 && (
+        <Group title={t.storeLarge}>
+          {big.map(f => (
+            <Pressable key={f.id} onPress={() => openChatAt(null, f.circleId, f.messageId)} accessibilityRole="button"
+              accessibilityLabel={`${f.name ?? t.store.kindNames[f.kind]}, ${sizeText(f.size)}`}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.lg, paddingVertical: 8, backgroundColor: pressed ? p.pressed : undefined })}>
+              <View style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}>
+                {f.thumb ? <Image source={mediaSource(`/api/media/${f.thumb}`)} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                  : <Icon name={f.kind === 'image' ? 'image' : f.kind === 'video' ? 'video' : f.kind === 'audio' ? 'mic' : 'file'} size={21} color={p.muted} />}
+                {f.thumb && f.kind === 'video' && <View style={{ position: 'absolute' }}><Icon name="play" size={16} color="#fff" /></View>}
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt numberOfLines={1} style={{ fontSize: 16 }}>{f.name ?? t.store.kindNames[f.kind]}</Txt>
+                <Muted numberOfLines={1} style={{ fontSize: 13 }}>{toDate(f.createdAt).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })}</Muted>
+              </View>
+              <Muted style={{ fontSize: 15 }}>{ltr(sizeText(f.size))}</Muted>
+            </Pressable>
+          ))}
+        </Group>
+      )}
+
+      {row && total > 0 && (
+        <Group title={t.storFreeUp}>
+          <View style={{ padding: space.lg }}>
+            {manager ? <Sweep circleId={circleId} has={row} onDone={() => { void load(); }} /> : <Muted style={{ fontSize: 13 }}>{t.store.managersOnly}</Muted>}
+          </View>
+        </Group>
+      )}
+    </View>
+  );
+}

@@ -171,18 +171,24 @@ export function StorageCard({ circle, manager }: { circle: CircleDetail; manager
     <Card style={{ gap: space.sm }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: p.greenSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name="storage" size={20} color={p.green} /></View>
-        <Txt weight="medium" style={{ flex: 1 }}>{t.storage}</Txt>
+        <View style={{ flex: 1 }}>
+          <Txt weight="medium">{t.storVault}</Txt>
+          <Muted style={{ fontSize: 13 }}>{t.storageNote}</Muted>
+        </View>
         <Badge tone="neutral">{t.plans[bill.plan] ?? bill.plan}</Badge>
       </View>
-      <View style={{ height: 8, borderRadius: 4, backgroundColor: p.line, overflow: 'hidden' }} accessibilityRole="progressbar">
-        <View style={{ width: `${pct}%`, height: '100%', backgroundColor: full ? p.danger : almost ? p.gold : p.brand }} />
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: space.xs }} accessible accessibilityLabel={t.storUsedOf.replace('{used}', fmtBytes(bill.archivedBytes)).replace('{total}', fmtBytes(bill.quotaBytes))}>
+        <Txt weight="bold" style={{ fontSize: 30, lineHeight: 36 }}>{ltr(fmtBytes(bill.archivedBytes))}</Txt>
+        <Muted style={{ fontSize: 15 }}>{t.storOfTotal.replace('{total}', ltr(fmtBytes(bill.quotaBytes)))}</Muted>
+        <Muted style={{ fontSize: 15, marginStart: 'auto' }}>{ltr(`${Math.round(pct)}%`)}</Muted>
       </View>
-      <Txt size="small">{t.storUsedOf.replace('{used}', ltr(fmtBytes(bill.archivedBytes))).replace('{total}', ltr(fmtBytes(bill.quotaBytes)))}</Txt>
+      <View style={{ height: 10, borderRadius: 5, backgroundColor: p.fill, overflow: 'hidden' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}>
+        <View style={{ width: `${Math.max(pct, bill.archivedBytes ? 1.5 : 0)}%`, height: '100%', borderRadius: 5, backgroundColor: full ? p.danger : almost ? p.gold : p.brand }} />
+      </View>
       {(full || almost) && (
         <Txt size="small" style={{ padding: space.sm, borderRadius: radius.sm, color: full ? p.danger : p.goldDark, backgroundColor: full ? p.dangerSoft : '#c79a3b26' }}>{full ? t.storFullMsg : t.storAlmost}</Txt>
       )}
       <Muted style={{ fontSize: 12 }}>{t.chatUsed}: {fmtBytes(bill.chatBytes)} · {t.sponsor}: {bill.sponsor ?? t.noSponsor}</Muted>
-      <Muted style={{ fontSize: 12, lineHeight: 18 }}>{t.storageNote}</Muted>
       {bill.status === 'readonly' && <Txt size="small" style={{ color: p.goldDark }}>{t.readonlyNote}</Txt>}
       {bill.request?.status === 'open' && <Txt size="small" color="green">{t.storRequestSent}</Txt>}
       {bill.request?.status === 'granted' && <Txt size="small" color="green">{t.storGranted}</Txt>}

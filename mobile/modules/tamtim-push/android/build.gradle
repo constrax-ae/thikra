@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'family.tamtim'
+version = '1.0.0'
+
+expoModule {
+  v2 true
+}
+
+android {
+  namespace "family.tamtim.push"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Our Firebase service takes the place of expo-notifications' one and hands it everything that is not a chat message.
+  compileOnly 'host.exp.exponent:expo.modules.notifications:58.1.9'
+  implementation 'androidx.core:core:1.17.0'
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

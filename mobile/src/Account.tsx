@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
+import { watchSettingsPage } from './nav';
 import { callingCode, flagEmoji } from '../../core/phone.ts';
 import { deviceCountry, withCountry } from './country';
 import { alignOwn } from './textDir';
 import { e2eeProblem, useE2ee } from './e2ee';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 import { TextInput } from './Text';
 import { Notices } from './Notices';
 import { AboutCard, EmailCard, PushCard, SessionsPanel } from './AccountExtras';
@@ -23,7 +24,7 @@ import { isRtl, LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
-import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, PlainGroups, Row, Sheet, SheetRow, ToggleRow, Txt } from './ui';
+import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, PlainGroups, Row, Sheet, SheetRow, ToggleRow, Txt, FormScroll } from './ui';
 import { askConfirm, toast } from './feedback';
 import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 import { openReminders } from './RemindersPage';
@@ -46,7 +47,13 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   const [page, setPage] = useState<Page>('home');
   const [pinOpen, setPinOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
-  const back = () => setPage(PARENT[page] ?? 'home');
+  // Opened from the chat list's ⋮ (Linked devices, Starred messages): back goes to the chat list again, as in WhatsApp.
+  const fromChats = useRef<Page | null>(null);
+  const back = () => {
+    if (fromChats.current && fromChats.current === page) { fromChats.current = null; setPage('home'); router.navigate('/'); return; }
+    setPage(PARENT[page] ?? 'home');
+  };
+  useEffect(() => watchSettingsPage(pg => { fromChats.current = pg; setPage(pg); }), []);
   useEffect(() => {
     if (page === 'home') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
@@ -235,12 +242,12 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
         </View>
       )}
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
-        <ScrollView key={page} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid && onBack ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
+        <FormScroll key={page} contentContainerStyle={{ paddingTop: space.md, paddingHorizontal: space.lg, paddingBottom: space.xxl + (onBack ? 0 : TAB_SPACE) + (droid && onBack ? inset.bottom : 0), gap: droid ? space.sm : space.xl }}>
           {/* The big page title on both phones, as WhatsApp's tab pages have (QA #40). */}
           {page === 'home' && !onBack && !droid && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 33, lineHeight: 41, letterSpacing: -0.4, marginBottom: -space.sm }}>{title}</Txt>}
           {page === 'home' && <Notices />}
           {draw()}
-        </ScrollView>
+        </FormScroll>
       </Animated.View>
       <PinSheet open={pinOpen} hasPin={!!me.has_pin} onClose={() => setPinOpen(false)} onDone={() => { setPinOpen(false); onChanged(); }} />
       <LangSheet open={langOpen} onClose={() => setLangOpen(false)} signedIn />

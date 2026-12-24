@@ -1,11 +1,11 @@
-import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { NetImage } from './NetImage';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from './Text';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardEvents } from 'react-native-keyboard-controller';
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView, KeyboardEvents } from 'react-native-keyboard-controller';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
 import { useMotion } from './prefs';
@@ -431,11 +431,22 @@ export function Page({ open, onClose, title, action, onAction, off, busy, childr
             {busy ? <ActivityIndicator size="small" color={p.green} /> : <Txt weight="bold" style={{ fontSize: 17, color: off ? p.muted : p.green }}>{action}</Txt>}
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: inset.bottom + space.xxl }}>{children}</ScrollView>
+        <FormScroll contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: inset.bottom + space.xxl }}>{children}</FormScroll>
       </View>
       {sheetExtras?.(open)}
     </Modal>
   );
+}
+
+/**
+ * A scrolling page with boxes to fill in. The keyboard never hides the box being typed in: on Android the app's keyboard
+ * handling (KeyboardProvider) means the window is no longer shrunk for the keyboard, so a plain ScrollView left the lower
+ * boxes (a reminder's notes, a sealed letter's title, a link code) behind it; this scrolls that box into view above it.
+ * On iPhone it is the ScrollView with the system's keyboard insets, as before.
+ */
+export function FormScroll({ children, ...rest }: ComponentProps<typeof ScrollView>) {
+  if (Platform.OS === 'ios') return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets {...rest}>{children}</ScrollView>;
+  return <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" bottomOffset={space.lg} {...(rest as object)}>{children}</KeyboardAwareScrollView>;
 }
 
 /** A switch as one row of a Group. */
@@ -847,7 +858,10 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
         </Animated.View>
         <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, maxHeight: '90%',
           // Down to the home bar and no further: the full safe area under the last row read as an empty band.
-          paddingBottom: Math.max(inset.bottom - space.md, space.lg), transform: [{ translateY: y }] }, elevation(p, 3)]}>
+          // Android: clear of the three-button bar. Opened over another full-screen window (the status editor) the inset can
+          // come back 0 there, and the last row sat under the buttons; the app's own bar height is the floor.
+          paddingBottom: Platform.OS === 'android' ? Math.max(inset.bottom, initialWindowMetrics?.insets.bottom ?? 0) + space.sm : Math.max(inset.bottom - space.md, space.lg),
+          transform: [{ translateY: y }] }, elevation(p, 3)]}>
           {/* The grip and the header take the drag. */}
           <View {...drag.panHandlers}>
             <View style={{ alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: p.muted + '40', marginTop: 9 }} />

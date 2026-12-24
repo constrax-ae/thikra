@@ -8,6 +8,7 @@ import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type Cir
 import { openDirect } from './e2ee';
 import { AddMembers } from './Contacts';
 import { ConvertCard, PeoplePanel, StorageCard } from './CircleExtras';
+import { ChatStorage } from './Storage';
 import { DeleteCircleSheet, EncTile, InviteCard, InviteLife, MemberSheet, PhotoViewer } from './CircleSettings';
 import { GroupFace, GroupRules } from './Groups';
 import { ReportPage, WallpaperPage } from './ChatOptions';
@@ -316,7 +317,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       </>
     ),
     people: () => <PeoplePanel circle={d} manager={manager} />,
-    storage: () => <StorageCard circle={d} manager={manager} />,
+    storage: () => <><StorageCard circle={d} manager={manager} /><ChatStorage circleId={d.id} /></>,
     report: () => <ReportPage circle={d} other={other} onDone={() => setPage('home')} />,
   };
 

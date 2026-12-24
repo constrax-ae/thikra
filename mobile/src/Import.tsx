@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
@@ -11,7 +11,7 @@ import { ApiError, api, apiForm, type CircleDetail } from './api';
 import { lang, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { openZip, type Zip } from './zip';
-import { Button, Muted, PageBar, Txt } from './ui';
+import { Button, Muted, PageBar, Txt, FormScroll } from './ui';
 import { font, radius, space, usePalette } from './theme';
 
 // Importing a family's history from a WhatsApp export, on the phone. As on the web, the file is
@@ -137,7 +137,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
         <PageBar title={t.importButton} onBack={close} />
-        <ScrollView contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: inset.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
+        <FormScroll contentContainerStyle={{ padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: inset.bottom + space.xxl }}>
           {/* Before a file is chosen: what this does, in pictures (WhatsApp, into the family's archive), that it stays private,
               and how to get the file out of WhatsApp, step by step. */}
           {!parsed && (
@@ -287,7 +287,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
               <Button label={`${t.importAdd} (${chosen.length})`} kind="ghost" onPress={() => { void eventsOnly(); }} disabled={busy || chosen.length === 0} />
             </>
           )}
-        </ScrollView>
+        </FormScroll>
       </View>
     </Modal>
   );

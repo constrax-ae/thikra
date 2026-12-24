@@ -4,7 +4,7 @@
 // the row opens the chat. Group calls show the group and ring it again. It is a tab, where WhatsApp has it.
 // Server: GET /api/calls/history (one row per person for a group call).
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { AppState, FlatList, Keyboard, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, type Chat } from './api';
 import { startVoiceCall } from './calls';
@@ -14,8 +14,8 @@ import { Icon } from './icons';
 import { live } from './live';
 import { TAB_SPACE } from './Tabs';
 import { router, useFocusEffect } from 'expo-router';
-import { space, usePalette } from './theme';
-import { Avatar, Field, ListSkeleton, Muted, Sheet, Txt } from './ui';
+import { elevation, space, usePalette } from './theme';
+import { Avatar, DropMenu, Field, ListSkeleton, Muted, Sheet, Txt } from './ui';
 import { TextInput } from './Text';
 
 export interface CallRow {
@@ -59,6 +59,8 @@ export function CallsPage() {
   const [missedOnly, setMissedOnly] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [picking, setPicking] = useState<'all' | 'favs' | null>(null);
+  const [searching, setSearching] = useState(false);   // Android: the top bar turns into the search, as WhatsApp's
+  const [menu, setMenu] = useState(false);
 
   const load = useCallback(async () => {
     try { setRows(await api<CallRow[]>('/calls/history?limit=200')); setFailed(false); } catch { setFailed(true); setRows(r => r ?? []); }
@@ -101,9 +103,10 @@ export function CallsPage() {
 
   const header = (
     <View style={{ paddingHorizontal: space.lg, paddingBottom: 4 }}>
-      <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 34, lineHeight: 42, letterSpacing: -0.4, marginTop: 4 }}>{t.callsTitle}</Txt>
+      {/* iPhone: the title sits in the top row beside the new-call button; Android keeps it here, under its plain bar. */}
+      {!ios && <Txt weight="heavy" accessibilityRole="header" style={{ fontSize: 34, lineHeight: 42, letterSpacing: -0.4, marginTop: 4 }}>{t.callsTitle}</Txt>}
       {/* The search: a full pill, as WhatsApp's. */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, borderRadius: 22, paddingHorizontal: 14, marginTop: 12, backgroundColor: p.fill }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, borderRadius: 22, paddingHorizontal: 14, marginTop: ios ? 4 : 12, backgroundColor: p.fill }}>
         <Icon name="search" size={19} color={p.ink} />
         <TextInput value={q} onChangeText={setQ} placeholder={t.callsSearch} placeholderTextColor={p.muted} returnKeyType="search"
           style={{ flex: 1, fontSize: 17, color: p.ink, paddingVertical: 0 }} accessibilityLabel={t.callsSearch} />
@@ -121,11 +124,90 @@ export function CallsPage() {
     </View>
   );
 
+  // WhatsApp for Android's Calls tab: "Favourites" with its "Add favourite" row, then "Recent"; the actions live in ⋮ and
+  // the green button in the corner.
+  const section = (label: string) => <Txt weight="medium" style={{ fontSize: 16, marginTop: space.md, marginBottom: space.xs, paddingHorizontal: space.lg }}>{label}</Txt>;
+  const droidHeader = (
+    <View>
+      {!q.trim() && !missedOnly && (<>
+        {section(t.callsFavourites)}
+        <Pressable onPress={() => setPicking('favs')} accessibilityRole="button" accessibilityLabel={t.callsAddFav}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: space.lg, minHeight: 64, backgroundColor: pressed ? p.pressed : 'transparent' })}>
+          <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: p.brand }}>
+            <Icon name="heart-fill" size={20} color={p.onBrand} />
+          </View>
+          <Txt style={{ fontSize: 17 }}>{t.callsAddFav}</Txt>
+        </Pressable>
+      </>)}
+      {shown.length > 0 && section(missedOnly ? t.callsMissed : t.callsRecent)}
+    </View>
+  );
+
+  if (!ios) return (
+    <View style={{ flex: 1, backgroundColor: p.paper }}>
+      {/* The same 56 dp bar under the status bar as the other tabs'. */}
+      <View style={{ paddingTop: inset.top, paddingStart: searching ? space.xs : space.lg, paddingEnd: space.xs, flexDirection: 'row', alignItems: 'center', minHeight: 56 + inset.top }}>
+        {searching ? (<>
+          <Pressable onPress={() => { setSearching(false); setQ(''); Keyboard.dismiss(); }} accessibilityRole="button" accessibilityLabel={t.back} hitSlop={6}
+            style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+            <Icon name="arrow-back" size={23} color={p.ink} />
+          </Pressable>
+          <TextInput autoFocus value={q} onChangeText={setQ} placeholder={t.callsSearch} placeholderTextColor={p.muted} returnKeyType="search"
+            accessibilityLabel={t.callsSearch} style={{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }} />
+          {!!q && (
+            <Pressable onPress={() => setQ('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={6}
+              style={{ width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="x" size={21} color={p.muted} />
+            </Pressable>
+          )}
+        </>) : (<>
+          <Txt weight="regular" accessibilityRole="header" style={{ flex: 1, fontSize: 22, lineHeight: 30 }}>{missedOnly ? t.callsMissed : t.callsTitle}</Txt>
+          <Pressable onPress={() => setSearching(true)} accessibilityRole="button" accessibilityLabel={t.callsSearch} hitSlop={6}
+            style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+            <Icon name="search" size={23} color={p.ink} />
+          </Pressable>
+          <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel={t.moreActions} hitSlop={6}
+            style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : 'transparent' })}>
+            <Icon name="more-v" size={23} color={p.ink} />
+          </Pressable>
+        </>)}
+      </View>
+      <FlatList
+        data={rows === null ? [] : shown} keyExtractor={c => String(c.id)} ListHeaderComponent={droidHeader}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        contentContainerStyle={{ paddingBottom: 110 }}
+        refreshControl={<RefreshControl refreshing={refreshing} colors={[p.green]} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+        ListEmptyComponent={rows === null ? <ListSkeleton rows={6} /> : failed && !rows.length ? (
+          <Muted style={{ textAlign: 'center', paddingTop: 50, paddingHorizontal: space.xl }}>{t.callsFailed}</Muted>
+        ) : (
+          <View style={{ alignItems: 'center', gap: 8, paddingTop: 50, paddingHorizontal: space.xl }}>
+            <Txt weight="bold" style={{ fontSize: 17, textAlign: 'center' }}>{q.trim() ? t.noResults : missedOnly ? t.callsNoMissed : t.callsNone}</Txt>
+            {!q.trim() && <Muted style={{ textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{t.callsNoneNote}</Muted>}
+          </View>
+        )}
+        renderItem={({ item, index }) => <CallLine c={item} last={index === shown.length - 1} />}
+      />
+      {/* WhatsApp's green button in the corner: a new call. */}
+      <Pressable onPress={() => setPicking('all')} accessibilityRole="button" accessibilityLabel={t.callsNew}
+        style={({ pressed }) => [{ position: 'absolute', end: space.lg, bottom: space.lg, width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: p.brand, opacity: pressed ? 0.85 : 1 }, elevation(p, 2)]}>
+        <Icon name="call" size={24} color={p.onBrand} />
+        <View style={{ position: 'absolute', top: 13, end: 11 }}><Icon name="plus" size={11} color={p.onBrand} strokeWidth={2.8} /></View>
+      </Pressable>
+      <DropMenu open={menu} onClose={() => setMenu(false)} items={[
+        { label: missedOnly ? t.callsAll : t.callsMissed, onPress: () => { setMenu(false); setMissedOnly(v => !v); } },
+        { label: t.callsSchedule, onPress: () => { setMenu(false); router.push('/reminders'); } },
+        { label: t.settingsTab, onPress: () => { setMenu(false); router.push('/you'); } },
+      ]} />
+      <NewCall open={picking !== null} favs={picking === 'favs'} onClose={() => setPicking(null)} />
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: p.paper, paddingTop: inset.top }}>
       {ios ? (
-        <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md }}>
-          <View style={{ width: 46 }} />
+        <View style={{ height: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingStart: space.lg, paddingEnd: space.md }}>
+          <Txt weight="heavy" accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 34, lineHeight: 42, letterSpacing: -0.4 }}>{t.callsTitle}</Txt>
           {roundBtn('call', t.callsNew, () => setPicking('all'), true)}
         </View>
       ) : (
@@ -171,7 +253,7 @@ function CallLine({ c, last }: { c: CallRow; last: boolean }) {
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingStart: space.lg, backgroundColor: pressed ? p.pressed : 'transparent' })}>
       <Avatar name={name} size={42} kind={c.group ? (c.group.kind === 'group' ? 'group' : 'circle') : 'direct'} photo={photo} />
       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 64, paddingEnd: space.lg,
-        borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
+        borderBottomWidth: last || Platform.OS === 'android' ? 0 : StyleSheet.hairlineWidth, borderBottomColor: p.line }}>
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <Txt numberOfLines={1} style={{ fontSize: 17.5, color: red ? p.danger : p.ink }}>{name}</Txt>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>

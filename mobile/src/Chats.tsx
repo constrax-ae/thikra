@@ -859,8 +859,10 @@ export function Chats({ onOpen, onUnread }: { onOpen: (c: Chat) => void; onUnrea
         { label: t.newGroup, onPress: () => openNewChat('group') },
         { label: t.newFamilyCircle, onPress: () => openNewChat('circle') },
         { label: t.priv.broadcast, onPress: () => openNewChat('broadcast') },
+        { label: t.linkedDevices, onPress: () => openSettings('devices') },
+        { label: t.rowStarred, onPress: () => openSettings('starred') },
         { label: t.readAll, onPress: () => { void readAll(); } },
-        { label: t.settingsTab, onPress: openSettings },
+        { label: t.settingsTab, onPress: () => openSettings() },
       ]} />}
       <Sheet open={more && ios} onClose={() => setMore(false)} onClosed={() => { const f = goNext.current; goNext.current = null; f?.(); }}>
         <MenuGroup>

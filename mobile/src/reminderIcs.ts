@@ -3,6 +3,7 @@
 // 15 minutes long, its repeat as a rule, and an alert at the time itself.
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 import type { Reminder } from './RemindersPage';
 
 const icsText = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -41,8 +42,30 @@ export function reminderIcs(r: Reminder, now = new Date()): string {
   return lines.map(fold).join('\r\n') + '\r\n';
 }
 
-/** Writes the reminder as "<title>.ics" and opens the share sheet on it (Calendar is offered on iPhone and Android). */
+// Android: calendar apps do not take an .ics file from the share sheet (Google Calendar is not even offered there), so the
+// phone's own "new event" screen is opened, filled in, as Android apps do. Builds without the launcher fall back to the file.
+let launcher: typeof import('expo-intent-launcher') | null = null;
+try { launcher = require('expo-intent-launcher'); } catch { launcher = null; }
+
+async function openAndroidCalendar(r: Reminder): Promise<boolean> {
+  if (Platform.OS !== 'android' || !launcher) return false;
+  const start = new Date(r.snoozedUntil ?? r.dueAt).getTime();
+  const about = [r.notes, r.quote, r.circleName].filter(Boolean).join('\n');
+  try {
+    // Settles when the calendar screen is closed; it fails at once when no app takes it, and the file is shared instead.
+    await launcher.startActivityAsync('android.intent.action.INSERT', {
+      type: 'vnd.android.cursor.item/event',
+      extra: { title: r.title, beginTime: start, endTime: start + 15 * 60_000, ...(about ? { description: about } : {}),
+        ...(r.repeat ? { rrule: `FREQ=${RRULE[r.repeat]}` } : {}) },
+    });
+    return true;
+  } catch { return false; }
+}
+
+/** Opens the phone's calendar on a new event (Android), or writes the reminder as "<title>.ics" and opens the share sheet
+ *  on it (iPhone, where Calendar takes it). */
 export async function addToCalendar(r: Reminder): Promise<void> {
+  if (await openAndroidCalendar(r)) return;
   const name = `${(r.title || 'Reminder').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 60) || 'Reminder'}.ics`;
   const file = new File(Paths.cache, name);
   if (file.exists) file.delete();

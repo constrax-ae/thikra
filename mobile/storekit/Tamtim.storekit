@@ -1,0 +1,134 @@
+{
+  "identifier": "TAMTIMSK",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_applicationInternalID": "0",
+    "_developerTeamID": "R2237SVCMQ",
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "b57f8078",
+      "localizations": [],
+      "name": "Tamtim Storage",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "99.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "8745630985",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "2 TB for your family's memories",
+              "displayName": "Heritage 2 TB",
+              "locale": "en_US"
+            },
+            {
+              "description": "2 تيرابايت لذكريات عائلتك",
+              "displayName": "تراث 2 تيرابايت",
+              "locale": "ar"
+            }
+          ],
+          "productID": "family.tamtim.app.heritage.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Heritage yearly",
+          "subscriptionGroupID": "b57f8078",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "9.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "3260356983",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "2 TB for your family's memories",
+              "displayName": "Heritage 2 TB",
+              "locale": "en_US"
+            },
+            {
+              "description": "2 تيرابايت لذكريات عائلتك",
+              "displayName": "تراث 2 تيرابايت",
+              "locale": "ar"
+            }
+          ],
+          "productID": "family.tamtim.app.heritage.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Heritage monthly",
+          "subscriptionGroupID": "b57f8078",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "19.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "3143763932",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "100 GB for your family's memories",
+              "displayName": "Family 100 GB",
+              "locale": "en_US"
+            },
+            {
+              "description": "100 جيجابايت لذكريات عائلتك",
+              "displayName": "العائلة 100 جيجابايت",
+              "locale": "ar"
+            }
+          ],
+          "productID": "family.tamtim.app.family.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Family yearly",
+          "subscriptionGroupID": "b57f8078",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "1.99",
+          "familyShareable": false,
+          "groupNumber": 4,
+          "internalID": "2368086560",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "100 GB for your family's memories",
+              "displayName": "Family 100 GB",
+              "locale": "en_US"
+            },
+            {
+              "description": "100 جيجابايت لذكريات عائلتك",
+              "displayName": "العائلة 100 جيجابايت",
+              "locale": "ar"
+            }
+          ],
+          "productID": "family.tamtim.app.family.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Family monthly",
+          "subscriptionGroupID": "b57f8078",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

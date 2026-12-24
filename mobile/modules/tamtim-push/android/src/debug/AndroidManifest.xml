@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Debug builds only: shows a notification from a sample payload sent over adb, to test the look without a server push. -->
+    <receiver android:name="family.tamtim.push.DebugShowReceiver" android:exported="true">
+      <intent-filter><action android:name="family.tamtim.push.DEBUG_SHOW" /></intent-filter>
+    </receiver>
+  </application>
+</manifest>

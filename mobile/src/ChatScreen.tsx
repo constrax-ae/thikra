@@ -6,6 +6,7 @@ import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reani
 import { GrowIn } from './GrowIn';
 import { KeyboardAvoidingView, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { AppState, ActivityIndicator, Animated, BackHandler, FlatList, I18nManager, Keyboard, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { setActiveChat } from '../modules/tamtim-push';
 import { Text, TextInput } from './Text';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +14,7 @@ import { api, ApiError, avatarSource, type Chat, type CircleDetail, type Me, typ
 import { Bubble, DayDivider, hhmm, SystemNote, toDate } from './Bubble';
 import { MessageBanner } from './MessageBanner';
 import { setVoiceOrder } from './Voice';
-import { ForwardSheet, InfoSheet, MessageActions } from './MessageActions';
+import { ForwardSheet, forwardable, InfoSheet, MessageActions } from './MessageActions';
 import { TodayBanner } from './CircleExtras';
 import { AttachPanel, PickedTray, pickedBox, usePick, type Picked, type UploadState } from './Attach';
 import { takeHandoff } from './nav';
@@ -35,6 +36,7 @@ import { E2eeError, NetError, e2eeProblem, getE2ee, keptReader, onChatChange, op
 import { hideLocked } from '../../core/e2ee-device/view';
 import { askConfirm } from './feedback';
 import { toast } from './feedback';
+import { clearChatNotifications } from './push';
 import { typingLabel, useTyping } from './typing';
 import { getSending } from './sending';
 import { RequestBar } from './Requests';
@@ -160,6 +162,16 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const lastTypingSent = useRef(0);
   // Hear this chat live even if it was created after the socket opened (the server checks membership).
   useEffect(() => { live.join([chat.id]); const off = live.on(f => { if (f.t === 'open') live.join([chat.id]); }); return off; }, [chat.id]);
+  // Android: opening the chat takes its notifications away, and none is shown for it while it is on screen (WhatsApp's way).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    clearChatNotifications(chat.id);
+    setActiveChat(chat.id);
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active') { clearChatNotifications(chat.id); setActiveChat(chat.id); } else setActiveChat(0);
+    });
+    return () => { sub.remove(); setActiveChat(0); };
+  }, [chat.id]);
   /** The box changed: "typing…" to the others, at most one frame every 2.5 s (the web's rule). */
   const typed = (v: string) => {
     setText(v);
@@ -297,7 +309,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const [failed, setFailed] = useState(false);
   const [pins, setPins] = useState<Msg[]>([]);
   const [pinIdx, setPinIdx] = useState(0);
-  const [forwarding, setForwarding] = useState<Msg | null>(null);
+  const [forwarding, setForwarding] = useState<Msg | Msg[] | null>(null);
+  // Opening a chat takes its notifications off the lock screen, as WhatsApp does (the icon is set once it is read).
+  useEffect(() => { void clearChatNotifications(chat.id); }, [chat.id]);
   const [starredOnly, setStarredOnly] = useState(false);   // the search panel's "Starred" view
   // Scrolled up into the past: a round "jump to the latest" button, as on the web.
   const [awayFromLatest, setAwayFromLatest] = useState(false);
@@ -387,8 +401,10 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
       setMsgs(all); if (!enc && !kept) { pageCache.set(chat.id, all); void saveChat(chat.id, all); } else encCache.set(chat.id, all);   // read from the sealed store: never copied to plain storage
       lastId.current = all.length ? Math.max(...all.map(m => m.id)) : 0;
       setFailed(false);
-      const top = Math.max(0, ...all.map(m => m.seq ?? 0));
-      if (top) api(`/circles/${chat.id}/read`, { body: { seq: top } }).catch(() => {});
+      // Read up to the newest message the SERVER sent, not only the shown ones: old encrypted messages this phone cannot
+      // read are hidden, and counting only what is shown left the unread badge on such a chat for ever.
+      const top = Math.max(0, ...(rows as Msg[]).map(m => m.seq ?? 0), ...all.map(m => m.seq ?? 0));
+      if (top) api<{ unread?: number }>(`/circles/${chat.id}/read`, { body: { seq: top } }).then(r => clearChatNotifications(chat.id, r?.unread)).catch(() => {});
     } catch {
       setFailed(true);
       if (!enc) { const saved = withoutLocked((await savedChats()).find(([c]) => c === chat.id)?.[1]); if (saved?.length) setMsgs(m => (m.length ? m : saved)); }
@@ -820,7 +836,11 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: space.sm, minHeight: 56 }}>
             <IconButton name="x" label={t.pick.cancel} onPress={() => setChosen(null)} />
             <Txt weight="medium" style={{ flex: 1 }} accessibilityLiveRegion="polite">{chosen.size ? t.pick.count.replace('{n}', String(chosen.size)) : t.pick.none}</Txt>
-            <IconButton name="forward" label={t.pick.forward} onPress={() => { const f = chosenMsgs.find(x => x.kind === 'text' && !!x.body); if (f) { setForwarding(f); setChosen(null); } }} />
+            <IconButton name="forward" label={t.pick.forward} onPress={() => {
+              // Every chosen message that can be passed on (text, photos, files, voice; not polls, view-once or deleted ones).
+              const f = chosenMsgs.filter(x => forwardable(x, enc));
+              if (f.length) { setForwarding(f); setChosen(null); } else toast(t.failed);
+            }} />
             <IconButton name={allStarred ? 'star-fill' : 'star'} label={allStarred ? t.pick.unstar : t.pick.star} onPress={() => bulk(x => api(`/messages/${x.id}/star`, { body: { on: !allStarred } }))} />
             <IconButton name="hide" label={t.pick.delMe} onPress={() => bulk(x => api(`/messages/${x.id}/hide`, { body: {} }))} />
             {chosenMsgs.length > 0 && chosenMsgs.every(canDeleteAll) && (
@@ -1039,7 +1059,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
                         <View style={{ alignSelf: mineDel ? 'flex-end' : 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.sm,
                           paddingHorizontal: 10, paddingVertical: 7, borderRadius: ios ? 16 : 12, maxWidth: '80%', backgroundColor: mineDel ? p.mine : p.other }}>
                           <Icon name="ban" size={15} color={mineDel ? p.mineMuted : p.muted} />
-                                                    <Txt style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: 'italic' }}>{m.deletedBy === m.userId ? (mineDel ? t.deletedByYou : t.deletedMsg) : t.deletedByManager}</Txt>
+                                                    <Txt numberOfLines={1} style={{ fontSize: 15, color: mineDel ? p.mineMuted : p.muted, flexShrink: 1, fontStyle: 'italic' }}>{m.deletedBy === m.userId ? (mineDel ? t.deletedByYou : t.deletedMsg) : t.deletedByManager}</Txt>
                           {/* Its time stays, as in WhatsApp (QA #34). */}
                           <Txt style={{ fontSize: 11, color: mineDel ? p.mineMuted : p.muted, marginStart: 4, alignSelf: 'flex-end' }}>{hhmm(m.createdAt)}</Txt>
                         </View>

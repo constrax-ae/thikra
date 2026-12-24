@@ -2,7 +2,7 @@
 // devices (approve a new one, remove one), linking a new phone or browser by QR code or typed code, the new-device
 // the recovery code, and forgetting this phone. Same engine, same words, same rules as the web.
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { MONO, Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DeviceInfo } from '../../core/e2ee-device/engine';
@@ -12,7 +12,7 @@ import { t, ltr } from './i18n';
 import { Icon } from './icons';
 import { QrImage, QrScanner } from './Qr';
 import { useMe, useSession } from './session';
-import { Button, Card, Field, IconButton, IconTile, ListSkeleton, Muted, Txt } from './ui';
+import { Button, Card, Field, IconButton, IconTile, ListSkeleton, Muted, Txt, FormScroll } from './ui';
 import { radius, space, usePalette } from './theme';
 
 const mono = { fontFamily: MONO, writingDirection: 'ltr' as const };
@@ -122,7 +122,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
   return (
     <View style={{ flex: 1, backgroundColor: p.inset }}>
       {header}
-      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: inset.bottom + space.xxl, gap: space.lg }} keyboardShouldPersistTaps="handled">
+      <FormScroll contentContainerStyle={{ padding: space.lg, paddingBottom: inset.bottom + space.xxl, gap: space.lg }}>
         {/* The devices. */}
         <Card style={{ gap: space.md }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -247,7 +247,7 @@ export function Devices({ onBack }: { onBack: () => void }) {
           stopE2ee(); await forgetDevice(me.id); toast(t.e2ee.forget);
           await signedOut();   // the web reloads; the phone starts over at sign-in, with a new device next time
         }} />
-      </ScrollView>
+      </FormScroll>
     </View>
   );
 }

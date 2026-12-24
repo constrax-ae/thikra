@@ -10,6 +10,10 @@ interface Native {
   endCall(call: string): void;
   /** While a call's voice goes through Agora, WebRTC's own audio stays off. */
   setAgora(on: boolean): void;
+  /** Reply / Mark as read button words, in the app's language. Missing in builds from before. */
+  setNotificationWords?(words: { reply: string; read: string; send: string; placeholder: string; hidden: string }): void;
+  /** Clears a chat's notifications; `unread` (≥ 0) sets the icon, -1 leaves it. */
+  clearChat?(circle: number, unread: number): void;
   addListener(event: 'token', l: Listener<{ token: string }>): { remove(): void };
   addListener(event: 'incoming', l: Listener<VoipCall>): { remove(): void };
   addListener(event: 'answer', l: Listener<{ call: string }>): { remove(): void };

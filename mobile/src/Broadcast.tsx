@@ -3,7 +3,7 @@
 // ENCRYPTED private chat with each person, encrypted on this phone one by one, never to a readable chat. A retry after a
 // failure uses the same ids, so nobody gets the message twice.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
@@ -11,7 +11,7 @@ import { useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
 import { t } from './i18n';
 import { Icon } from './icons';
-import { Avatar, PageBar } from './ui';
+import { Avatar, PageBar, FormScroll } from './ui';
 import { cardEdge, font, radius, space, usePalette } from './theme';
 
 interface ListRow { id: number; name: string; count: number }
@@ -107,7 +107,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
     <Modal visible={open} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (view.kind !== 'lists' ? setView({ kind: 'lists' }) : onClose())}>
     <View style={{ flex: 1, backgroundColor: p.inset, paddingTop: inset.top }}>
       <PageBar title={title} onBack={() => (view.kind !== 'lists' ? setView({ kind: 'lists' }) : onClose())} />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, paddingBottom: inset.bottom + space.xxl }}>
+      <FormScroll contentContainerStyle={{ padding: space.lg, paddingBottom: inset.bottom + space.xxl }}>
       <Text style={{ ...font.regular, fontSize: 13, lineHeight: 19, color: p.muted, marginBottom: space.md }}>{note}</Text>
 
       {view.kind === 'lists' && (
@@ -188,7 +188,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
           </View>
         </View>
       )}
-      </ScrollView>
+      </FormScroll>
     </View>
     </Modal>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
@@ -7,11 +7,14 @@ import { isRtl, t, ltr } from './i18n';
 import { Icon, type IconName } from './icons';
 import { Button, FadeIn, IconButton, Muted, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
+import { buyPlan, productId, restorePlans, storeAvailable, storePrices } from './appStore';
+import { toast } from './feedback';
 
 // The plans page, the phone's version of web/src/Plans.tsx: the promise, where the family is now, the
 // choice, what every plan includes, and the three worries someone has at this moment. Each block fades in
-// a beat after the one above so the page reads in order. Paying stays on the web for now; here a manager
-// REQUESTS the plan and the team grants it, the path the web offers too while payments are off.
+// a beat after the one above so the page reads in order. On the iPhone a manager subscribes through Apple (appStore.ts,
+// TAM-15) with Apple's own prices; elsewhere (and in builds without the store module) the manager REQUESTS the plan and
+// the team grants it, the path the web offers too while payments are off.
 
 interface PlanOption { id: string; quotaBytes: number; priceMonthly: number; priceYearly: number; currency: string }
 interface Billing { plan: string; quotaBytes: number; archivedBytes: number; request?: { status: string } | null }
@@ -36,13 +39,42 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
   const [chosen, setChosen] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // Apple's store (iPhone, managers): its prices in the person's currency, and whether the plan is already paid on the web.
+  const store = storeAvailable() && manager;
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const [paidOnWeb, setPaidOnWeb] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
+  const loadBill = () => api<Billing>(`/circles/${circleId}/billing`).then(setBill).catch(() => {});
   useEffect(() => {
     if (!open) return;
     setErr('');
     api<{ plans: PlanOption[] }>('/plans').then(r => setPlans(r.plans)).catch(() => {});
-    api<Billing>(`/circles/${circleId}/billing`).then(setBill).catch(() => {});
-  }, [open, circleId]);
+    void loadBill();
+    if (store) {
+      void storePrices().then(setPrices);
+      api<{ managedElsewhere: boolean }>(`/circles/${circleId}/apple/token`).then(r => setPaidOnWeb(r.managedElsewhere)).catch(() => {});
+    }
+  }, [open, circleId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function subscribe() {
+    if (!chosen) return;
+    setErr(''); setBusy(true);
+    try {
+      const r = await buyPlan(circleId, chosen, interval);
+      if (r === 'bought') { toast(t.storBought); await loadBill(); setChosen(null); }
+      else if (r === 'pending') setErr(t.storPending);
+      else if (r === 'failed') setErr(t.storBuyFailed);
+    } catch { setErr(t.storBuyFailed); }
+    finally { setBusy(false); }
+  }
+  async function restore() {
+    setErr(''); setRestoring(true);
+    try { const n = await restorePlans(circleId); toast(n ? t.storRestored : t.storNothingRestore); if (n) await loadBill(); }
+    finally { setRestoring(false); }
+  }
+  const buying = store && !paidOnWeb;
+  const canGrow = !!bill && plans.some(x => x.id !== 'free' && x.quotaBytes > bill.quotaBytes);
 
   // The step up from where the family is: the one most take, chosen for them to start with.
   const recommended = bill ? plans.filter(x => x.id !== 'free').find(x => x.quotaBytes > bill.quotaBytes)?.id : undefined;
@@ -132,6 +164,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                   const premium = x.id === top && !best;
                   const yearly = interval === 'year';
                   const amount = yearly ? x.priceYearly : x.priceMonthly;
+                  const applePrice = buying ? prices[productId(x.id, interval)] : undefined;
                   return (
                     <FadeIn key={x.id} delay={180 + i * 60}>
                       <Pressable disabled={!can} onPress={() => setChosen(x.id)} accessibilityRole="radio" accessibilityState={{ checked: on, disabled: !can }}
@@ -166,7 +199,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                             <Text style={{ fontSize: 15, ...font.bold, color: p.ink }}>{t.plans.free ?? 'Free'}</Text>
                           ) : (
                             <>
-                              <Text style={{ fontSize: 18, ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(money(amount, x.currency))}</Text>
+                              <Text style={{ fontSize: 18, ...font.bold, color: p.ink, writingDirection: 'ltr' }}>{ltr(applePrice ?? money(amount, x.currency))}</Text>
                               <Muted style={{ fontSize: 11 }}>{yearly ? t.storPerYearShort : t.storPerMonthShort}</Muted>
                             </>
                           )}
@@ -193,7 +226,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                     </View>
                   ))}
                   <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: p.line, marginVertical: 2 }} />
-                  {[t.plansSafe1, t.plansSafe2, t.plansSafe3].map(line => (
+                  {[t.plansSafe1, t.plansSafe2, buying ? t.storSafeApple : t.plansSafe3].map(line => (
                     <View key={line} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Icon name="check" size={14} color={p.green} />
                       <Muted style={{ flex: 1, fontSize: 12 }}>{line}</Muted>
@@ -206,7 +239,31 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
             {/* One action, always at the thumb: request the plan chosen above. */}
             <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: Math.max(inset.bottom, space.md), gap: 8,
               backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
-              {requested ? (
+              {buying ? (
+                <>
+                  {canGrow ? (
+                    <Button label={pick ? `${t.storSubscribe} · ${t.plans[pick.id] ?? pick.id}` : t.storSubscribe} icon="star" busy={busy} disabled={!pick || busy || restoring} onPress={() => { void subscribe(); }} style={{ height: 52 }} />
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 16, backgroundColor: p.greenSoft }}>
+                      <Icon name="check" size={18} color={p.green} />
+                      <Txt weight="medium" color="green">{t.storTopPlan}</Txt>
+                    </View>
+                  )}
+                  <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.lg }}>
+                    <Pressable onPress={() => { void restore(); }} disabled={busy || restoring} accessibilityRole="button" hitSlop={8} style={{ paddingVertical: 4 }}>
+                      <Txt size="small" weight="medium" color="green">{restoring ? t.loading : t.storRestore}</Txt>
+                    </Pressable>
+                    {/* Changing or cancelling an Apple subscription happens in Apple's own settings. */}
+                    {bill?.plan !== 'free' && (
+                      <Pressable onPress={() => { void Linking.openURL('https://apps.apple.com/account/subscriptions'); }} accessibilityRole="link" hitSlop={8} style={{ paddingVertical: 4 }}>
+                        <Txt size="small" weight="medium" color="green">{t.storManage}</Txt>
+                      </Pressable>
+                    )}
+                  </View>
+                </>
+              ) : store && paidOnWeb ? (
+                <Muted style={{ textAlign: 'center', paddingVertical: 8 }}>{t.storManagedWeb}</Muted>
+              ) : requested ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 16, backgroundColor: p.greenSoft }}>
                   <Icon name="check" size={18} color={p.green} />
                   <Txt weight="medium" color="green">{t.storRequestSent}</Txt>
@@ -217,7 +274,16 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                 <Muted style={{ textAlign: 'center', paddingVertical: 8 }}>{t.storManagersOnly}</Muted>
               )}
               {!!err && <Txt size="small" color="danger" style={{ textAlign: 'center' }}>{err}</Txt>}
-              <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>
+              {buying ? (
+                // What Apple requires next to a subscription: how it renews and where to cancel, and the terms and privacy policy.
+                <View style={{ gap: 4 }}>
+                  <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storAppleTerms}</Muted>
+                  <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.lg }}>
+                    <Pressable onPress={() => { void Linking.openURL('https://tamtim.com/terms'); }} accessibilityRole="link" hitSlop={6}><Txt size="small" color="green" style={{ fontSize: 11 }}>{t.storTerms}</Txt></Pressable>
+                    <Pressable onPress={() => { void Linking.openURL('https://tamtim.com/privacy'); }} accessibilityRole="link" hitSlop={6}><Txt size="small" color="green" style={{ fontSize: 11 }}>{t.storPrivacy}</Txt></Pressable>
+                  </View>
+                </View>
+              ) : !(store && paidOnWeb) && <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>}
             </View>
           </>
         )}

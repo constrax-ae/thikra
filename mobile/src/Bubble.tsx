@@ -197,7 +197,7 @@ export const Bubble = memo(function Bubble(
     const id = setTimeout(() => setGifPlaying(null), 10_000);
     return () => clearTimeout(id);
   }, [gifPlaying]);
-  const flush = images.length > 0 && !msg.replyTo && !(showAuthor && !mine && isGroup);
+  const flush = images.length > 0 && !msg.replyTo && !msg.forwardCount && !(showAuthor && !mine && isGroup);
   // A sticker stands on its own (no bubble behind it), unless it answers something.
   const sticker = msg.card?.type === 'sticker' && !msg.deleted ? msg.card : null;
   const bare = (!!sticker && !msg.replyTo) || bigEmoji;
@@ -240,6 +240,14 @@ export const Bubble = memo(function Bubble(
         {glow && <Glow dark={dark} />}
         {showAuthor && !mine && isGroup && (
           <Text style={{ fontSize: 13, ...font.heavy, marginBottom: 2, color: colorOf(msg.userId, dark) }}>{msg.author}</Text>
+        )}
+
+        {/* Passed on from another chat, as WhatsApp marks it: "Forwarded", and past five hops "Forwarded many times". */}
+        {!!msg.forwardCount && !msg.deleted && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 3 }} accessibilityLabel={msg.forwardCount >= 5 ? t.forwardedMany : t.forwarded}>
+            <Icon name="forward" size={12} color={p.muted} />
+            <Text style={{ fontSize: Math.round(12 * k), ...font.regular, fontStyle: 'italic', color: p.muted }}>{msg.forwardCount >= 5 ? t.forwardedMany : t.forwarded}</Text>
+          </View>
         )}
 
         {/* What this answers: a coloured bar and a one-line quote. */}

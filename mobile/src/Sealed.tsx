@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { TextInput } from './Text';
 import { hasCamera } from './Attach';
 import { askConfirm } from './feedback';
@@ -12,7 +12,7 @@ import { locale, t, ltr } from './i18n';
 import { Icon, type IconName } from './icons';
 import { DateTimeSheet } from './DatePicker';
 import { MachineNote } from './Language';
-import { Badge, Button, Card, EnvelopeSkeleton, FadeIn, Field, IconButton, IconTile, Muted, PageBar, Picker, Toggle, Txt } from './ui';
+import { Badge, Button, Card, EnvelopeSkeleton, FadeIn, Field, IconButton, IconTile, Muted, PageBar, Picker, Toggle, Txt, FormScroll } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 import { toDate } from './Bubble';
 
@@ -135,7 +135,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
   return (
     <View style={{ flex: 1, backgroundColor: p.inset }}>
       <View style={{ paddingTop: inset.top }}><PageBar title={t.sealedTitle} onBack={onBack} /></View>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: inset.bottom + space.xxl }} keyboardShouldPersistTaps="handled">
+      <FormScroll contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: inset.bottom + space.xxl }}>
         <Muted style={{ fontSize: 15, lineHeight: 22 }}>{t.sealedIntro}</Muted>
         {/* Honest first: the content sits on the server until it opens. */}
         <View style={{ padding: space.md, borderRadius: radius.md + 2, backgroundColor: '#c79a3b1f', borderWidth: 1, borderColor: '#c79a3b66', flexDirection: 'row', gap: space.sm }}>
@@ -261,7 +261,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
               if (await askConfirm({ title: l.occasion || t.sealedCancel, body: t.sealedEraseBody, ok: t.sealedEraseOk, cancel: t.sealedKeep, danger: true })) void act(`/sealed/${l.id}`, 'DELETE');
             }} />)}
         </View>
-      </ScrollView>
+      </FormScroll>
 
       <Picker open={picker === 'circle'} onClose={() => setPicker(null)} title={t.sealedCircle} value={circle ?? 0}
         options={circles.map(c => ({ value: c.id, label: c.name }))} onPick={v => setCircle(v)} />

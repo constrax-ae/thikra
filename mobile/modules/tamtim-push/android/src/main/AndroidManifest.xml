@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <application>
+    <!-- Reply and Mark as read from a notification, without opening the app (as WhatsApp does). -->
+    <receiver android:name="family.tamtim.push.ActionReceiver" android:exported="false" />
+  </application>
+</manifest>

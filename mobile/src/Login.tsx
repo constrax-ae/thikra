@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, BackHandler, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import * as ImagePicker from 'expo-image-picker';
@@ -33,6 +33,15 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('welcome');
+  // Android, a phone of ordinary height: with the keyboard up the picture, the title and the box left no room for the Next
+  // button, which sat just under the keyboard. When the keyboard opens the page scrolls to its end, so the box and the
+  // button are both in sight (WhatsApp's Next sits right above the keyboard).
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = Keyboard.addListener('keyboardDidShow', () => { setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60); });
+    return () => sub.remove();
+  }, []);
   const [country, setCountry] = useState<CountryCode>(deviceCountry);
   const [text, setText] = useState('');
   const [picker, setPicker] = useState(false);
@@ -59,7 +68,14 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
   // Only complain once there are enough digits to judge.
   const invalid = text.replace(/\D/g, '').length >= 7 && !e164;
 
-  useEffect(() => { if (international && parsed?.country && parsed.country !== country) setCountry(parsed.country); }, [international, parsed?.country, country]);
+  // Once the country is known, it moves into the country box and the field keeps only the rest of the number, as WhatsApp
+  // does; before, "+966" showed twice (as the prefix and again in the field).
+  useEffect(() => {
+    if (!international || !parsed?.country) return;
+    const c = parsed.country;
+    if (c !== country) setCountry(c);
+    setText(formatTyped(String(parsed.nationalNumber), c));
+  }, [international, parsed?.country, parsed?.nationalNumber, country]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (left <= 0) return;
     const h = setTimeout(() => setLeft(l => l - 1), 1000);
@@ -184,7 +200,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
             </Pressable>
           )}
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingBottom: Math.max(inset.bottom, space.lg) }}>
+        <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingBottom: Math.max(inset.bottom, space.lg) }}>
           <FadeIn key={step} from={0} style={{ flex: 1, gap: space.xl, paddingTop: space.sm }}>
             {step === 'welcome' && (
               <>

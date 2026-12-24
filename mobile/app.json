@@ -109,15 +109,24 @@
           "faceIDPermission": "Tamtim uses Face ID to unlock the chats you have locked."
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#1DAA61"
+        }
+      ],
       "expo-web-browser",
+      "./plugins/withTamtimPush",
       [
         "@config-plugins/react-native-webrtc",
         {
           "microphonePermission": "Tamtim uses the microphone for voice calls and to record a voice message you choose to send to your family."
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-iap",
+      "./plugins/withNotificationService"
     ],
     "scheme": "tamtim",
     "backgroundColor": "#ffffff",

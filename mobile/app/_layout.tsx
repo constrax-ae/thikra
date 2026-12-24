@@ -1,5 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { setAppNightMode } from '../modules/tamtim-night';
+import { API_URL } from '../src/config';
+import { configurePush } from '../modules/tamtim-push';
 import { NavigationBar } from 'expo-navigation-bar';
 import { useEffect, useState } from 'react';
 import { Appearance, View } from 'react-native';
@@ -55,6 +57,8 @@ function Shell() {
   // the system's setting, not React Native's, and stayed light under a dark app.
   useEffect(() => { Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme); setAppNightMode(theme); }, [theme]);
   const { me } = useSession();
+  // Android draws chat notifications natively (modules/tamtim-push): it needs the server for Reply / Mark as read and the reader's language.
+  useEffect(() => { if (me) configurePush(API_URL, String(me.lang ?? 'ar')); }, [me?.lang, !!me]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The text is in the phone's own font (theme.ts), so there is no font to wait for.
   const lang = useLang();
   const [langReady, setLangReady] = useState(false);

@@ -59,6 +59,22 @@ export function openChatAt(c: Chat | null, circleId: number, messageId: number):
 }
 
 /** Settings, from Android's ⋮ on the chat list (on the iPhone it is a tab). */
-export function openSettings(): void {
+// A page inside Settings to open straight away (WhatsApp's chat-list ⋮ → Linked devices / Starred messages). Settings may
+// not be on screen yet: the page waits until it is.
+export type SettingsPage = 'starred' | 'devices';
+const settingsWatchers = new Set<(p: SettingsPage) => void>();
+let settingsWanted: SettingsPage | null = null;
+export function openSettings(page?: SettingsPage): void {
+  if (page) {
+    settingsWanted = page;
+    settingsWatchers.forEach(w => w(page));
+    if (settingsWatchers.size) settingsWanted = null;
+  }
   router.navigate('/you');
+}
+/** Settings listens here for a page asked from elsewhere. */
+export function watchSettingsPage(w: (p: SettingsPage) => void): () => void {
+  if (settingsWanted) { const p = settingsWanted; settingsWanted = null; w(p); }
+  settingsWatchers.add(w);
+  return () => { settingsWatchers.delete(w); };
 }

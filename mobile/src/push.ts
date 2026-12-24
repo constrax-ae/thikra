@@ -12,9 +12,12 @@
 //  Android needs the app built with the Firebase project's google-services.json; without it there is no token and the
 //  settings say "not set up" instead of failing quietly.
 import * as Notifications from 'expo-notifications';
+import { clearChatNotifications as clearNative } from '../modules/tamtim-push';
 import { AppState, Platform } from 'react-native';
 import { Storage } from 'expo-sqlite/kv-store';
 import { api } from './api';
+import { t } from './i18n';
+import { Voip } from '../modules/tamtim-voip';
 
 const KEY = 'tamtim_push_device';
 /** Set when the person turned notifications off in Tamtim's settings: then start-up does not turn them back on. */
@@ -117,7 +120,28 @@ export function watchBadge(): () => void {
     const b = badgeOf(n.request.content.data);
     if (b !== null) void setBadge(b);
   });
-  const app = AppState.addEventListener('change', s => { if (s === 'active') void setBadge(0); });
-  if (AppState.currentState === 'active') void setBadge(0);
+  // As WhatsApp: the icon keeps the number of messages still unread (not 0 just because the app opened); the server counts.
+  const sync = () => api<{ unread?: number }>('/push/status').then(r => { if (typeof r.unread === 'number') void setBadge(r.unread); }).catch(() => {});
+  const app = AppState.addEventListener('change', s => { if (s === 'active') void sync(); });
+  if (AppState.currentState === 'active') void sync();
+  // The Reply / Mark as read buttons in the app's language (ios: modules/tamtim-voip/ios/MessageActions.swift).
+  try { Voip?.setNotificationWords?.({ reply: t.notif.reply, read: t.notif.read, send: t.notif.send, placeholder: t.notif.placeholder, hidden: t.notif.hidden }); } catch { /* an older build */ }
   return () => { sub.remove(); app.remove(); };
+}
+
+/**
+ * A chat was read here: its notifications leave the lock screen and the icon shows what is still unread, as WhatsApp does.
+ * `unread` is the server's count after reading (POST /circles/:id/read answers it); left out, the icon is not touched.
+ */
+export async function clearChatNotifications(circleId: number, unread?: number): Promise<void> {
+  if (Voip?.clearChat) { try { Voip.clearChat(circleId, unread ?? -1); return; } catch { /* fall through */ } }
+  clearNative(circleId);   // Android: the chat's WhatsApp-style notification (modules/tamtim-push)
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    for (const n of shown) {
+      const d = n.request.content.data as { circle?: unknown } | null;
+      if (Number(d?.circle) === circleId) await Notifications.dismissNotificationAsync(n.request.identifier);
+    }
+  } catch { /* nothing shown */ }
+  if (typeof unread === 'number') void setBadge(unread);
 }

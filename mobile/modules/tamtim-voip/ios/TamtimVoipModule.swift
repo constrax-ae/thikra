@@ -25,5 +25,13 @@ public class TamtimVoipModule: Module {
     Function("setAgora") { (on: Bool) in
       DispatchQueue.main.async { VoipCenter.shared.setAgora(on) }
     }
+    // Message notifications (ios/MessageActions.swift): the buttons' words in the app's language, and clearing a chat's
+    // notifications once it is read, with the icon set to what is still unread (-1 leaves the icon alone).
+    Function("setNotificationWords") { (words: [String: String]) in
+      MessageActions.shared.setWords(words)
+    }
+    Function("clearChat") { (circle: Int, unread: Int) in
+      MessageActions.clear(circle: circle, unread: unread >= 0 ? unread : nil)
+    }
   }
 }
