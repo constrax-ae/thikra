@@ -43,7 +43,7 @@ app.post('/api/auth/logout', async c => {
   deleteCookie(c, 'thikra_session', { path: '/' });
   return c.json({ ok: true });
 });
-app.use('/api/*', async (c, next) => (c.req.path.startsWith('/api/auth/') || c.req.path === '/api/app-config' || c.req.path === '/api/stripe/webhook' ? next() : requireAuth(c, next)));
+app.use('/api/*', async (c, next) => (c.req.path.startsWith('/api/auth/') || c.req.path === '/api/app-config' || c.req.path === '/api/stripe/webhook' || c.req.path === '/api/apple/notifications' ? next() : requireAuth(c, next)));
 // Changing the number: the person keeps the account, the circles and the history; only the number that signs them in moves.
 app.post('/api/me/phone/request', async c => {
   const body = await c.req.json().catch(() => ({}));

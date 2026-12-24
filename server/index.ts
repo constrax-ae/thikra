@@ -92,6 +92,7 @@ import './routes/admin-announce.ts';
 import './routes/admin-ops.ts';
 import './routes/admin-security.ts';
 import './routes/payments.ts';
+import './routes/apple.ts';   // storage plans bought in the iPhone app (TAM-15)
 import './routes/plans.ts';
 import './routes/today.ts';
 import './routes/support.ts';
