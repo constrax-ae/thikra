@@ -2379,6 +2379,126 @@
     }
    }
   },
+  "/api/persons/{pid}/memory-suggestions": {
+   "get": {
+    "tags": [
+     "persons"
+    ],
+    "summary": "Memories whose messages name this person but are not linked to them (managers), offered after adding someone to the tree.",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/persons/{pid}/link-memories": {
+   "post": {
+    "tags": [
+     "persons"
+    ],
+    "summary": "Link a person to memories picked from their suggestions (managers).",
+    "parameters": [
+     {
+      "name": "pid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "entryIds": {
+          "description": "integer[]"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "linked": {
+           "type": "integer",
+           "description": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_value, forbidden, not_found",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/storage/chats": {
    "get": {
     "tags": [
@@ -9426,7 +9546,7 @@
     "tags": [
      "circles"
     ],
-    "summary": "GET /api/circles/:id/archive",
+    "summary": "The circle's confirmed memories, newest first, each with its family-tree people (primary, participant, or relative through the tree), its photos and videos, its place, how many messages told of it, any open question from the agent, and whether it is restricted. ?q= searches, ?person= is one person's own timeline (relatives included), ?year=YYYY, ?category= and ?photos=1 filter.",
     "parameters": [
      {
       "name": "id",
@@ -9450,6 +9570,918 @@
          "properties": {
           "error": {
            "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/archive/waiting": {
+   "get": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "What waits for the family: plans waiting to be confirmed (pending) and memories the agent has a question about (questions). Same shape as the archive.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "pending": {
+           "description": "ArchiveEntry[]"
+          },
+          "questions": {
+           "description": "ArchiveEntry[]"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}": {
+   "patch": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Correct an event memory (managers, and anyone whose message told of it; see MEMORY_EDITORS in server/lib/memory.ts). Every change is kept in its history.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "description": "string"
+         },
+         "summary": {
+          "type": "string",
+          "description": "string"
+         },
+         "eventDate": {
+          "description": "string: YYYY-MM-DD, not in the future"
+         },
+         "location": {
+          "type": "string",
+          "description": "string | null"
+         },
+         "category": {
+          "description": "string: birthday | birth | marriage | graduation | achievement | travel | health | passing | family_news"
+         },
+         "primary": {
+          "type": "integer",
+          "description": "integer | null: a person id from this family's tree"
+         },
+         "participants": {
+          "description": "integer[]: person ids from this family's tree"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_memory, unknown_person, not_an_event, forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "DELETE /api/archive/:eid",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/history": {
+   "get": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Every correction made to a memory, newest first: by the agent (merged, new photos, a better day), the language model, or a person.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/confirm": {
+   "post": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "A plan happened: any member who can see it confirms it. Without eventDate the planned day stays if it has come, else today.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "eventDate": {
+          "description": "string: YYYY-MM-DD, not in the future (optional)"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_memory, not_an_event, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/not-happened": {
+   "post": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "The plan did not happen: it goes (managers and the people who told it).",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_pending, forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/answer": {
+   "post": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Answer the agent's question about a memory (any member): primary for \"whose?\", eventDate for \"which day?\", or skip: true.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "primary": {
+          "description": "integer: a person id from the tree"
+         },
+         "eventDate": {
+          "description": "string: YYYY-MM-DD"
+         },
+         "skip": {
+          "type": "boolean",
+          "description": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: unknown_person, invalid_memory, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/media": {
+   "post": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Add photos or videos of this family's chat (not view-once) to a memory by hand.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "mediaIds": {
+          "description": "integer[] (at most 50)"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "added": {
+           "type": "integer",
+           "description": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_value, forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/media/{mid}": {
+   "delete": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Take a photo or video out of a memory (the file stays in the chat).",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "mid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/merge": {
+   "post": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Merge this memory into another of the same family: its messages, photos and people move, and this one goes.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "into": {
+          "description": "integer: the memory to keep"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "id": {
+           "type": "integer",
+           "description": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_value, forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/archive/{eid}/access": {
+   "put": {
+    "tags": [
+     "archive"
+    ],
+    "summary": "Who may see a memory: an empty list is the whole family; otherwise only these members (managers and its tellers always can). Restricted memories stay out of the book, the story and On this day.",
+    "parameters": [
+     {
+      "name": "eid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "userIds": {
+          "description": "integer[]: members of the family"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_value, forbidden, not_found, archive_readonly",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/me/memory-prefs": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Your own choice to keep your photos in memories after you delete their message.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "keepPhotos": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "keepPhotosDefault": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Turn keeping your photos in memories on or off.",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "keepPhotos": {
+          "type": "boolean",
+          "description": "boolean"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "keepPhotos": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_value",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
           }
          }
         }
@@ -9570,44 +10602,6 @@
      "archive"
     ],
     "summary": "POST /api/archive/:eid/resolve",
-    "parameters": [
-     {
-      "name": "eid",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "description": "OK"
-     },
-     "401": {
-      "description": "Not signed in",
-      "content": {
-       "application/json": {
-        "schema": {
-         "type": "object",
-         "properties": {
-          "error": {
-           "description": "string: \"unauthorized\""
-          }
-         }
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/api/archive/{eid}": {
-   "delete": {
-    "tags": [
-     "archive"
-    ],
-    "summary": "DELETE /api/archive/:eid",
     "parameters": [
      {
       "name": "eid",

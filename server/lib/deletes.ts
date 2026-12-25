@@ -1,6 +1,7 @@
 import { blobs } from '../storage.ts';
 import { all, one, run, type Row } from '../db.ts';
 import { poke, tx } from './helpers.ts';
+import { forgetMessage } from './memory.ts';
 
 // ---- deleting messages ---------------------------------------------------------------------
 // As in WhatsApp: "delete for me" hides it for you only; "delete for everyone" removes it for all and leaves
@@ -27,6 +28,7 @@ export async function dropBlobIfUnused(hash: string) {
 export async function eraseMessage(m: Row, deletedBy: number | null, quiet = false) {
   const hashes = all('SELECT blob_hash FROM media WHERE message_id = ?', m.id).map(r => r.blob_hash as string);
   tx(() => {
+    forgetMessage(m.id, deletedBy);   // its photos leave every memory (unless its sender keeps them); a memory other messages also told lives on without it
     run('DELETE FROM media WHERE message_id = ?', m.id);
     run('DELETE FROM polls WHERE message_id = ?', m.id);              // its options and votes go with it (cascade)
     run('DELETE FROM message_mentions WHERE message_id = ?', m.id);

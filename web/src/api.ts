@@ -90,7 +90,15 @@ export interface GalleryItem extends Attachment { messageId: number; seq: number
 export interface ArchiveEntry {
   id: number; title: string; summary: string; category: string | null; eventDate: string; source: 'auto' | 'manual';
   kind: 'event' | 'funny' | 'debate' | 'conflict'; media?: Array<{ id: number; kind: 'image' | 'voice' | 'video' }>; status: 'open' | 'resolved' | 'faded' | null; pending: boolean; canAct: boolean; protected?: boolean;
+  /** Event memory (Nabeel's spec, phase 1): the family-tree people it belongs to, the photos and videos shared with it, its place. */
+  people?: MemoryPerson[]; photos?: Array<{ id: number; kind: 'image' | 'video'; thumb: number | null }>; sources?: number;
+  location?: string | null; dateSource?: 'text' | 'message' | 'person' | 'model' | null; edited?: boolean; canEdit?: boolean;
+  /** Phases 2–4: a plan waiting to be confirmed, the agent's open question, and who may see it (empty: the whole family). */
+  confirmation?: 'confirmed' | 'pending'; pendingUntil?: string | null; question?: 'who' | 'when' | null; restricted?: boolean; access?: number[];
 }
+export interface ArchiveWaiting { pending: ArchiveEntry[]; questions: ArchiveEntry[] }
+export interface MemoryPerson { id: number; name: string; role: 'primary' | 'participant' | 'relative' }
+export interface MemoryChange { id: number; actor: 'agent' | 'model' | 'person'; field: string; before: string | null; after: string | null; at: string; byName: string | null }
 
 /** SQLite stores UTC without a zone marker. */
 /** The server's "YYYY-MM-DD HH:MM:SS" (UTC, no zone); a full ISO time (one made on this device) is read as it is. */

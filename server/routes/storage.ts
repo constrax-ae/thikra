@@ -1,7 +1,9 @@
 import { PERSON_COLS, cleanDate } from '../lib/storage.ts';
 import { all, one, run } from '../db.ts';
 import { app } from '../app.ts';
-import { circleAccess, isManager, membership, poke } from '../lib/helpers.ts';
+import { circleAccess, isManager, membership, poke, tx } from '../lib/helpers.ts';
+import { linkSuggested, linksOf, memorySuggestions, relinkCircle } from '../lib/memory.ts';
+import { familyOf, makesLoop } from '../../core/memory.ts';
 import { eraseMessage } from '../lib/deletes.ts';
 import { subscription, usage } from '../billing.ts';
 import { isEncrypted } from '../lib/e2ee.ts';
@@ -19,7 +21,14 @@ app.get('/api/circles/:id/billing', c => {
 app.get('/api/circles/:id/persons', c => {
   const a = circleAccess(c);
   if (!a) return c.json({ error: 'not_found' }, 404);
-  return c.json(all(`SELECT ${PERSON_COLS} FROM persons WHERE circle_id = ? ORDER BY id`, a.circleId));
+  // Each person with the parent and spouse links a manager set (phase 2 of the event-memory spec), and how many memories they are in.
+  const links = linksOf(a.circleId);
+  const counts = new Map(all(`SELECT mp.person_id, COUNT(*) n FROM memory_people mp JOIN archive_entries e ON e.id = mp.entry_id
+                               WHERE e.circle_id = ? AND e.deleted_at IS NULL AND e.confirmation = 'confirmed' GROUP BY mp.person_id`, a.circleId).map(r => [r.person_id as number, Number(r.n)]));
+  return c.json(all(`SELECT ${PERSON_COLS} FROM persons WHERE circle_id = ? ORDER BY id`, a.circleId).map(p => {
+    const f = familyOf(p.id as number, links);
+    return { ...p, parents: f.parents, spouses: f.spouses, memories: counts.get(p.id as number) ?? 0 };
+  }));
 });
 app.post('/api/circles/:id/persons', async c => {
   const a = circleAccess(c);
@@ -33,7 +42,10 @@ app.post('/api/circles/:id/persons', async c => {
   if (!name || birth === undefined || death === undefined) return c.json({ error: 'invalid_person' }, 400);
   const relation = typeof b.relation === 'string' ? b.relation.trim().slice(0, 40) || null : null;
   const r = run('INSERT INTO persons (circle_id, name, relation, birth_date, death_date) VALUES (?, ?, ?, ?, ?)', a.circleId, name, relation, birth, death);
-  return c.json({ id: Number(r.lastInsertRowid) }, 201);
+  const id = Number(r.lastInsertRowid);
+  const err = setLinks(a.circleId, id, b);
+  if (err) { run('DELETE FROM persons WHERE id = ?', id); return c.json({ error: err }, 400); }
+  return c.json({ id, suggestions: memorySuggestions(id).length }, 201);
 });
 app.patch('/api/persons/:pid', async c => {
   const p = one('SELECT * FROM persons WHERE id = ?', Number(c.req.param('pid')));
@@ -47,8 +59,48 @@ app.patch('/api/persons/:pid', async c => {
   const death = 'deathDate' in b ? cleanDate(b.deathDate) : p.death_date;
   if (birth === undefined || death === undefined) return c.json({ error: 'invalid_person' }, 400);
   const relation = 'relation' in b ? (typeof b.relation === 'string' ? b.relation.trim().slice(0, 40) || null : null) : p.relation;
+  const err = setLinks(p.circle_id, p.id, b);
+  if (err) return c.json({ error: err }, 400);
   run('UPDATE persons SET name = ?, relation = ?, birth_date = ?, death_date = ? WHERE id = ?', name, relation, birth, death, p.id);
-  return c.json({ ok: true });
+  return c.json({ ok: true, suggestions: memorySuggestions(p.id).length });
+});
+/**
+ * A person's parents (at most two) and spouses, as a manager sets them: never inferred. Refuses anyone outside this family's tree,
+ * the person themself, and a loop (a child becoming its own ancestor). Memories then get their relatives again.
+ */
+function setLinks(circleId: number, personId: number, b: Record<string, unknown>): string | null {
+  if (b.parents === undefined && b.spouses === undefined) return null;
+  const ids = (v: unknown) => v === undefined ? undefined : Array.isArray(v) ? [...new Set(v.map(Number))] : null;
+  const parents = ids(b.parents), spouses = ids(b.spouses);
+  if (parents === null || spouses === null || (parents && parents.length > 2)) return 'invalid_person';
+  const tree = new Set(all('SELECT id FROM persons WHERE circle_id = ?', circleId).map(r => r.id as number));
+  if ([...(parents ?? []), ...(spouses ?? [])].some(id => !tree.has(id) || id === personId)) return 'invalid_person';
+  const others = linksOf(circleId).filter(l => !(l.kind === 'parent' && l.person === personId && parents) && !(l.kind === 'spouse' && (l.person === personId || l.related === personId) && spouses));
+  if (parents?.some(pid => makesLoop(personId, pid, others))) return 'family_loop';
+  tx(() => {
+    if (parents) { run("DELETE FROM person_links WHERE person_id = ? AND kind = 'parent'", personId); for (const pid of parents) run("INSERT INTO person_links (person_id, related_id, kind) VALUES (?, ?, 'parent')", personId, pid); }
+    if (spouses) { run("DELETE FROM person_links WHERE kind = 'spouse' AND (person_id = ? OR related_id = ?)", personId, personId); for (const sid of spouses) run("INSERT INTO person_links (person_id, related_id, kind) VALUES (?, ?, 'spouse')", personId, sid); }
+    relinkCircle(circleId);
+  });
+  return null;
+}
+// Memories whose messages name this person but are not linked to them yet: offered after someone is added to the tree (spec §7).
+app.get('/api/persons/:pid/memory-suggestions', c => {
+  const p = one('SELECT id, circle_id FROM persons WHERE id = ?', Number(c.req.param('pid')));
+  const m = p && membership(p.circle_id, c.get('user').id);
+  if (!p || !m) return c.json({ error: 'not_found' }, 404);
+  if (!isManager(m.role)) return c.json({ error: 'forbidden' }, 403);
+  return c.json(memorySuggestions(p.id));
+});
+app.post('/api/persons/:pid/link-memories', async c => {
+  const p = one('SELECT id, circle_id FROM persons WHERE id = ?', Number(c.req.param('pid')));
+  const m = p && membership(p.circle_id, c.get('user').id);
+  if (!p || !m) return c.json({ error: 'not_found' }, 404);
+  if (!isManager(m.role)) return c.json({ error: 'forbidden' }, 403);
+  const b = await c.req.json().catch(() => ({}));
+  const ids = Array.isArray(b.entryIds) ? b.entryIds.map(Number).filter(Number.isInteger) : null;
+  if (!ids) return c.json({ error: 'invalid_value' }, 400);
+  return c.json({ linked: tx(() => linkSuggested(p.id, ids, c.get('user').id)) });
 });
 
 // ---- what each chat is using, and clearing out the big old files ------------------------------

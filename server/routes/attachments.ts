@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { attachLaterMedia } from '../lib/memory.ts';
 import { BLOCKED_NAME, cleanName, sniff, sniffText, type Sniffed } from '../sniff.ts';
 import { MAX_FILES, MAX_IMAGE, MAX_OTHER, MAX_THUMB, serveMedia } from '../lib/attachments.ts';
 import { afterMessage, blockedInDirect, isFile } from '../lib/moments.ts';
@@ -104,6 +105,7 @@ app.post('/api/circles/:id/attachments', async c => {
   count('attachment_ok');
   announce(a.circleId, sent.id);
   if (caption && !once) { analyze(a.circleId, sent.id, caption); afterMessage(a.circleId, a.user.id, caption, sent.id); }
+  if (!once) attachLaterMedia(a.circleId, a.user.id, sent.id);   // the pictures sent just after telling of an event join its memory
   return c.json({ id: sent.id, seq: sent.seq }, 201);
 });
 // Serve a file to circle members only. Content-addressed, so it can be cached forever. Videos support Range (seeking and

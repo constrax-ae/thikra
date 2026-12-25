@@ -188,6 +188,18 @@ export function markRead(circleId: number, userId: number, seq: number) {
   const shares = one('SELECT read_receipts FROM users WHERE id = ?', userId)?.read_receipts === 1;
   publish(circleId, { t: 'receipt', circle: circleId, user: userId, delivered_seq: to, ...(shares ? { read_seq: to } : {}) });
 }
+/**
+ * Devices with no socket (tamtim.com's host serves none) keep the calls long poll open while the app or page is open, on
+ * whatever tab. lib/call-poll.ts says here whether a person has one right now, so a message reaching them counts as
+ * delivered as it would over a socket, not only once their chat list happens to be fetched.
+ */
+let pollingNow: (userId: number) => boolean = () => false;
+export const setPollingCheck = (f: (userId: number) => boolean) => { pollingNow = f; };
+/** Everything sent to this person so far has reached their device: the second grey tick on every chat (the chat list and the open app's poll both mean this). */
+export function deliverAll(userId: number) {
+  for (const r of all(`SELECT cm.circle_id AS cid, cm.delivered_seq AS had, (SELECT MAX(seq) FROM messages m WHERE m.circle_id = cm.circle_id) AS top
+      FROM circle_members cm WHERE cm.user_id = ?`, userId)) if (r.top != null && (r.top as number) > (r.had as number)) markDelivered(r.cid as number, userId, r.top as number);
+}
 /** Tell everyone connected to this circle about a new message; each user it reaches is marked delivered. */
 export function announce(circleId: number, messageId: number): number {
   const row = one(`SELECT ${MSG_COLS} FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?`, messageId);
@@ -198,7 +210,14 @@ export function announce(circleId: number, messageId: number): number {
   if (row.userId) run(`UPDATE chat_prefs SET archived = 0 WHERE circle_id = ? AND archived = 1 AND user_id != ?
     AND user_id IN (SELECT cm.user_id FROM circle_members cm JOIN users u ON u.id = cm.user_id WHERE cm.circle_id = ? AND u.keep_archived = 0)`, circleId, row.userId, circleId);
   notifyMembers(circleId, row);
-  return publish(circleId, { t: 'msg', circle: circleId, m }, uid => { if (uid !== row.userId) markDelivered(circleId, uid, row.seq); });
+  const reached = new Set<number>();
+  const n = publish(circleId, { t: 'msg', circle: circleId, m }, uid => { reached.add(uid); if (uid !== row.userId) markDelivered(circleId, uid, row.seq); });
+  // Members whose app is open over the poll instead of a socket have it too (they fetch it on their next look).
+  for (const r of all('SELECT user_id AS id FROM circle_members WHERE circle_id = ?', circleId)) {
+    const uid = r.id as number;
+    if (uid !== row.userId && !reached.has(uid) && pollingNow(uid)) markDelivered(circleId, uid, row.seq);
+  }
+  return n;
 }
 /** An existing message changed (edited, reacted to): push its new full state. */
 export function announceUpdate(circleId: number, messageId: number) {
@@ -215,7 +234,7 @@ export const circleChanged = (circleId: number) => publish(circleId, { t: 'circl
 /** Something about existing messages changed (deleted, archived…): clients re-sync. */
 export const poke = (circleId: number) => publish(circleId, { t: 'changed', circle: circleId });
 /** A notice in the chat ("Sara joined"). It is stored as a code and its values, never as words, and every member's app writes it in their own language (older notices stored as Arabic words still show as they were). */
-export type SystemNote = 'photoChanged' | 'photoRemoved' | 'descChanged' | 'nameChanged' | 'sendAdmins' | 'sendAll' | 'groupToCircle' | 'joined' | 'added' | 'agentOn' | 'agentOff' | 'deathOpened' | 'deathAgent' | 'eventAgent' | 'imported' | 'eventStopped' | 'imFine' | 'deathStopped' | 'disappearOn' | 'disappearOff' | 'callMissed' | 'callDeclined' | 'callEnded' | 'groupCallEnded' | 'groupCallMissed' | 'removed' | 'left' | 'encrypted';
+export type SystemNote = 'photoChanged' | 'photoRemoved' | 'descChanged' | 'nameChanged' | 'sendAdmins' | 'sendAll' | 'groupToCircle' | 'joined' | 'added' | 'agentOn' | 'agentOff' | 'deathOpened' | 'deathAgent' | 'eventAgent' | 'imported' | 'eventStopped' | 'imFine' | 'deathStopped' | 'disappearOn' | 'disappearOff' | 'callMissed' | 'callDeclined' | 'callEnded' | 'groupCallEnded' | 'groupCallMissed' | 'removed' | 'left' | 'encrypted' | 'memoryAsk';
 export function systemMessage(circleId: number, key: SystemNote, args: Record<string, string | number> = {}): number {
   const { id } = insertMessage({ circleId, userId: null, kind: 'system', body: `sys:${JSON.stringify({ k: key, a: args })}` });
   announce(circleId, id);

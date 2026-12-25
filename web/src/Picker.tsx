@@ -9,8 +9,9 @@ import { Icon, type IconName } from './icons';
 export interface PickerOption<T extends string | number> { value: T; label: string }
 
 export function Picker<T extends string | number>(
-  { value, options, onChange, label, icon, columns = 1, align = 'start', className = '' }:
-  { value: T; options: PickerOption<T>[]; onChange: (v: T) => void; label: string; icon?: IconName; columns?: number; /** Which edge of the button the menu lines up with. */ align?: 'start' | 'end'; className?: string },
+  { value, options, onChange, label, icon, columns = 1, align = 'start', className = '', fit = false }:
+  { value: T; options: PickerOption<T>[]; onChange: (v: T) => void; label: string; icon?: IconName; columns?: number; /** Which edge of the button the menu lines up with. */ align?: 'start' | 'end'; className?: string;
+    /** The menu is no wider than the button and long labels are cut with an ellipsis (a picker of free text, in a dialog that would clip a wider menu). */ fit?: boolean },
 ) {
   const [open, setOpen] = useState(false);
   // Phones get a bottom sheet: a popover inside a scrolling pane gets clipped at the edges,
@@ -38,12 +39,14 @@ export function Picker<T extends string | number>(
     else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
     else if (e.key === 'End') { e.preventDefault(); setActive(options.length - 1); }
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(active); }
-    else if (e.key === 'Escape' || e.key === 'Tab') setOpen(false);
+    // Escape closes the list and nothing else: not the dialog or page the picker sits in (a window-level Escape would take the person's edits with it).
+    else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    else if (e.key === 'Tab') setOpen(false);
   }
 
   const ul = (inSheet: boolean) => (
         <ul ref={list} id={id} role="listbox" tabIndex={-1} aria-label={label} aria-activedescendant={`${id}-${active}`} onKeyDown={onKey}
-          className={`${inSheet ? 'max-h-[60dvh] overflow-y-auto outline-none' : `absolute z-30 top-full mt-2 ${align === 'end' ? 'end-0' : 'start-0'} min-w-full w-max max-h-72 overflow-y-auto p-1.5 rounded-2xl bg-card border border-line elevated-3 origin-top animate-scale-in outline-none`} ${columns > 1 ? 'grid gap-1.5' : 'flex flex-col gap-0.5'}`}
+          className={`${inSheet ? 'max-h-[60dvh] overflow-y-auto outline-none' : `absolute z-30 top-full mt-2 ${align === 'end' ? 'end-0' : 'start-0'} ${fit ? 'w-full' : 'min-w-full w-max'} max-h-72 overflow-y-auto p-1.5 rounded-2xl bg-card border border-line elevated-3 origin-top animate-scale-in outline-none`} ${columns > 1 ? 'grid gap-1.5' : 'flex flex-col gap-0.5'}`}
           style={columns > 1 ? { gridTemplateColumns: `repeat(${columns}, minmax(4.5rem, 1fr))` } : undefined}>
           {options.map((o, i) => {
             const sel = o.value === value;
@@ -54,7 +57,7 @@ export function Picker<T extends string | number>(
                   transition-colors duration-[var(--dur-instant)]
                   ${columns > 1 ? 'justify-center' : 'justify-between'}
                   ${sel ? 'bg-[var(--color-selected)] text-ink font-medium' : i === active ? 'bg-[var(--color-selected)] text-ink' : 'text-ink'}`}>
-                {o.label}
+                {fit ? <span className="min-w-0 truncate">{o.label}</span> : o.label}
                 {sel && columns === 1 && <Icon name="check" className="w-4 h-4 text-green" />}
               </li>
             );
@@ -70,7 +73,7 @@ export function Picker<T extends string | number>(
           transition-[border-color,box-shadow] duration-[var(--dur-fast)] ease-[var(--ease-standard)]
           ${open ? 'border-green shadow-[inset_0_0_0_1px_var(--color-green)]' : 'border-line hover:border-green/40'}`}>
         {icon && <Icon name={icon} className="w-[18px] h-[18px] text-muted shrink-0" />}
-        <span className="flex-1 text-start font-bold tabular-nums">{current?.label}</span>
+        <span className="flex-1 min-w-0 truncate text-start font-bold tabular-nums">{current?.label}</span>
         <Icon name="chevron" className={`w-4 h-4 text-muted shrink-0 transition-transform duration-[var(--dur-fast)] ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && !sheet && ul(false)}

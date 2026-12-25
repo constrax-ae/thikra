@@ -3,8 +3,9 @@ import { api, type CircleSummary } from './api';
 import { useI18n, intlLocale } from './i18n';
 import { TimelineSkeleton, ErrorState, useReveal } from './States';
 import { Icon } from './icons';
+import { KeepPhotosSwitch } from './MemoryUi';
 
-interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string }
+interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string; people?: Array<{ id: number; name: string; role: string }>; photos?: Array<{ id: number; kind: string; thumb: number | null }>; location?: string | null }
 
 /** The "Memory" tab: Tamtim's own addition. One timeline of everything the agent documented across all your family circles. */
 export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) => void; /** Desktop: its own header bar and a centred column, as the other full pages. */ docked?: boolean }) {
@@ -35,6 +36,8 @@ export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) 
         <p className="text-body text-muted mt-1.5">{t.memoryIntro}</p>
       </div>}
       {docked && <p className="text-body text-muted">{t.memoryIntro}</p>}
+      {/* Each person's own choice (event-memory phase 4): their photos stay with a memory after they delete the message. */}
+      <KeepPhotosSwitch />
       {circles.length > 0 && (
         // The family circles first, as a row of small cards: each opens that circle's archive.
         <section>
@@ -131,6 +134,8 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
   const { t, lang } = useI18n();
   const ref = useReveal<HTMLLIElement>();
   const d = new Date(e.eventDate);
+  const cover = e.photos?.find(p => p.kind === 'image' || p.thumb);   // a video without a poster frame has no picture to show
+  const more = (e.photos?.length ?? 0) - 1;   // the others, beside the cover
   return (
     <li ref={ref} className="timeline-item reveal">
       <button
@@ -147,7 +152,21 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
           </span>
           <b className="block mt-0.5 font-medium text-ink"><bdi>{e.title}</bdi></b>
           <span className="block text-body text-muted line-clamp-2"><bdi>{e.summary}</bdi></span>
+          {/* Event memories: who it belongs to and where, from the family tree. */}
+          {(!!e.people?.some(p => p.role !== 'relative') || e.location) && (
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted">
+              {e.location && <span className="inline-flex items-center gap-1"><Icon name="location" className="w-3 h-3" /><bdi>{e.location}</bdi></span>}
+              {e.people?.filter(p => p.role !== 'relative').map(p => <span key={p.id} className={p.role === 'primary' ? 'text-green font-bold' : ''}><bdi>{p.name}</bdi></span>)}
+            </span>
+          )}
         </span>
+        {cover && (
+          <span className="relative shrink-0 self-center">
+            <img alt="" loading="lazy" className="w-14 h-14 rounded-xl object-cover bg-line" src={`/api/media/${cover.thumb ?? cover.id}`} />
+            {/* The card shows the first picture only: say how many more the memory holds. */}
+            {more > 0 && <span dir="ltr" title={t.mem.photosNote} className="absolute bottom-0.5 end-0.5 min-w-5 h-5 px-1 rounded-full bg-black/60 text-white text-caption font-bold tabular-nums flex items-center justify-center">+{more}</span>}
+          </span>
+        )}
       </button>
     </li>
   );

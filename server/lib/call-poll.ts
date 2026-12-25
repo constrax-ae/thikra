@@ -6,6 +6,7 @@
 // the end of a call it was in behave exactly as with a socket.
 import { attachCalls, callFrame, deviceBack, setLiveCheck, type Sink } from './calls.ts';
 import { live } from '../live.ts';
+import { deliverAll, setPollingCheck } from './helpers.ts';
 
 // The same request also carries what the live socket would, for a page that has no socket (tamtim.com): who is online
 // (`presence` frames) and who is typing. The page says whether it is on screen with POST /api/live/frame {visible}, which
@@ -23,6 +24,8 @@ const bySink = new Map<Sink, Client>();
 // may still look attached for a while: a call to it rings by VoIP push instead (lib/calls.ts).
 const isThere = (c: Client) => c.waiting > 0 || Date.now() - c.lastSeen < 4_000;
 setLiveCheck(s => { const c = bySink.get(s); return !c || isThere(c); });
+// An open app or page on any tab keeps this poll going: a new message reaches it, so it is "delivered" (two grey ticks) at once.
+setPollingCheck(userId => { for (const c of clients.values()) if (c.userId === userId && isThere(c)) return true; return false; });
 const key = (userId: number, client: string) => `${userId}:${client}`;
 
 /** The device's place in the call relay, attached on its first request. */
@@ -59,6 +62,8 @@ export async function pollFrame(userId: number, client: string, frame: unknown):
 /** The call events waiting for this device: at once if there are some, else when the next arrives, else [] after a while. */
 export async function pollEvents(userId: number, client: string, signal?: AbortSignal): Promise<unknown[]> {
   const c = clientOf(userId, client);
+  // Back on screen after a while (or the first ask): what arrived meanwhile has now reached this device.
+  try { deliverAll(userId); } catch (e) { console.error('[poll] deliver', e); }
   if (!c.queue.length) {
     c.waiting++;
     try {

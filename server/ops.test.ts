@@ -75,7 +75,7 @@ test('SMS operations: events are counted by country code (never the number), com
 
 test('feature flags: only owners flip them, each flip is audited, and they really switch the feature', async () => {
   const list = (await call(owner.cookie, '/api/admin/flags')).json as any[];
-  assert.deepEqual(list.map(f => f.name).sort(), ['agent_enabled', 'sealed_after_death', 'sealed_enabled', 'signups_open']);
+  assert.deepEqual(list.map(f => f.name).sort(), ['agent_enabled', 'memory_ai', 'memory_ask', 'memory_pending', 'sealed_after_death', 'sealed_enabled', 'signups_open']);
   assert.ok(list.every(f => f.description && f.on === (f.name !== 'sealed_after_death')), 'every flag is on by default, except the after-death letters');
   assert.equal((await call(mod.cookie, '/api/admin/flags')).status, 403);
   assert.equal((await call(owner.cookie, '/api/admin/flags/nonsense', { on: true })).status, 404);

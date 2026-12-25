@@ -1,10 +1,10 @@
 import { flag } from './ops.ts';
-import { excerpt } from '../../core/excerpt.ts';
-import { assess, normalize, type Sensitivity } from '../../core/agent.ts';
+import { THRESHOLDS, assess, normalize, type Sensitivity } from '../../core/agent.ts';
+import { eventTense } from '../../core/memory.ts';
+import { recordEvent } from './memory.ts';
 import { all, one, run } from '../db.ts';
 import { gate } from '../../core/gate.ts';
 import { isReadOnly } from '../billing.ts';
-import { today } from '../app.ts';
 import { isEncrypted } from './e2ee.ts';
 
 // ---- messages -----------------------------------------------------------------
@@ -18,7 +18,6 @@ export function analyze(circleId: number, messageId: number, text: string, manua
   if (isEncrypted(circleId)) return;   // the server cannot read an encrypted chat, and nothing is derived from it
   const circle = one('SELECT sensitivity, agent_active FROM circles WHERE id = ?', circleId)!;
   if (!circle.agent_active || !flag('agent_enabled') || isReadOnly(circleId)) return;
-  const msg = one('SELECT m.*, u.name AS author FROM messages m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?', messageId)!;
 
   // AI gate: only messages with a usable signal go further. A manual request skips the gate
   // (the engine's absolute floor still applies). Gated-out messages stay ordinary chat.
@@ -34,12 +33,20 @@ export function analyze(circleId: number, messageId: number, text: string, manua
   }
 
   const r = assess(text, circle.sensitivity as Sensitivity, manual);
+  // Only an event that happened becomes a memory (event-memory spec §2–3): "we are celebrating tomorrow" and "what if…"
+  // are kept out, unless someone asked by hand. Death and illness are states, not plans, and are never held back by tense.
+  if (r.verdict === 'archived' && !manual && r.category !== 'passing' && r.category !== 'health') {
+    const tense = eventTense(text);
+    if (tense === 'planned' || tense === 'hypothetical') {
+      // A plan waits as a memory to be confirmed (phase 3); a "what if" is nothing to keep.
+      const keep = tense === 'planned' && flag('memory_pending');
+      run("UPDATE messages SET archive_status = 'skipped', score = ?, category = ?, reason = ? WHERE id = ?",
+        r.score, r.category, `agent:${keep ? 'pending' : tense}:${r.score}:${THRESHOLDS[circle.sensitivity as Sensitivity] ?? THRESHOLDS.medium}`, messageId);
+      if (keep) recordEvent(circleId, messageId, text, r.category, false, true);
+      return;
+    }
+  }
   run('UPDATE messages SET archive_status = ?, score = ?, category = ?, reason = ? WHERE id = ?',
     r.verdict, r.score, r.category, r.reason, messageId);
-  const existing = one('SELECT id FROM archive_entries WHERE message_id = ? AND deleted_at IS NULL', messageId);
-  if (r.verdict === 'archived' && !existing) {
-    const title = excerpt(text, 60);
-    run('INSERT INTO archive_entries (circle_id, message_id, title, summary, category, event_date, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      circleId, messageId, title, `${msg.author}: ${excerpt(text, 400)}`, r.category, String(msg.created_at).slice(0, 10) || today(), manual ? 'manual' : 'auto');
-  }
+  if (r.verdict === 'archived') recordEvent(circleId, messageId, text, r.category, manual);
 }

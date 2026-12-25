@@ -12,7 +12,7 @@ app.get('/api/circles/:id/today', c => {
   const day = new Date().toISOString().slice(0, 10), md = day.slice(5), year = Number(day.slice(0, 4));
   const memories = all(
     `SELECT id, title, event_date AS eventDate FROM archive_entries
-      WHERE circle_id = ? AND deleted_at IS NULL AND substr(event_date, 6, 5) = ? AND CAST(substr(event_date, 1, 4) AS INTEGER) < ?
+      WHERE circle_id = ? AND deleted_at IS NULL AND confirmation = 'confirmed' AND restricted = 0 AND substr(event_date, 6, 5) = ? AND CAST(substr(event_date, 1, 4) AS INTEGER) < ?
       ORDER BY event_date DESC LIMIT 3`, a.circleId, md, year)
     .map(r => ({ type: 'memory' as const, id: r.id, title: r.title, years: year - Number(String(r.eventDate).slice(0, 4)) }));
   const birthdays = all(

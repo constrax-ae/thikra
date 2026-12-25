@@ -86,6 +86,16 @@ test('a chat notice is written in the reader\'s language, older Arabic ones show
   }
 });
 
+test('the agent\'s question in the chat: a memory title in another language is isolated, so the Arabic sentence around it keeps its order', async () => {
+  const { systemText } = await import('./src/i18n.tsx');
+  const body = 'sys:' + JSON.stringify({ k: 'memoryAsk', a: { title: 'Alhamdulillah a baby girl was born to us\u2026', id: 7 } });
+  for (const t of [dict.ar, dict.en]) {
+    const text = systemText(body, t as any);
+    assert.ok(text.includes('\u2068Alhamdulillah a baby girl was born to us\u2026\u2069'), `the title sits between FSI and PDI: ${text}`);
+  }
+  assert.ok(!systemText('sys:' + JSON.stringify({ k: 'imported', a: { name: 'Sara', n: 3 } }), dict.en as any).includes('\u2068'), 'other notices are untouched');
+});
+
 /**
  * A bidi isolate belongs around a VALUE, never around a sentence.
  *

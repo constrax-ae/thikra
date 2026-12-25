@@ -26,12 +26,12 @@
 | Typing / "recording audio…" | Supported | Sim | |
 | Ticks and read-receipts switch | Supported | Sim | |
 | Reply, swipe to reply | Supported | Sim | |
-| Forward | Partial | Code | Up to 5 chats. **Gap: no "Forwarded" / "Forwarded many times" label** |
+| Forward | Supported | Code | Up to 5 chats; "Forwarded" and "Forwarded many times" labels |
 | Edit (15 min), delete for me / everyone | Supported | Sim | |
 | Star, starred list | Supported | Code | |
 | Pin a message 24 h / 7 d / 30 d | Supported | Code | |
 | Reactions | Supported | Sim | |
-| Select many (forward / star / delete) | Partial | Code | **Gap: forward sends only the first chosen message** |
+| Select many (forward / star / delete) | Supported | Code | Forward sends every chosen message |
 | Bold / italic / strike / code | Supported | Sim | |
 | Mentions in groups | Supported | Code | |
 | Disappearing messages | Supported | Sim | Not offered in family circles, by design; header shows only last seen (24 Dec) |
@@ -41,9 +41,9 @@
 ## Media
 | Feature | iPhone | Evidence | Note |
 |---|---|---|---|
-| Several photos / videos at once | Partial | Code | **Gap: one caption for the whole send, not one per photo** |
+| Several photos / videos at once | Supported | Sim, 25 Dec | A caption per photo; captioned photos go as their own messages, as on WhatsApp |
 | HD or standard quality | Supported | Code | |
-| Photo editing | Partial | Code | Crop, rotate, draw, hide. **Gap: no text on a photo** |
+| Photo editing | Supported | Sim, 25 Dec | Crop, rotate, draw, hide, and text on a photo (colour, size, drag to place) |
 | Video trim | Supported | Sim, 24 Dec | TAM-12: 4 s → 2 s, sent and played |
 | View once | Supported | Sim | |
 | Documents | Supported | Code | |
@@ -52,7 +52,7 @@
 | GIFs, stickers, emoji | Supported | Sim, 21 Dec | |
 | Polls, share contact | Supported | Code | |
 | Location and live location | Supported | Code | Live location while the app is open |
-| Media / links / docs page | Partial | Code | **Gap: no Links tab** |
+| Media / links / docs page | Supported | Sim, 25 Dec | Media, Docs and Links tabs; links come from the messages loaded, as on the web |
 
 ## Status (TAM-10)
 | Feature | iPhone | Evidence | Note |
@@ -60,7 +60,7 @@
 | Text, photo / video (up to 10, each with a caption), voice, trim | Supported | Sim, 21 Dec | |
 | 24-hour expiry, recent / viewed / muted, progress | Supported | Sim · `updates-status.png` | |
 | Viewers, likes, reply / react, privacy, Family / Friends, mute, forward / delete | Supported | Sim, 21 Dec | |
-| Mentions in a status | Missing | — | **Gap: built on the web and server, not on the phone yet** |
+| Mentions in a status | Supported | Sim, 25 Dec | "@" in the status composer (up to 20 people); shown on the status |
 
 ## Groups and broadcasts
 | Feature | iPhone | Evidence | Note |
@@ -98,5 +98,5 @@
 | Yearbook | Supported | Code | Opens the story book page |
 | Storage plans with Apple in-app purchase | Supported | Sim, 24 Dec · `plans-apple.png` | Subscribe, upgrade and restore tested with Xcode's StoreKit test |
 
-## Gaps being built now (no one else needed)
+## Gaps closed on 25 Dec
 Forwarded label, forward several messages, Links tab, caption per photo, text on a photo, mentions in a status.

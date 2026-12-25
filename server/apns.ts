@@ -25,6 +25,14 @@ export type ApnsResult = { ok: true } | { ok: false; status: number; reason: str
 const HOST: Record<ApnsEnv, string> = { production: 'https://api.push.apple.com', sandbox: 'https://api.sandbox.push.apple.com' };
 
 interface Config { keyId: string; teamId: string; key: KeyObject; topic: string }
+/**
+ * The .p8 key as Apple gives it, however a hosting panel stored it: a one-line field turns its line breaks into spaces or a
+ * literal "\\n", and some keep only the base64 body. The body is taken out and the PEM rebuilt with proper 64-character lines.
+ */
+export function normalPem(raw: string): string {
+  const body = raw.replace(/\\n/g, '\n').replace(/-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----/g, '').replace(/[^A-Za-z0-9+/=]/g, '');
+  return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join('\n') ?? ''}\n-----END PRIVATE KEY-----\n`;
+}
 let config: Config | null | undefined;
 /** The settings, read once. Null when push to iPhones is not set up on this server. */
 export function apnsConfig(): Config | null {
@@ -34,7 +42,7 @@ export function apnsConfig(): Config | null {
   if (!pem && process.env.THIKRA_APNS_KEY_FILE) { try { pem = readFileSync(process.env.THIKRA_APNS_KEY_FILE, 'utf8'); } catch { pem = undefined; } }
   if (!keyId || !teamId || !pem) return (config = null);
   try {
-    const key = createPrivateKey(pem.replace(/\\n/g, '\n'));
+    const key = createPrivateKey(normalPem(pem));
     return (config = { keyId, teamId, key, topic: process.env.THIKRA_APNS_TOPIC?.trim() || 'family.tamtim.app' });
   } catch (e) {
     console.error('[apns] the push key could not be read:', (e as Error).message);

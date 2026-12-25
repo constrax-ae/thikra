@@ -1246,5 +1246,178 @@
    "ok": "boolean",
    "liked": "boolean"
   }
+ },
+ "GET /api/circles/:id/archive": {
+  "summary": "The circle's confirmed memories, newest first, each with its family-tree people (primary, participant, or relative through the tree), its photos and videos, its place, how many messages told of it, any open question from the agent, and whether it is restricted. ?q= searches, ?person= is one person's own timeline (relatives included), ?year=YYYY, ?category= and ?photos=1 filter."
+ },
+ "PATCH /api/archive/:eid": {
+  "summary": "Correct an event memory (managers, and anyone whose message told of it; see MEMORY_EDITORS in server/lib/memory.ts). Every change is kept in its history.",
+  "request": {
+   "title": "string",
+   "summary": "string",
+   "eventDate": "string: YYYY-MM-DD, not in the future",
+   "location": "string | null",
+   "category": "string: birthday | birth | marriage | graduation | achievement | travel | health | passing | family_news",
+   "primary": "integer | null: a person id from this family's tree",
+   "participants": "integer[]: person ids from this family's tree"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_memory",
+   "unknown_person",
+   "not_an_event",
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "GET /api/archive/:eid/history": {
+  "summary": "Every correction made to a memory, newest first: by the agent (merged, new photos, a better day), the language model, or a person."
+ },
+ "GET /api/circles/:id/archive/waiting": {
+  "summary": "What waits for the family: plans waiting to be confirmed (pending) and memories the agent has a question about (questions). Same shape as the archive.",
+  "response": {
+   "pending": "ArchiveEntry[]",
+   "questions": "ArchiveEntry[]"
+  }
+ },
+ "POST /api/archive/:eid/confirm": {
+  "summary": "A plan happened: any member who can see it confirms it. Without eventDate the planned day stays if it has come, else today.",
+  "request": {
+   "eventDate": "string: YYYY-MM-DD, not in the future (optional)"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_memory",
+   "not_an_event",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "POST /api/archive/:eid/not-happened": {
+  "summary": "The plan did not happen: it goes (managers and the people who told it).",
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "not_pending",
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "POST /api/archive/:eid/answer": {
+  "summary": "Answer the agent's question about a memory (any member): primary for \"whose?\", eventDate for \"which day?\", or skip: true.",
+  "request": {
+   "primary": "integer: a person id from the tree",
+   "eventDate": "string: YYYY-MM-DD",
+   "skip": "boolean"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "unknown_person",
+   "invalid_memory",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "POST /api/archive/:eid/media": {
+  "summary": "Add photos or videos of this family's chat (not view-once) to a memory by hand.",
+  "request": {
+   "mediaIds": "integer[] (at most 50)"
+  },
+  "response": {
+   "added": "integer"
+  },
+  "errors": [
+   "invalid_value",
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "DELETE /api/archive/:eid/media/:mid": {
+  "summary": "Take a photo or video out of a memory (the file stays in the chat).",
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "POST /api/archive/:eid/merge": {
+  "summary": "Merge this memory into another of the same family: its messages, photos and people move, and this one goes.",
+  "request": {
+   "into": "integer: the memory to keep"
+  },
+  "response": {
+   "ok": "boolean",
+   "id": "integer"
+  },
+  "errors": [
+   "invalid_value",
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "PUT /api/archive/:eid/access": {
+  "summary": "Who may see a memory: an empty list is the whole family; otherwise only these members (managers and its tellers always can). Restricted memories stay out of the book, the story and On this day.",
+  "request": {
+   "userIds": "integer[]: members of the family"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_value",
+   "forbidden",
+   "not_found",
+   "archive_readonly"
+  ]
+ },
+ "GET /api/me/memory-prefs": {
+  "summary": "Your own choice to keep your photos in memories after you delete their message.",
+  "response": {
+   "keepPhotos": "boolean",
+   "keepPhotosDefault": "boolean"
+  }
+ },
+ "PUT /api/me/memory-prefs": {
+  "summary": "Turn keeping your photos in memories on or off.",
+  "request": {
+   "keepPhotos": "boolean"
+  },
+  "response": {
+   "keepPhotos": "boolean"
+  },
+  "errors": [
+   "invalid_value"
+  ]
+ },
+ "GET /api/persons/:pid/memory-suggestions": {
+  "summary": "Memories whose messages name this person but are not linked to them (managers), offered after adding someone to the tree."
+ },
+ "POST /api/persons/:pid/link-memories": {
+  "summary": "Link a person to memories picked from their suggestions (managers).",
+  "request": {
+   "entryIds": "integer[]"
+  },
+  "response": {
+   "linked": "integer"
+  },
+  "errors": [
+   "invalid_value",
+   "forbidden",
+   "not_found"
+  ]
  }
 }

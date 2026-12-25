@@ -1,11 +1,12 @@
 import { shareOrCopy } from './share';
 import { AlbumsSection } from './Album';
+import { FamilyLinksFields, MemoryEditor, MemoryFacts, MemoryFilters, MemoryNotes, MemorySuggestions, MemoryWaiting, dayText, PersonFilter, filterQuery, type ArchiveFilter, type TreePerson } from './MemoryUi';
 import { Picker } from './Picker';
 import { chime, prefOn } from './prefs';
 import { createPortal } from 'react-dom';
 import { Fragment, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState, Suspense, lazy } from 'react';
 import { api, ApiError, toDate, type Attachment, type GalleryItem, type ArchiveEntry, type Billing, type CircleDetail, type CircleSummary, type Me, type Message, type MessageInfo } from './api';
-import { fill, useI18n, intlLocale, speechLocale, systemText, LANG_INFO, type Lang } from './i18n';
+import { countText, fill, useI18n, intlLocale, speechLocale, systemText, LANG_INFO, type Lang } from './i18n';
 import { Dialog, SheetHead } from './Dialog';
 import { Menu, Popover, ReactBar, type Anchor, type MenuItem } from './Menu';
 import { live } from './live';
@@ -150,7 +151,8 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
   // Esc closes the details and leaves the conversation where it was, as every pane in this app does.
   useEffect(() => {
     if (!docked || tab === 'chat') return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); goTab('chat'); } };
+    // A dialog or menu open over the page (the memory's edit sheet, a picker) takes the Escape itself: it closes, the page stays.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) { e.stopPropagation(); goTab('chat'); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [docked, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -412,27 +414,37 @@ const nameColour = personColour;
 
 // ---- people: the family record ----------------------------------------------------------------
 
-interface Person { id: number; name: string; userId: number | null; relation: string | null; birthDate: string | null; deathDate: string | null }
+/** The non-empty bits of a line joined by " · " (or ", "), as nodes so that typed words can sit in <bdi>. */
+const joined = (bits: React.ReactNode[], sep: string) => bits.filter(Boolean).map((b, i) => <Fragment key={i}>{i > 0 && sep}{b}</Fragment>);
+const dotted = (bits: React.ReactNode[]) => joined(bits, ' · ');
+const commas = (bits: React.ReactNode[]) => joined(bits, ', ');
+
+interface Person { id: number; name: string; userId: number | null; relation: string | null; birthDate: string | null; deathDate: string | null; parents?: number[]; spouses?: number[]; memories?: number }
 
 /** The family record: people outlive accounts (the living and the departed). Managers edit; everyone reads. */
 function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager: boolean }) {
   const { t } = useI18n();
   const [people, setPeople] = useState<Person[]>([]);
   const [editing, setEditing] = useState<Person | 'new' | null>(null);
-  const [f, setF] = useState({ name: '', relation: '', birthDate: '', deathDate: '' });
+  const blank = { name: '', relation: '', birthDate: '', deathDate: '', parents: [] as number[], spouses: [] as number[] };
+  const [f, setF] = useState(blank);
   const [error, setError] = useState('');
+  // After saving someone whose name appears in memories not linked to them: offer to link them (event-memory phase 2).
+  const [suggestFor, setSuggestFor] = useState<number | null>(null);
   const load = () => api<Person[]>(`/circles/${circle.id}/persons`).then(setPeople).catch(() => {});
   useEffect(() => { load(); }, [circle.id]);
-  const open = (p: Person | 'new') => { setEditing(p); setError(''); setF(p === 'new' ? { name: '', relation: '', birthDate: '', deathDate: '' } : { name: p.name, relation: p.relation ?? '', birthDate: p.birthDate ?? '', deathDate: p.deathDate ?? '' }); };
+  const open = (p: Person | 'new') => { setEditing(p); setError(''); setSuggestFor(null); setF(p === 'new' ? blank : { name: p.name, relation: p.relation ?? '', birthDate: p.birthDate ?? '', deathDate: p.deathDate ?? '', parents: p.parents ?? [], spouses: p.spouses ?? [] }); };
   async function save(e: React.FormEvent) {
     e.preventDefault(); setError('');
-    const body = { name: f.name, relation: f.relation, birthDate: f.birthDate || null, deathDate: f.deathDate || null };
+    const body = { name: f.name, relation: f.relation, birthDate: f.birthDate || null, deathDate: f.deathDate || null, parents: f.parents, spouses: f.spouses };
     try {
-      if (editing === 'new') await api(`/circles/${circle.id}/persons`, { body });
-      else if (editing) await api(`/persons/${editing.id}`, { method: 'PATCH', body });
+      const r = editing === 'new' ? await api<{ id: number; suggestions?: number }>(`/circles/${circle.id}/persons`, { body })
+        : editing ? { id: editing.id, ...(await api<{ suggestions?: number }>(`/persons/${editing.id}`, { method: 'PATCH', body })) } : null;
       setEditing(null); load();
+      if (r?.suggestions) setSuggestFor(r.id);
     } catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
   }
+  const nameOf = (id: number) => people.find(p => p.id === id)?.name ?? '';
   const years = (p: Person) => [p.birthDate?.slice(0, 4), p.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
   return (
     <section className="card p-4 space-y-2">
@@ -443,13 +455,17 @@ function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager: boole
           <li key={p.id} className="py-2 flex items-center gap-2">
             <span className="flex-1 min-w-0">
               <b className="truncate">{p.name}</b>{p.deathDate && <span className="text-preview text-muted"> · {t.personDeceased}</span>}
-              <span className="block text-preview text-muted">{[p.relation, years(p), p.userId ? t.linkedAccount : ''].filter(Boolean).join(' · ')}</span>
+              {/* What a person typed (a relation, a name) is isolated with <bdi>: an Arabic word beside English labels, or the reverse, would swap places with the numbers and dots. */}
+              <span className="block text-preview text-muted">{dotted([p.relation ? <bdi>{p.relation}</bdi> : '', years(p), p.userId ? t.linkedAccount : '', p.memories ? countText(p.memories, t.mem.memoriesN) : ''])}</span>
+              {(!!p.parents?.length || !!p.spouses?.length) && <span className="block text-caption text-muted">
+                {dotted([p.parents?.length ? <>{t.mem.parents}: {commas(p.parents.map(id => <bdi>{nameOf(id)}</bdi>))}</> : '', p.spouses?.length ? <>{t.mem.spouse}: {commas(p.spouses.map(id => <bdi>{nameOf(id)}</bdi>))}</> : ''])}</span>}
             </span>
             {manager && <button type="button" aria-label={`${t.editPerson}: ${p.name}`} title={t.editPerson} onClick={() => open(p)}
               className="w-9 h-9 shrink-0 rounded-full text-muted hover:text-ink hover:bg-[var(--color-selected)] flex items-center justify-center"><Icon name="pen" className="w-4 h-4" /></button>}
           </li>
         ))}
       </ul>
+      {manager && suggestFor !== null && <MemorySuggestions personId={suggestFor} onDone={() => { setSuggestFor(null); load(); }} />}
       {manager && editing === null && <button className="btn btn-ghost w-full" onClick={() => open('new')}><Icon name="plus" className="w-4 h-4" />{t.addPerson}</button>}
       {editing !== null && (
         <form onSubmit={save} className="space-y-2 border-t border-line pt-2">
@@ -457,6 +473,7 @@ function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager: boole
           <input className="field" maxLength={40} placeholder={t.personRelation} value={f.relation} onChange={e => setF({ ...f, relation: e.target.value })} />
           <label className="block text-preview text-muted">{t.personBirth}<input className="field mt-1" type="date" dir="ltr" value={f.birthDate} onChange={e => setF({ ...f, birthDate: e.target.value })} /></label>
           <label className="block text-preview text-muted">{t.personDeath}<input className="field mt-1" type="date" dir="ltr" value={f.deathDate} onChange={e => setF({ ...f, deathDate: e.target.value })} /></label>
+          <FamilyLinksFields self={editing === 'new' ? null : editing.id} people={people} parents={f.parents} spouses={f.spouses} onChange={v => setF({ ...f, ...v })} />
           {error && <p role="alert" className="text-body text-danger">{error}</p>}
           <div className="flex gap-2"><button className="btn flex-1">{t.savePerson}</button><button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>{t.cancel}</button></div>
         </form>
@@ -2210,7 +2227,15 @@ function Archive({ circle }: { circle: CircleDetail }) {
   const [rows, setRows] = useState<ArchiveEntry[]>([]);
   const [importing, setImporting] = useState(false);
   const [bookYear, setBookYear] = useState(new Date().getFullYear());
-  const load = useCallback(() => api<ArchiveEntry[]>(`/circles/${circle.id}/archive?q=${encodeURIComponent(q)}`).then(setRows), [circle.id, q]);
+  // Event memories: one person's own timeline, and the family tree the memories link to.
+  const [person, setPerson] = useState(0);
+  const [tree, setTree] = useState<TreePerson[]>([]);
+  const [editing, setEditing] = useState<ArchiveEntry | null>(null);
+  const [filter, setFilter] = useState<ArchiveFilter>({ year: 0, category: '', photos: false });
+  const [waitKey, setWaitKey] = useState(0);
+  useEffect(() => { api<TreePerson[]>(`/circles/${circle.id}/persons`).then(setTree).catch(() => setTree([])); }, [circle.id]);
+  const load = useCallback(() => api<ArchiveEntry[]>(`/circles/${circle.id}/archive?q=${encodeURIComponent(q)}${person ? `&person=${person}` : ''}${filterQuery(filter)}`).then(setRows), [circle.id, q, person, filter]);
+  const filtered = !!(person || filter.year || filter.category || filter.photos);
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
 
   async function remove(id: number) { await api(`/archive/${id}`, { method: 'DELETE' }); load(); }
@@ -2237,6 +2262,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
           <input className="bare-input flex-1 min-w-0 bg-transparent text-ink placeholder:text-muted" type="search"
             placeholder={t.searchArchive} aria-label={t.searchArchive} value={q} onChange={e => setQ(e.target.value)} />
         </label>
+        <PersonFilter people={tree} value={person} onChange={setPerson} />
         {manager && (
           <button aria-pressed={importing} onClick={() => setImporting(v => !v)}
             className={`h-11 px-4 rounded-xl border inline-flex items-center justify-center gap-2 font-bold whitespace-nowrap elevated-1
@@ -2247,7 +2273,12 @@ function Archive({ circle }: { circle: CircleDetail }) {
         )}
       </div>
 
+      <MemoryFilters value={filter} onChange={setFilter} />
+
       {importing && <div className="animate-slide-up"><Suspense fallback={null}><ImportPanel circle={circle} onDone={load} /></Suspense></div>}
+
+      {/* Plans to confirm and the agent's questions (phase 3): first, so the family sees what waits for them. */}
+      <MemoryWaiting key={waitKey} circleId={circle.id} people={tree} onChanged={load} />
 
       {/* The family story: the year picker and the reader belong together, so they share a card. */}
       <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
@@ -2276,9 +2307,9 @@ function Archive({ circle }: { circle: CircleDetail }) {
             <span className="absolute inset-2 rounded-[1.4rem] bg-brand text-white flex items-center justify-center elevated-3"><Icon name="archive" className="w-9 h-9" /></span>
             <span className="absolute -top-2 -start-2 text-gold-dark animate-pulse-soft"><Icon name="sparkle" className="w-5 h-5" /></span>
           </div>
-          <h3 className="text-title font-bold text-ink">{q.trim() ? t.chatNoMatch : t.archEmptyTitle}</h3>
-          {!q.trim() && <p className="text-body text-muted leading-relaxed max-w-xl">{t.emptyArchive}</p>}
-          {!q.trim() && manager && !importing && (
+          <h3 className="text-title font-bold text-ink">{q.trim() ? t.chatNoMatch : person ? t.mem.emptyPerson : filtered ? t.albumEmptyYear : t.archEmptyTitle}</h3>
+          {!q.trim() && !filtered && <p className="text-body text-muted leading-relaxed max-w-xl">{t.emptyArchive}</p>}
+          {!q.trim() && !filtered && manager && !importing && (
             <button className="btn btn-ghost h-11 !rounded-xl" onClick={() => setImporting(true)}><Icon name="upload" className="w-[18px] h-[18px]" />{t.importButton}</button>
           )}
         </div>
@@ -2295,13 +2326,19 @@ function Archive({ circle }: { circle: CircleDetail }) {
                       <div className="flex flex-wrap items-center gap-2 text-caption text-muted">
                         <span className={`${chip} bg-green-soft text-green font-bold`}>{label(e)}</span>
                         {e.pending && <span className={`${chip} bg-gold/20 text-gold-dark font-bold`}>{t.pendingBadge2}</span>}
-                        <span className="inline-flex items-center gap-1 tabular-nums" dir="ltr"><Icon name="calendar" className="w-3.5 h-3.5" />{e.eventDate}</span>
+                        <span className="inline-flex items-center gap-1"><Icon name="calendar" className="w-3.5 h-3.5" /><bdi>{e.eventDate ? dayText(e.eventDate, lang) : ''}</bdi></span>
                         <span>· {e.source === 'manual' ? t.manual : t.auto}</span>
-                        {/* Removing is a quiet icon at the end of this line, not a row of its own under every event. */}
-                        {manager && !e.protected && <button onClick={() => remove(e.id)} aria-label={t.deleteEntry} title={t.deleteEntry}
-                          className="ms-auto w-8 h-8 -my-1 -me-1 rounded-full text-muted hover:text-danger hover:bg-danger-soft flex items-center justify-center transition-colors duration-[var(--dur-instant)]"><Icon name="trash" className="w-4 h-4" /></button>}
+                        {/* Edit and remove are quiet icons at the end of this line, kept together: on a phone, where the line wraps, they wrap as one. */}
+                        {(e.canEdit || (manager && !e.protected)) && <span className="ms-auto -my-1 -me-1 flex items-center">
+                          {e.canEdit && <button onClick={() => setEditing(e)} aria-label={t.mem.edit} title={t.mem.edit}
+                            className="w-8 h-8 rounded-full text-muted hover:text-ink hover:bg-[var(--color-selected)] flex items-center justify-center transition-colors duration-[var(--dur-instant)]"><Icon name="pen" className="w-4 h-4" /></button>}
+                          {manager && !e.protected && <button onClick={() => remove(e.id)} aria-label={t.deleteEntry} title={t.deleteEntry}
+                            className="w-8 h-8 rounded-full text-muted hover:text-danger hover:bg-danger-soft flex items-center justify-center transition-colors duration-[var(--dur-instant)]"><Icon name="trash" className="w-4 h-4" /></button>}
+                        </span>}
                       </div>
+                      <MemoryFacts e={e} />
                       <p className="mt-2 text-ink leading-relaxed whitespace-pre-wrap break-words"><bdi>{e.summary}</bdi></p>
+                      <MemoryNotes e={e} />
                       {!!e.media?.length && (
                         <div className="mt-3 space-y-2">
                           <div className="flex gap-2 overflow-x-auto">{e.media.filter(m => m.kind !== 'voice').map(m => <a key={m.id} href={`/api/album-items/${m.id}/file`} target="_blank" rel="noopener" className="shrink-0"><img alt="" loading="lazy" className="w-20 h-20 object-cover rounded-xl bg-line" src={`/api/album-items/${m.id}/file?thumb=1`} /></a>)}</div>
@@ -2324,6 +2361,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
           ))}
         </div>
       )}
+      {editing && <MemoryEditor entry={editing} people={tree} circle={circle} onClose={() => setEditing(null)} onSaved={() => { load(); setWaitKey(k => k + 1); }} />}
     </div>
   );
 }

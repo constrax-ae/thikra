@@ -6,6 +6,9 @@ import { all, one, run } from '../db.ts';
 export const FLAGS = {
   signups_open: { default: true, description: 'New accounts may be created (turn off to stop sign-ups during an incident or an invite-only period).' },
   agent_enabled: { default: true, description: 'The memory agent runs at all (turn off to stop every circle\'s agent at once, for example when its cost or behaviour needs a pause).' },
+  memory_ai: { default: true, description: 'The language model improves event memories (title, description, day, place, people) and withdraws ones that were only plans. Works only where a model key is set; without one, or with this off, memories are made by the rules alone.' },
+  memory_pending: { default: true, description: 'A plan told in the chat ("we are celebrating tomorrow") is kept as a memory waiting to be confirmed; a family member, or a later message saying it happened, confirms it, and it goes quietly if nobody does. Off: plans are not kept at all.' },
+  memory_ask: { default: true, description: 'When a new memory is missing whose event it was or which day, the agent asks the family in the chat (a few times a day at most). Off: the question only shows in the archive.' },
   sealed_after_death: { default: false, description: 'Letters that open after the author\'s death (concluded by the agent). Off by default: Tamtim offers only letters tied to an event and letters scheduled on dates. Letters already written keep working.' },
   sealed_enabled: { default: true, description: 'New sealed letters may be written (letters already sealed keep their schedule).' },
 } as const;

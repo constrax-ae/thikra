@@ -2,7 +2,7 @@
 // An LLM can later be blended in at `scoreWithModel` (60% model / 40% engine).
 
 export type Category =
-  | 'birth' | 'marriage' | 'graduation' | 'achievement'
+  | 'birthday' | 'birth' | 'marriage' | 'graduation' | 'achievement'
   | 'travel' | 'health' | 'passing' | 'family_news';
 
 export type Sensitivity = 'strict' | 'medium' | 'lenient';
@@ -39,6 +39,12 @@ export function normalize(text: string): string {
 // Both languages are first-class. English phrases are multi-word or distinctive on purpose:
 // matching is substring-based, so a bare "won" would also fire on "wonderful".
 const raw: Record<Category, Array<[string, number]>> = {
+  // Birthdays and anniversaries (Nabeel's event-memory spec lists them first). Above the threshold on their own only with a
+  // second signal (a date, a name of kin, congratulations), so "happy birthday!" alone stays chat.
+  birthday: [
+    ['عيد ميلاد', 34], ['عيد ميلاده', 34], ['عيد ميلادها', 34], ['يوم ميلاد', 30], ['ذكرى زواج', 32], ['ذكرى زواجنا', 34],
+    ['birthday', 34], ['bday', 26], ['b-day', 26], ['anniversary', 30], ['turned one', 26], ['first birthday', 36],
+  ],
   birth: [
     ['ولادة', 34], ['ولدت', 30], ['مولود', 34], ['مولودة', 34], ['رزقت', 30], ['رزقنا', 30],
     ['حفيد', 24], ['حفيدة', 24], ['سلامة الأم', 26], ['يتربى في عزكم', 30], ['طفلة', 16], ['طفل', 14],
@@ -109,6 +115,13 @@ const KEYWORDS = Object.fromEntries(
   Object.entries(raw).map(([cat, list]) => [cat, list.map(([k, w]) => [normalize(k), w] as [string, number])]),
 ) as Record<Category, Array<[string, number]>>;
 
+// A date written out: "30 December", "30th of December", "December 30", "يوم 30 ديسمبر". Bare "may" is also a verb ("these 5 may be late"),
+// so May needs its ordinal ("5th May", "May 5th"), an "of" or an "on" ("on 5 May"). The text is already normalised when it is tested.
+const MONTH_EN = 'january|february|march|april|june|july|august|september|october|november|december';
+const MONTH_AR = 'يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر';
+const WRITTEN_DATE = `\\b(\\d{1,2}(st|nd|rd|th)?( of)? (${MONTH_EN})|(${MONTH_EN}) \\d{1,2}(st|nd|rd|th)?|\\d{1,2}(st|nd|rd|th)( of)? may|\\d{1,2} of may|on \\d{1,2} may|on may \\d{1,2}|may \\d{1,2}(st|nd|rd|th))\\b|\\d{1,2} (${MONTH_AR})`;
+const DATE_WORDS = /(\d{1,2}[\/\-.]\d{1,2}([\/\-.]\d{2,4})?|\b20\d{2}\b|يوم (الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)|غدا|بكره|امس|البارحه|اليوم|الليله|الاسبوع (الجاي|الماضي|القادم)|هذا الاسبوع|هالاسبوع|\b(today|tomorrow|yesterday|tonight|this (morning|afternoon|evening|week|weekend|month)|last (night|week|month)|next (week|month)|on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (january|february|march|april|june|july|august|september|october|november|december))\b)/;
+
 // Context that corroborates a keyword. These were Arabic-only, which is why an English
 // announcement scored the keyword and nothing else: "Our daughter Sara was born today"
 // picked up `was born` (32) and missed the kinship and date bonuses entirely, landing
@@ -116,7 +129,7 @@ const KEYWORDS = Object.fromEntries(
 const SUPPORT: Array<[RegExp, number, string]> = [
   [/(الف مبروك|مبروك|تهاني|تبريك|congrat|well done|so happy for|so proud of|great news)/, 10, 'تهنئة'],
   [/(ابني|بنتي|اخوي|اختي|ابوي|امي|جدي|جدتي|عمي|خالي|عمتي|خالتي|زوجي|زوجتي|ولدي|\b(my|our|his|her|their)\s+(son|daughter|brother|sister|father|mother|mum|mom|dad|parents|wife|husband|uncle|aunt|cousin|nephew|niece|family|grand(son|daughter|father|mother|pa|ma))\b|\b(grandfather|grandmother|grandpa|grandma)\b)/, 10, 'صلة قرابة'],
-  [/(\d{1,2}[\/\-.]\d{1,2}([\/\-.]\d{2,4})?|\b20\d{2}\b|يوم (الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)|غدا|بكره|امس|البارحه|اليوم|الليله|الاسبوع (الجاي|الماضي|القادم)|هذا الاسبوع|هالاسبوع|\b(today|tomorrow|yesterday|tonight|this (morning|afternoon|evening|week|weekend|month)|last (night|week|month)|next (week|month)|on (monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (january|february|march|april|june|july|august|september|october|november|december))\b)/, 10, 'تاريخ'],
+  [new RegExp(`${DATE_WORDS.source}|${WRITTEN_DATE}`), 10, 'تاريخ'],
   [/(الله يرحمه|ما شاء الله|الحمدلله|بارك الله|mashallah|alhamdulillah|inshallah|may god|thank god)/, 4, 'دعاء'],
 ];
 
