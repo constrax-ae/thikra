@@ -945,7 +945,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         <ChatInfo chat={chat} detail={detail} me={me} page={page} setPage={setPage} onPast={ios ? undefined : setInfoPast} reload={() => { void loadDetail(); }} presenceLine={presenceLine} blocked={blocked} onBlock={other ? toggleBlock : undefined}
           onLock={lock => { if (!lock) void setLocked(false); else lockFlow.start(true); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
           onSecurity={() => setSecurity(true)} onStarred={() => { setTab('chat'); setStarredOnly(true); setSearching(true); }} onCleared={() => { setTab('chat'); void reload(); toast(t.priv.clearHistory); }}
-          onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} />
+          onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} msgs={msgs} />
       ) : tab === 'archive' ? (
         <Archive chat={chat} detail={detail} />
       ) : (

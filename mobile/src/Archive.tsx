@@ -10,8 +10,9 @@ import { ExampleTimeline, Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
 import { cardEdge, radius, space, usePalette } from './theme';
+import { MemoryEditSheet, MemoryFacts, MemoryFilterBar, MemoryWaiting, NO_FILTER, filterQuery, type MemoryFields, type MemoryFilter, type TreePerson } from './MemoryUi';
 
-export interface Entry {
+export interface Entry extends MemoryFields {
   id: number; title: string; summary: string; category: string | null;
   eventDate: string; source: 'auto' | 'manual'; kind: string; status?: string;
   protected?: number; pending?: number; canAct?: boolean;
@@ -19,7 +20,7 @@ export interface Entry {
 }
 
 const CAT_ICON: Record<string, IconName> = {
-  birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
+  birthday: 'heart', birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
   health: 'shield', passing: 'memory', family_news: 'chats', other: 'sparkle',
 };
 const monthOf = (iso: string) => {
@@ -53,9 +54,16 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
     finally { setSwitching(false); }
   }
 
+  // Event memories (Nabeel's spec): the family tree they link to, the filters, the edit sheet, and what waits for the family.
+  const [tree, setTree] = useState<TreePerson[]>([]);
+  const [filter, setFilter] = useState<MemoryFilter>(NO_FILTER);
+  const [editing, setEditing] = useState<Entry | null>(null);
+  const [waitKey, setWaitKey] = useState(0);
+  useEffect(() => { api<TreePerson[]>(`/circles/${chat.id}/persons`).then(setTree).catch(() => setTree([])); }, [chat.id]);
+  const filtered = filter !== NO_FILTER && !!(filter.person || filter.year || filter.category || filter.photos);
   const load = useCallback(async () => {
-    try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}`)); } catch { setList(l => l ?? []); }
-  }, [chat.id, q]);
+    try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}${filterQuery(filter)}`)); } catch { setList(l => l ?? []); }
+  }, [chat.id, q, filter]);
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
   // The story opens on the newest year that has events (#28: it showed this year, empty, while every event was last year).
   // Only once, and only until the person picks a year themselves.
@@ -158,7 +166,10 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       )}
 
       {/* Search only once there is something to search. */}
-      {(rows.length > 0 || !!q) && <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />}
+      {(rows.length > 0 || !!q || filtered) && <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />}
+      {(rows.length > 0 || filtered) && <MemoryFilterBar tree={tree} value={filter} onChange={setFilter} />}
+      {/* Plans to confirm and the agent's questions: what waits for the family. */}
+      <MemoryWaiting circleId={chat.id} tree={tree} refreshKey={waitKey} onChanged={() => { void load(); }} />
     </View>
   );
 
@@ -168,10 +179,10 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
         data={rows} keyExtractor={e => String(e.id)} ListHeaderComponent={header}
         contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); setWaitKey(k => k + 1); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={list === null ? <TimelineSkeleton rows={3} /> : (
-          q.trim() ? (
-            <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}><EmptyState icon="search" title={t.chatNoMatch} /></View>
+          q.trim() || filtered ? (
+            <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}><EmptyState icon="search" title={q.trim() ? t.chatNoMatch : t.mem.emptyPerson} /></View>
           ) : (
             // Nothing kept yet: what the archive will hold, drawn as its timeline, and the kinds of moments it keeps.
             <View style={{ gap: 16 }}>
@@ -210,7 +221,8 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                   <View style={{ position: 'absolute', left: 6, width: 2, backgroundColor: '#c79a3b59', top: first ? 26 : 0, ...(last ? { height: first ? 0 : 26 } : { bottom: -space.md }) }} />
                   <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
                 </View>
-                <Pressable onLongPress={manager && !e.protected ? () => remove(e) : undefined} delayLongPress={400}
+                <Pressable onPress={e.canEdit ? () => setEditing(e) : undefined} onLongPress={manager && !e.protected ? () => remove(e) : undefined} delayLongPress={400}
+                  accessibilityRole={e.canEdit ? 'button' : undefined} accessibilityHint={e.canEdit ? t.mem.edit : undefined}
                   style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm, ...cardEdge(p) }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 }}>
                     {!!e.category && (
@@ -230,7 +242,10 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                       </Pressable>
                     )}
                   </View>
+                  {/* A memory's own title, when it says more than the words below (a named person's birthday). */}
+                  {e.kind === 'event' && !!e.title && !text.includes(e.title.replace(/…$/, '')) && <Txt weight="bold" style={{ fontSize: 16, ...alignOwn(e.title) }}>{e.title}</Txt>}
                   <Txt weight="medium" style={{ lineHeight: 23, ...alignOwn(text) }}>{text}</Txt>
+                  <MemoryFacts e={{ ...e, kind: e.kind }} />
                   {!!e.media?.length && (
                     <View style={{ flexDirection: 'row', gap: space.xs }}>
                       {e.media.slice(0, 4).map(md => (
@@ -250,6 +265,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
           );
         }}
       />
+      {!!detail && <MemoryEditSheet entry={editing} tree={tree} circle={detail} others={rows} onClose={() => setEditing(null)} onSaved={() => { void load(); setWaitKey(k => k + 1); }} />}
       {!!detail && <ImportScreen circle={detail} open={importing} onClose={() => setImporting(false)} onDone={() => { setAlbumsKey(k => k + 1); void load(); }} />}
       <Picker open={yearOpen} onClose={() => setYearOpen(false)} title={t.bookYear} value={year} columns={3}
         options={years.map(y => ({ value: y, label: String(y) }))} onPick={y => { yearPicked.current = true; setYear(y); }} />

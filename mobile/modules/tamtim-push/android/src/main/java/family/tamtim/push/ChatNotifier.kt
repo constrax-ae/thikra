@@ -190,7 +190,10 @@ object ChatNotifier {
     val s = nm(ctx).activeNotifications.firstOrNull { it.tag == tag(cid) && it.id == CHAT_ID } ?: return null
     val old = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(s.notification) ?: return null
     // Rebuilt around "You" in the reader's language; the messages (and their senders' photos) are kept.
-    return NotificationCompat.MessagingStyle(me(w)).apply { old.messages.forEach { addMessage(it) } }
+    // Not `.apply { }`: MessagingStyle has its own apply(Notification.Builder) method, which Kotlin would pick.
+    val style = NotificationCompat.MessagingStyle(me(w))
+    for (m in old.messages) style.addMessage(m)
+    return style
   }
 
   private fun base(ctx: Context, cid: Int, channel: String, d: Map<String, String>): NotificationCompat.Builder {
@@ -233,7 +236,9 @@ object ChatNotifier {
     val b = NotificationCompat.Builder(ctx, "missed_calls").setSmallIcon(smallIcon(ctx)).setColor(GREEN)
       .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setAutoCancel(true)
       .setContentTitle(d["title"] ?: "Tamtim").setContentText(w.missedCall).setContentIntent(openChat(ctx, cid))
-    post(ctx, "call-$cid", CALL_ID, b)
+    clearCall(ctx, cid)   // the ring is over
+    // Its own slot: "call_ended" clears the ringing notification only, never the missed-call notice (WhatsApp keeps it).
+    post(ctx, "missed-$cid", CALL_ID, b)
   }
 
   /** A ringing call while the app is closed: full screen on a locked phone, Answer and Decline (CallStyle on Android 12+). */

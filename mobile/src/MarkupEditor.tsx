@@ -10,15 +10,17 @@ import Svg, { Circle, Defs, Image as SvgImage, LinearGradient, Mask, Path, Rect,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addPoint, dragBox, INKS, PEN, type Box, type DragMode, type Stroke } from '../../core/edit';
 import { applyEdits, MOSAIC, mosaicCopy } from './photoEdits';
+import { PhotoText } from './PhotoText';
 import { toast } from './feedback';
 import { t } from './i18n';
 import { Icon } from './icons';
 import { font, radius, space } from './theme';
 
-export type Tool = 'hide' | 'draw';
+export type Tool = 'hide' | 'draw' | 'text';
 type Photo = { uri: string; w: number; h: number };
 
 export function MarkupEditor(props: { tool: Tool; photo: Photo; onDone: (p: Photo) => void; onCancel: () => void }) {
+  if (props.tool === 'text') return <PhotoText photo={props.photo} onDone={props.onDone} onCancel={props.onCancel} />;
   return Platform.OS === 'android' && props.tool === 'draw' ? <DroidDraw {...props} /> : <WebMarkup {...props} />;
 }
 

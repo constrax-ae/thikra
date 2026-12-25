@@ -32,7 +32,7 @@ import { NATIVE_DRIVER, font, space, usePalette } from './theme';
 // ---- status privacy -------------------------------------------------------------------------------------------------
 
 type Mode = 'audience' | 'except' | 'only';
-interface PrivPerson { id: number; name: string; avatarAt: string | null }
+export interface PrivPerson { id: number; name: string; avatarAt: string | null }
 interface Privacy { mode: Mode; except: PrivPerson[]; only: PrivPerson[] }
 
 /** WhatsApp's "Status privacy": who sees my next status updates. Full screen, as the app's other settings pages. */
@@ -102,7 +102,7 @@ export function StatusPrivacy({ onClose }: { onClose: () => void }) {
 }
 
 /** The people I could share a status with (the people Tamtim knows I know), a search box, and a tick each. */
-function PeoplePicker({ title, chosen, onCancel, onDone }: { title: string; chosen: PrivPerson[]; onCancel: () => void; onDone: (people: PrivPerson[]) => void }) {
+export function PeoplePicker({ title, chosen, onCancel, onDone }: { title: string; chosen: PrivPerson[]; onCancel: () => void; onDone: (people: PrivPerson[]) => void }) {
   const p = usePalette();
   const inset = useScreenInsets();
   const [people, setPeople] = useState<PrivPerson[] | null>(null);
@@ -186,7 +186,7 @@ const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms
  * On the text-status screen, with nothing typed: the mic records a voice status (up to a minute, as WhatsApp's), then
  * it can be played back, recorded again or sent. It is posted on the screen's colour, to the chosen audience.
  */
-export function VoiceStatusRecorder({ bg, audience, onPosted, onCancel }: { /** The colour's name (the server keeps the name). */ bg: string; audience: string; onPosted: () => void; onCancel: () => void }) {
+export function VoiceStatusRecorder({ bg, audience, mentions, onPosted, onCancel }: { /** The people it @mentions. */ mentions?: number[]; /** The colour's name (the server keeps the name). */ bg: string; audience: string; onPosted: () => void; onCancel: () => void }) {
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const state = useAudioRecorderState(recorder, 200);
   const [take, setTake] = useState<null | { uri: string; ms: number }>(null);
@@ -222,6 +222,7 @@ export function VoiceStatusRecorder({ bg, audience, onPosted, onCancel }: { /** 
       form.append('duration_ms', String(take.ms));
       form.append('bg', bg);
       form.append('audience', audience);
+      if (mentions?.length) form.append('mentions', JSON.stringify(mentions));
       await apiForm('/status/voice', form);
       onPosted();
     } catch { toast(t.failed); } finally { setBusy(false); }

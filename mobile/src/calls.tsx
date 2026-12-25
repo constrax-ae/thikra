@@ -6,10 +6,10 @@
 // The native WebRTC module is only in app builds made after it was added; an older build simply has no calls.
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AppState, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
-import Reanimated, { FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
+import Reanimated, { Easing as REasing, FadeIn, FadeOut, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -70,6 +70,7 @@ let stopFlag = false;
 /** Keep one events request waiting while signed in and the app is in front (so this phone can be rung). */
 export function startCallListener(): () => void {
   stopFlag = false;
+  void agoraOn();   // asked once now, not as the first call starts
   const loop = async () => {
     if (listening) return;
     listening = true;
@@ -144,6 +145,24 @@ let endTimer: ReturnType<typeof setTimeout> | undefined;
 let agoraKey = '';
 let viaAgora = false;
 let agora: AgoraSession | null = null;
+/** The channel joined quietly while the call rings (nothing sent), so the voice starts the moment it is answered. */
+let early: { call: string; sess: Promise<AgoraSession | null> } | null = null;
+/** The other side's voice reached us on the early channel before the answer did. */
+let heard = false;
+const agoraHandlers = (call: string) => ({
+  onRemote: () => { if (__DEV__) console.log('[call] their voice arrived', call, state.phase); if (state.call !== call) return; heard = true; if (state.phase === 'connecting') connected(); },
+  onFailed: () => { if (state.call === call && viaAgora) hangUp('failed'); },
+});
+/** Join the call's channel now, silently. A failure here is not the call's: the join is made again at the answer. */
+function preJoin(call: string, key: string, listen: boolean) {
+  if (early?.call === call) return;
+  heard = false;
+  early = { call, sess: joinAgora(call, key, agoraHandlers(call), {}, { listen }).catch(e => { if (__DEV__) console.log('[call] early Agora join failed', e); return null; }) };
+}
+/** The servers for the direct connection, asked for as the call starts or rings, not after the answer. */
+type Ice = { iceServers: Array<{ urls: string[]; username?: string; credential?: string }> } | null;
+let icePre: Promise<Ice> | null = null;
+const ice = () => (icePre ??= api<NonNullable<Ice>>('/calls/ice').catch(() => null));
 /** The caller offered Agora without opening WebRTC's microphone: the audio sender waits for a track if the answer says no. */
 let audioSender: { replaceTrack(t: unknown): Promise<void> } | null = null;
 let guardTimer: ReturnType<typeof setTimeout> | undefined;
@@ -170,12 +189,13 @@ async function enterAgora(call: string, key: string) {
   viaAgora = true;
   try { Voip?.setAgora(true); } catch { /* not on this build */ }
   try {
-    const sess = await joinAgora(call, key, {
-      onRemote: () => { if (state.call === call) connected(); },
-      onFailed: () => { if (state.call === call && viaAgora) hangUp('failed'); },
-    });
+    // Already in the channel since it rang: only the microphone and their voice are switched on. Otherwise join now.
+    const pre = early?.call === call ? await early.sess : null;
+    const sess = pre ?? await joinAgora(call, key, agoraHandlers(call));
     if (state.call !== call || state.phase === 'ended' || state.phase === 'idle') { sess.leave(); return; }
     agora = sess;
+    sess.goLive();
+    if (heard && state.phase === 'connecting') connected();
     if (__DEV__) console.log('[call] voice over Agora', call);
     sess.setMuted(state.muted);
     if (state.speaker) sess.setSpeaker(true);
@@ -187,7 +207,8 @@ async function enterAgora(call: string, key: string) {
 
 async function connection(call: string) {
   if (!webrtc) return null;
-  const cfg = await api<{ iceServers: Array<{ urls: string[]; username?: string; credential?: string }> }>('/calls/ice').catch(() => null);
+  const cfg = await ice();
+  icePre = null;   // the relay's credentials are for one call
   if (!cfg) return null;
   const p = new webrtc.RTCPeerConnection({ iceServers: cfg.iceServers });
   (p as any).addEventListener('icecandidate', (e: any) => { void sendFrame({ t: 'call_ice', call, candidate: e.candidate ? e.candidate.toJSON?.() ?? e.candidate : null }); });
@@ -212,6 +233,8 @@ function cleanup() {
   try { pc?.close(); } catch { /* gone */ }
   pc = null; local = null; remoteSet = false; pendingIce = []; offerSdp = '';
   try { agora?.leave(); } catch { /* gone */ }
+  const e = early; early = null; heard = false; icePre = null;
+  void e?.sess.then(s => { try { s?.leave(); } catch { /* gone */ } });
   if (viaAgora) { try { Voip?.setAgora(false); } catch { /* not on this build */ } }
   agora = null; agoraKey = ''; viaAgora = false; audioSender = null; clearTimeout(guardTimer);
   incall?.stopRingtone(); incall?.setKeepScreenOn(false); incall?.stop();
@@ -243,6 +266,7 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   const call = `c${Math.random().toString(36).slice(2, 14)}${Date.now().toString(36)}`;
   set({ ...IDLE, phase: 'calling', call, circle, peer, outgoing: true });
   // Over Agora, Agora opens the microphone; WebRTC's is opened only if the answer turns Agora down.
+  void ice();   // asked for alongside the steps below
   const key = (await agoraOn()) ? newAgoraKey() : '';
   const mic = key ? null : await microphone();
   if (key ? !(await micAllowed()) : !mic) { finish(); return; }
@@ -259,8 +283,18 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   offerSdp = key ? withAgora(offer.sdp ?? '', key) : offer.sdp ?? '';
   if (current().call !== call) return;
   await sendFrame({ t: 'call_offer', call, circle, sdp: offerSdp });
+  // In the channel while it rings (nothing is sent yet): when they answer, the voice is there at once.
+  if (key && current().call === call) preJoin(call, key, true);
   // It stays "Calling…" until the server says one of their phones has it (call_ringing): someone offline is waited for, as
   // WhatsApp does, and rings the moment they come online.
+}
+
+/** "Answer" was pressed on the call's notification of a closed phone (Android: tamtim://chat/<id>?open=call). */
+let answerFor: { circle: number; until: number } | null = null;
+/** Answer this chat's call: now if it is already ringing here, else the moment it reaches the app (it was just opened). */
+export function answerWhenRings(circle: number) {
+  if (state.phase === 'incoming' && state.circle === circle) { void acceptCall(); return; }
+  answerFor = { circle, until: Date.now() + 30_000 };
 }
 
 /** Answer the call that is ringing on this phone. */
@@ -278,18 +312,26 @@ export async function acceptCall() {
   if (!p) { mic?.getTracks().forEach(tr => tr.stop()); void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish('failed'); return; }
   if (current().call !== call || current().phase !== 'connecting') { mic?.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // they hung up meanwhile
   local = mic; pc = p;
-  if (key) { agoraKey = key; viaAgora = true; try { Voip?.setAgora(true); } catch { /* not on this build */ } }
+  // Over Agora the voice is switched on now, alongside the direct connection's steps below, not after them.
+  if (key) { agoraKey = key; void enterAgora(call, key); }
   else mic!.getTracks().forEach(tr => p.addTrack(tr, mic!));
   incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
-  await p.setRemoteDescription({ type: 'offer', sdp: offerSdp } as never);
-  remoteSet = true;
-  await flushIce();
-  const ans = await p.createAnswer();
-  await p.setLocalDescription(ans);
+  // The caller can hang up (or the ring can run out) at any of these steps: the connection is then closed under them and
+  // each would throw "called when PeerConnection is closed". That is the call ending, not an error to show.
+  let ans: Awaited<ReturnType<typeof p.createAnswer>>;
+  try {
+    await p.setRemoteDescription({ type: 'offer', sdp: offerSdp } as never);
+    remoteSet = true;
+    await flushIce();
+    ans = await p.createAnswer();
+    await p.setLocalDescription(ans);
+  } catch {
+    if (current().call === call && current().phase === 'connecting') { void sendFrame({ t: 'call_end', call }); finish('failed'); }
+    return;
+  }
   if (current().call !== call) return;
   await sendFrame({ t: 'call_answer', call, sdp: key ? withAgora(ans.sdp ?? '', '1') : ans.sdp ?? '' });
   guardConnect(call);
-  if (key && current().call === call) await enterAgora(call, key);
 }
 export function declineCall() {
   if (state.phase !== 'incoming' || !state.call) return;
@@ -322,7 +364,15 @@ async function onEvent(e: Record<string, any>) {
     const kit = onCallKit(e.call);
     set({ ...IDLE, phase: 'incoming', call: e.call, circle: e.circle, peer: { id: e.from?.id, name: e.from?.name ?? '', avatarAt: e.from?.avatarAt ?? null },
       minimized: AppState.currentState === 'active', viaCallKit: kit });
+    // Answered already on the notification that opened the app: no second tap, as WhatsApp.
+    if (answerFor && answerFor.circle === e.circle && Date.now() < answerFor.until) { answerFor = null; void acceptCall(); return; }
+    answerFor = null;
     if (!kit) incall?.startRingtone('_DEFAULT_');   // CallKit rings by itself
+    // Ready before the answer: the direct connection's servers, and (over Agora) the channel, joined without sound.
+    void ice();
+    const offered = agoraIn(offerSdp);
+    // (iPhone only: there Agora can be told to leave the ringing sound alone; on Android joining could quieten the ringtone.)
+    if (Platform.OS === 'ios' && offered && offered !== '1') { const call = String(e.call); void agoraOn().then(on => { if (on && state.call === call && state.phase === 'incoming') preJoin(call, offered, false); }); }
     else if (kitAnswered.has(e.call) || Voip?.getCalls().some(c => c.call === e.call && c.answered)) { kitAnswered.delete(e.call); void acceptCall(); }
     return;
   }
@@ -338,6 +388,7 @@ async function onEvent(e: Record<string, any>) {
     guardConnect(call);
     const useAgora = !!agoraKey && agoraIn(e.sdp) === '1';
     if (useAgora) void enterAgora(call, agoraKey);   // Agora it is: the WebRTC connection carries no voice
+    else { const x = early; early = null; void x?.sess.then(s => s?.leave()); }   // they have no Agora: leave the channel joined while it rang
     await p.setRemoteDescription({ type: 'answer', sdp: e.sdp } as never).catch(() => { if (!viaAgora) hangUp('failed'); });
     remoteSet = true;
     await flushIce();
@@ -570,10 +621,28 @@ export function CallScreen() {
 }
 
 /** Rung while using the app: the iPhone's call banner at the top (WhatsApp through CallKit). A tap on it opens the call. */
+// The banner drops in from just above the screen's top edge and settles, as the iPhone's own call banner: a short, even
+// glide with no bounce. (The stock slide starts a whole screen away and sprang past its place, so it flew in and wobbled.)
+const BANNER_DROP = 170;
+const bannerIn = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ translateY: -BANNER_DROP }] },
+    animations: { opacity: withTiming(1, { duration: 160 }), transform: [{ translateY: withTiming(0, { duration: 340, easing: REasing.out(REasing.cubic) }) }] },
+  };
+};
+const bannerOut = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
+    animations: { opacity: withTiming(0, { duration: 200 }), transform: [{ translateY: withTiming(-BANNER_DROP, { duration: 220, easing: REasing.in(REasing.cubic) }) }] },
+  };
+};
+
 export function IncomingBanner({ title, sub, onOpen, onAccept, onDecline }: { title: string; sub?: string; onOpen: () => void; onAccept: () => void; onDecline: () => void }) {
   const inset = useScreenInsets();
   return (
-    <Reanimated.View entering={SlideInUp.springify().damping(18)} exiting={SlideOutUp.duration(220)} pointerEvents="box-none"
+    <Reanimated.View entering={bannerIn} exiting={bannerOut} pointerEvents="box-none"
       style={{ position: 'absolute', top: inset.top + 4, left: 10, right: 10, zIndex: 1000 }}>
       <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${sub ?? t.clAppAudio}, ${title}`}
         style={{ flexDirection: 'row', alignItems: 'center', minHeight: 92, paddingStart: 20, paddingEnd: 14, borderRadius: 26, overflow: 'hidden', backgroundColor: '#3c3c3ef2',

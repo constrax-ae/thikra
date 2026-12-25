@@ -2,10 +2,13 @@
 // face and name, then everything it holds: its chat, its sealed letters, its archive and its people. Laid out as
 // WhatsApp's community page: a big picture and name, a row of quick actions, then grouped rows.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, avatarSource, mediaSource, type Chat, type CircleDetail } from './api';
+import { ApiError, api, avatarSource, mediaSource, setGroupPhoto, type Chat, type CircleDetail } from './api';
+import { toast } from './feedback';
+import { preparePhoto } from './media';
 import { cachedChat, loadChat } from './chatCache';
 import { live } from './live';
 import { goBack, openChat, openSealed } from './nav';
@@ -19,6 +22,39 @@ import { Avatar, EmptyState, Muted, PageBar, Txt } from './ui';
 import { space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
+
+/** Choose a picture for the family from the phone's photos (cut square), and set it. Tells `done` once it is saved. */
+function useFamilyPhoto(circleId: number, done: () => void) {
+  const [busy, setBusy] = useState(false);
+  async function pick() {
+    if (busy) return;
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9, allowsEditing: true, aspect: [1, 1],
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible });
+    const a = r.canceled ? null : r.assets[0];
+    if (!a) return;
+    setBusy(true);
+    try {
+      // Shrunk and re-drawn on the phone like any photo sent (no location inside).
+      const ready = await preparePhoto({ uri: a.uri, name: 'family.jpg', type: a.mimeType ?? 'image/jpeg', isVideo: false, w: a.width, h: a.height }, 'standard');
+      await setGroupPhoto(circleId, ready);
+      done();
+    } catch (e) { toast(e instanceof ApiError && e.code === 'forbidden' ? t.managersOnly : t.failed); }
+    finally { setBusy(false); }
+  }
+  return { busy, pick };
+}
+
+/** The small camera on a family's picture: change the picture (or add the first one) right there. */
+function PhotoBadge({ size, ring, busy, onPress }: { size: number; ring: string; busy: boolean; onPress: () => void }) {
+  const p = usePalette();
+  return (
+    <Pressable onPress={onPress} disabled={busy} accessibilityRole="button" accessibilityLabel={t.changePhoto} hitSlop={10}
+      style={({ pressed }) => ({ position: 'absolute', bottom: -2, end: -2, width: size, height: size, borderRadius: size / 2, backgroundColor: p.brand, borderWidth: 2.5, borderColor: ring,
+        alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
+      {busy ? <ActivityIndicator size="small" color="#fff" /> : <Icon name="camera" size={Math.round(size * 0.48)} color="#fff" />}
+    </Pressable>
+  );
+}
 
 export function FamilyPage({ id }: { id: number }) {
   const p = usePalette();
@@ -64,6 +100,9 @@ export function FamilyPage({ id }: { id: number }) {
   const members = detail?.members ?? [];
   const count = detail ? members.length : c?.members ?? 0;
   const manager = detail?.role === 'owner' || detail?.role === 'admin';
+  // Who may change the picture: the same people as in the chat's info (managers, or everyone when the family allows it).
+  const canPhoto = !!detail && (manager || detail.editPolicy === 'all');
+  const face = useFamilyPhoto(id, () => { void load(); });
   const canInvite = !!detail && (manager || detail.invitePolicy === 'members');
   const agentOn = !!(detail ? detail.agentActive : c?.agentActive);
   // People: me first, then the owner and admins, then everyone else by name (WhatsApp's group info order).
@@ -84,7 +123,10 @@ export function FamilyPage({ id }: { id: number }) {
 
         {/* The family's face and name. */}
         <View style={{ alignItems: 'center', gap: 4, paddingTop: space.sm }}>
-          <Avatar name={name || '·'} kind="circle" size={104} photo={photoId ? mediaSource(`/api/media/${photoId}`) : undefined} />
+          <View>
+            <Avatar name={name || '·'} kind="circle" size={104} photo={photoId ? mediaSource(`/api/media/${photoId}`) : undefined} />
+            {canPhoto && <PhotoBadge size={34} ring={p.inset} busy={face.busy} onPress={() => { void face.pick(); }} />}
+          </View>
           <Txt weight="heavy" accessibilityRole="header" numberOfLines={2} style={{ fontSize: 26, lineHeight: 32, textAlign: 'center', marginTop: space.sm }}>{name}</Txt>
           <Muted style={{ fontSize: 15 }}>{`${t.tabFamily} · ${count === 1 ? t.oneMember : t.famMembers.replace('{n}', String(count))}`}</Muted>
         </View>
@@ -211,16 +253,21 @@ export function FamilyCard({ c, onOpen }: { c: Chat; onOpen: () => void }) {
   const p = usePalette();
   const me = useMe();
   const [people, setPeople] = useState(() => peopleSeen.get(c.id) ?? []);
+  // From the family's own record: whether I may change its picture, and the picture once I have (the list brings it later).
+  const [canPhoto, setCanPhoto] = useState(c.role === 'owner' || c.role === 'admin');
+  const [newPhoto, setNewPhoto] = useState<number | null>(null);
+  const face = useFamilyPhoto(c.id, () => { api<CircleDetail>(`/circles/${c.id}`).then(d => { if (d.photo) setNewPhoto(d.photo); }).catch(() => {}); });
   useEffect(() => {
     let on = true;
     api<CircleDetail>(`/circles/${c.id}`).then(d => {
       const list = [...d.members].sort((a, b) => (a.id === me?.id ? 1 : b.id === me?.id ? -1 : 0));
       peopleSeen.set(c.id, list);
-      if (on) setPeople(list);
+      if (on) { setPeople(list); setCanPhoto(d.role === 'owner' || d.role === 'admin' || d.editPolicy === 'all'); }
     }).catch(() => {});
     return () => { on = false; };
   }, [c.id, c.lastAt, me?.id]);
-  const photo = c.photo ? mediaSource(`/api/media/${c.photo}`) : undefined;
+  const photoId = newPhoto ?? c.photo;
+  const photo = photoId ? mediaSource(`/api/media/${photoId}`) : undefined;
   const count = people.length || c.members || 0;
   const faces = people.slice(0, 4);
   const unread = c.unread || 0;
@@ -250,6 +297,7 @@ export function FamilyCard({ c, onOpen }: { c: Chat; onOpen: () => void }) {
       {/* The face, over the banner's edge, ringed in the card's colour. */}
       <View style={{ position: 'absolute', top: 54, start: 16, borderRadius: 40, borderWidth: 4, borderColor: p.card, backgroundColor: p.card }}>
         <Avatar name={c.name} kind="circle" size={68} photo={photo} />
+        {canPhoto && <PhotoBadge size={28} ring={p.card} busy={face.busy} onPress={() => { void face.pick(); }} />}
       </View>
       <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, gap: 10 }}>
         {/* Name and time, beside the face; the faces of its people on the right. */}

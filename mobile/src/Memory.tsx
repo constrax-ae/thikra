@@ -8,6 +8,7 @@ import { TAB_SPACE } from './Tabs';
 import { savedChats } from './chatCache';
 
 import { useSession } from './session';
+import { KeepPhotosRow } from './MemoryUi';
 
 const MEM_KEY = 'thekra.memory';
 /** The memory list saved for this person (an older copy saved without its owner is not used). */
@@ -145,6 +146,10 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
         </Pressable>
       )}
 
+      {/* Each person's own choice (event-memory phase 4): their photos stay with a memory after they delete the message.
+          On the Family tab it sits under the families, as the tab no longer holds the memory timeline. */}
+      {families && circles.length > 0 && <KeepPhotosRow />}
+
       {memory && (families ? (
         <View style={{ gap: 2 }}>
           <Txt weight="bold" accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30 }}>{t.memoryTitle}</Txt>
@@ -158,6 +163,8 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
           <Summary entries={list} />
         </View>
       )}
+
+      {memory && !families && circles.length > 0 && <KeepPhotosRow />}
 
       {memory && offline && (
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -183,7 +190,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
 }
 
 const CAT_ICON: Record<string, IconName> = {
-  birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
+  birthday: 'heart', birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
   health: 'shield', passing: 'memory', family_news: 'chats', other: 'sparkle',
 };
 

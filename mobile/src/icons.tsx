@@ -20,7 +20,7 @@ export type IconName =
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
   | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
   | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'chevron-up' | 'message'
-  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors';
+  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors' | 'text';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   // Calls (TAM-08), drawn as Apple's phone.fill, phone.down.fill, speaker.wave.2.fill, mic.fill and mic.slash.fill that
@@ -142,6 +142,7 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   album: <><Rect x="3.5" y="3.5" width="17" height="17" rx="2.5" /><Circle cx="9" cy="9" r="1.8" /><Path d="m20.5 15-4.5-4.5-9 9" /></>,
   x: <Path d="M6 6l12 12M18 6 6 18" />,
   copy: <><Rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" /><Path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5" /></>,
+  text: <><Path d="M5 7.5V5h14v2.5" /><Path d="M12 5v14" /><Path d="M9 19h6" /></>,
   pen: <><Path d="M15.5 4.5 19.5 8.5 8.5 19.5H4.5v-4z" /><Path d="m13 7 4 4" /></>,
   cake: <><Path d="M4.5 20.5h15v-6a2 2 0 0 0-2-2h-11a2 2 0 0 0-2 2z" /><Path d="M4.5 16c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 1.5-.5 1.5-.5" /><Path d="M12 12.5V9" /><Path d="M12 6.5c-.8-.6-.8-1.6 0-3 .8 1.4.8 2.4 0 3z" /></>,
   'star-fill': <Path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill={c} />,

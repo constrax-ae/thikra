@@ -3,12 +3,13 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, type CircleDetail } from './api';
-import { iso, t, ltr } from './i18n';
+import { countText, iso, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { Avatar, Badge, Button, Card, ListRow, Muted, Row, Sheet, Txt } from './ui';
 import { askConfirm } from './feedback';
 import { font, radius, space, usePalette } from './theme';
 import { fmtBytes, PlansScreen } from './Plans';
+import { FamilyLinks, MemorySuggestions } from './MemoryUi';
 
 // A family circle's extras, the phone's version of web/src/CircleView.tsx: the "On this day" banner,
 // the family record (the people in the family), storage, and turning a group into a circle.
@@ -56,7 +57,7 @@ export function TodayBanner({ circleId, onOpenArchive }: { circleId: number; onO
 
 // ---- The family record ---------------------------------------------------------------------
 
-interface Person { id: number; name: string; userId: number | null; relation: string | null; birthDate: string | null; deathDate: string | null }
+interface Person { id: number; name: string; userId: number | null; relation: string | null; birthDate: string | null; deathDate: string | null; parents?: number[]; spouses?: number[]; memories?: number }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -67,27 +68,32 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
   const p = usePalette();
   const [people, setPeople] = useState<Person[]>([]);
   const [editing, setEditing] = useState<Person | 'new' | null>(null);
-  const [f, setF] = useState({ name: '', relation: '', birthDate: '', deathDate: '' });
+  const blank = { name: '', relation: '', birthDate: '', deathDate: '', parents: [] as number[], spouses: [] as number[] };
+  const [f, setF] = useState(blank);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // After saving someone whose name appears in memories not linked to them: offer to link them (event-memory phase 2).
+  const [suggestFor, setSuggestFor] = useState<number | null>(null);
   const load = () => api<Person[]>(`/circles/${circle.id}/persons`).then(setPeople).catch(() => {});
   useEffect(() => { void load(); }, [circle.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const open = (x: Person | 'new') => {
     setEditing(x); setError('');
-    setF(x === 'new' ? { name: '', relation: '', birthDate: '', deathDate: '' } : { name: x.name, relation: x.relation ?? '', birthDate: x.birthDate ?? '', deathDate: x.deathDate ?? '' });
+    setF(x === 'new' ? blank : { name: x.name, relation: x.relation ?? '', birthDate: x.birthDate ?? '', deathDate: x.deathDate ?? '', parents: x.parents ?? [], spouses: x.spouses ?? [] });
   };
   const datesOk = (!f.birthDate || DATE.test(f.birthDate)) && (!f.deathDate || DATE.test(f.deathDate));
   async function save() {
     if (!f.name.trim() || !datesOk) return;
     setBusy(true); setError('');
-    const body = { name: f.name.trim(), relation: f.relation.trim(), birthDate: f.birthDate || null, deathDate: f.deathDate || null };
+    const body = { name: f.name.trim(), relation: f.relation.trim(), birthDate: f.birthDate || null, deathDate: f.deathDate || null, parents: f.parents, spouses: f.spouses };
     try {
-      if (editing === 'new') await api(`/circles/${circle.id}/persons`, { body });
-      else if (editing) await api(`/persons/${editing.id}`, { method: 'PATCH', body });
+      const r = editing === 'new' ? await api<{ id: number; suggestions?: number }>(`/circles/${circle.id}/persons`, { body })
+        : editing ? { id: editing.id, ...(await api<{ suggestions?: number }>(`/persons/${editing.id}`, { method: 'PATCH', body })) } : null;
       setEditing(null); await load();
+      if (r?.suggestions) setSuggestFor(r.id);
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   }
   const years = (x: Person) => [x.birthDate?.slice(0, 4), x.deathDate?.slice(0, 4)].filter(Boolean).join(' – ');
+  const nameOf = (id: number) => people.find(y => y.id === id)?.name ?? '';
   const input = { height: 48, borderRadius: 12, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill };
 
   return (
@@ -103,11 +109,14 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
           <View style={{ opacity: x.deathDate ? 0.55 : 1 }}><Avatar name={x.name} size={40} /></View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt weight="medium" numberOfLines={1}>{x.name}{x.deathDate ? <Text style={{ fontSize: 12, color: p.muted }}>{`  · ${t.personDeceased}`}</Text> : null}</Txt>
-            {!!(x.relation || years(x) || x.userId) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[x.relation, years(x), x.userId ? t.linkedAccount : ''].filter(Boolean).join(' · ')}</Muted>}
+            {!!(x.relation || years(x) || x.userId || x.memories) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[x.relation ? iso(x.relation) : '', years(x), x.userId ? t.linkedAccount : '', x.memories ? countText(x.memories, t.mem.memoriesN) : ''].filter(Boolean).join(' · ')}</Muted>}
+            {(!!x.parents?.length || !!x.spouses?.length) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[
+              x.parents?.length ? `${t.mem.parents}: ${iso(x.parents.map(nameOf).join(', '))}` : '', x.spouses?.length ? `${t.mem.spouse}: ${iso(x.spouses.map(nameOf).join(', '))}` : ''].filter(Boolean).join(' · ')}</Muted>}
           </View>
           {manager && <Icon name="pen" size={15} color={p.muted} />}
         </Pressable>
       ))}
+      {manager && suggestFor !== null && <MemorySuggestions personId={suggestFor} onDone={() => { setSuggestFor(null); void load(); }} />}
       {manager && (
         <View style={{ borderTopWidth: people.length ? StyleSheet.hairlineWidth : 0, borderTopColor: p.line }}>
           <Row icon="plus-circle" action label={t.addPerson} onPress={() => open('new')} />
@@ -124,6 +133,7 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
           <Muted style={{ fontSize: 12 }}>{t.personDeath}</Muted>
           <TextInput style={[input, { writingDirection: 'ltr', textAlign: 'left' }]} value={f.deathDate} onChangeText={v => setF({ ...f, deathDate: v.trim() })} placeholder="YYYY-MM-DD"
             placeholderTextColor={p.muted} keyboardType="numbers-and-punctuation" maxLength={10} />
+          <FamilyLinks self={editing === 'new' || editing === null ? null : editing.id} people={people} parents={f.parents} spouses={f.spouses} onChange={v => setF({ ...f, ...v })} />
           {!!error && <Txt size="small" color="danger">{error}</Txt>}
           <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
             <Button label={t.cancel} kind="ghost" onPress={() => setEditing(null)} disabled={busy} style={{ flex: 1 }} />

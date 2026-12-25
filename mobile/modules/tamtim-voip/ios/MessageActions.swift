@@ -66,12 +66,14 @@ final class MessageActions: NSObject, NotificationDelegate {
     } else {
       path = "/api/push/act/read"
     }
-    send(api + path, body: body, circle: circle)
+    // A reply that could not go is said so, as WhatsApp does, on a notification that opens the chat.
+    let failed: (() -> Void)? = id == Self.reply ? { Self.notSent(response.notification.request.content) } : nil
+    send(api + path, body: body, circle: circle, failed: failed)
     return true
   }
 
   /// Posts, keeping the app awake until the server answers (iOS gives a closed app a few seconds), then tidies up.
-  private func send(_ url: String, body: [String: Any], circle: Int, attempt: Int = 0) {
+  private func send(_ url: String, body: [String: Any], circle: Int, attempt: Int = 0, failed: (() -> Void)? = nil) {
     guard let u = URL(string: url) else { return }
     var req = URLRequest(url: u, timeoutInterval: 20)
     req.httpMethod = "POST"
@@ -84,13 +86,26 @@ final class MessageActions: NSObject, NotificationDelegate {
       let status = (res as? HTTPURLResponse)?.statusCode ?? 0
       if status == 0 && attempt < 2 {
         // No network for a moment: try again shortly, as WhatsApp keeps a reply until it goes.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { self.send(url, body: body, circle: circle, attempt: attempt + 1) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { self.send(url, body: body, circle: circle, attempt: attempt + 1, failed: failed) }
       } else if (200..<300).contains(status) {
         let unread = (try? JSONSerialization.jsonObject(with: data ?? Data())) .flatMap { ($0 as? [String: Any])?["unread"] as? Int }
         Self.clear(circle: circle, unread: unread)
+      } else {
+        failed?()
       }
       DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task) }
     }.resume()
+  }
+
+  private static func notSent(_ from: UNNotificationContent) {
+    let w = UserDefaults.standard.dictionary(forKey: wordsKey) as? [String: String] ?? [:]
+    let c = UNMutableNotificationContent()
+    c.title = from.title
+    c.body = w["notSent"] ?? "Message not sent. Tap to open the chat."
+    c.threadIdentifier = from.threadIdentifier
+    c.userInfo = from.userInfo   // the same chat: a tap opens it
+    c.sound = .default
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "notsent-\(UUID().uuidString)", content: c, trigger: nil))
   }
 
   /// Removes a chat's notifications (WhatsApp clears them once the chat is read) and sets the icon to what is still unread.

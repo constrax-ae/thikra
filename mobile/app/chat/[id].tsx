@@ -3,6 +3,7 @@ import { Platform, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Chat } from '../../src/api';
+import { answerWhenRings } from '../../src/calls';
 import { ChatScreen } from '../../src/ChatScreen';
 import { ChatFace } from '../../src/Chats';
 import { LockGate } from '../../src/ChatLockUi';
@@ -25,8 +26,10 @@ export default function ChatRoute() {
   const me = useMe();
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const { id: raw, m: focus } = useLocalSearchParams<{ id: string; m?: string }>();
+  const { id: raw, m: focus, open } = useLocalSearchParams<{ id: string; m?: string; open?: string }>();
   const id = Number(raw);
+  // Opened by Answer on a call's notification: the call is answered, not only shown.
+  useEffect(() => { if (open === 'call' && Number.isInteger(id) && id > 0) answerWhenRings(id); }, [open, id]);
   const [chat, setChat] = useState<Chat | null | undefined>(() => cachedChat(id));
   useEffect(() => {
     if (!Number.isInteger(id) || id <= 0) { setChat(null); return; }

@@ -3,7 +3,7 @@
 // it is painted into the picture itself, so nothing underneath is left in the file. Boxes and lines are fractions of the
 // picture (core/edit.ts), so what was marked on the small preview lands in the same place on the full photo.
 import { File, Paths } from 'expo-file-system';
-import { FilterMode, ImageFormat, MipmapMode, Skia, StrokeCap, StrokeJoin, PaintStyle, TileMode, type SkShader } from '@shopify/react-native-skia';
+import { FilterMode, FontWeight, ImageFormat, MipmapMode, Skia, StrokeCap, StrokeJoin, PaintStyle, TextAlign, TileMode, type SkShader } from '@shopify/react-native-skia';
 import { boxPixels, mosaicStep, type Box, type Stroke } from '../../core/edit';
 
 export interface Edits { hides: Box[]; strokes: Stroke[] }
@@ -69,6 +69,38 @@ export async function applyEdits(uri: string, edits: Edits | undefined, quality 
   const out = new File(Paths.cache, `edited-${Date.now()}.jpg`);
   out.create();
   out.write(jpeg);
+  return { uri: out.uri, w: W, h: H };
+}
+
+/** The widest a line of words on a photo may be, as a fraction of the photo's width (the preview wraps at the same). */
+export const TEXT_WIDTH = 0.9;
+export interface PhotoWords { text: string; /** The words' middle, as fractions of the photo. */ x: number; y: number; /** Letter height, a fraction of the shorter side. */ size: number; colour: string }
+
+/** The photo at `uri` with these words painted in: the phone's own bold letters (so Arabic joins and reads right to left),
+ *  centred on the point given, wrapped at TEXT_WIDTH, with a soft shadow so they read on any photo. A new JPEG file. */
+export async function addText(uri: string, words: PhotoWords, quality = 0.92): Promise<{ uri: string; w: number; h: number } | null> {
+  if (!words.text.trim()) return null;
+  const bytes = await new File(uri).bytes();
+  const img = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
+  if (!img) return null;
+  const W = img.width(), H = img.height();
+  const surface = Skia.Surface.MakeOffscreen(W, H);
+  if (!surface) return null;
+  const canvas = surface.getCanvas();
+  canvas.drawImage(img, 0, 0);
+  const px = words.size * Math.min(W, H);
+  const para = Skia.ParagraphBuilder.Make({ textAlign: TextAlign.Center })
+    .pushStyle({ color: Skia.Color(words.colour), fontSize: px, heightMultiplier: 1.25, fontStyle: { weight: FontWeight.Bold },
+      shadows: [{ color: Skia.Color('rgba(0,0,0,0.55)'), offset: { x: 0, y: px * 0.04 }, blurRadius: px * 0.12 }] })
+    .addText(words.text.trim())
+    .build();
+  const lineW = W * TEXT_WIDTH;
+  para.layout(lineW);
+  para.paint(canvas, words.x * W - lineW / 2, words.y * H - para.getHeight() / 2);
+  surface.flush();
+  const out = new File(Paths.cache, `worded-${Date.now()}.jpg`);
+  out.create();
+  out.write(surface.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, Math.round(quality * 100)));
   return { uri: out.uri, w: W, h: H };
 }
 

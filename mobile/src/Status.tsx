@@ -25,13 +25,13 @@ import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
 import { canTrim, trimVideo } from './videoTrim';
-import { isRtl, locale, t } from './i18n';
+import { iso, isRtl, locale, t } from './i18n';
 import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
 import { hasCamera } from './Attach';
 import { Avatar, Chip, DropMenu, Muted, Sheet, SheetRow, Txt } from './ui';
-import { MuteSheet, OwnStatusPanel, StatusPrivacy, VoiceStatusRecorder, VoiceStatusView, useScreenInsets } from './StatusExtras';
+import { MuteSheet, OwnStatusPanel, PeoplePicker, StatusPrivacy, VoiceStatusRecorder, type PrivPerson, VoiceStatusView, useScreenInsets } from './StatusExtras';
 import { NATIVE_DRIVER, elevation, font, space, usePalette } from './theme';
 
 const droid = Platform.OS === 'android';
@@ -47,6 +47,7 @@ export interface StatusItem {
   id: number; kind: 'text' | 'image' | 'video' | 'voice'; body: string | null; bg: string | null; width: number | null; height: number | null;
   durationMs: number | null; createdAt: string; expiresAt: string; audience: Audience; viewed?: boolean; views?: number;
   /** Mine: how many liked it. Someone else's: whether I did. */ likes?: number; liked?: boolean;
+  /** The people it @mentions (TAM-10): each was told by a notification. */ mentions?: number[];
 }
 export interface StatusPerson { user: { id: number; name: string; avatarAt: string | null }; family: boolean; friend: boolean; /** Their updates are muted ("Muted updates"). */ muted?: boolean; items: StatusItem[]; unseen: number; lastAt: string }
 interface Feed { mine: StatusItem[]; feed: StatusPerson[] }
@@ -446,6 +447,12 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const [bg, setBg] = useState(() => BG_KEYS[Math.floor(Math.random() * BG_KEYS.length)]);
   const [audience, setAudience] = useState<Audience>(savedAudience);
   const [choosing, setChoosing] = useState(false);
+  // The people this status @mentions, as on the web: each is told by a notification. Twenty at most, the server's limit.
+  const [mentions, setMentions] = useState<PrivPerson[]>([]);
+  const [mentioning, setMentioning] = useState(false);
+  const mentionIds = mentions.map(m => m.id);
+  // Back from choosing people, a text status gets its keyboard again (the picker took it away).
+  const backToWords = () => { if (start.kind === 'text') setTimeout(() => statusBox.current?.focus(), 250); };
   const [busy, setBusy] = useState(false);
   // Several photos or videos: one at a time on screen, each with its own caption, all posted together.
   const [items, setItems] = useState<Media[]>(() => (start.kind === 'media' ? [start.media, ...(start.more ?? [])] : []));
@@ -499,13 +506,14 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
           const cap = (captions[i] ?? '').trim();
           if (cap) form.append('caption', cap);
           form.append('audience', audience);
+          if (mentionIds.length) form.append('mentions', JSON.stringify(mentionIds));
           if (m.w) form.append('width', String(m.w));
           if (m.h) form.append('height', String(m.h));
           if (m.durationMs) form.append('duration_ms', String(Math.round(m.durationMs)));
           await apiForm('/status/media', form);
         }
       } else {
-        await api('/status', { body: { kind: 'text', body: text.trim(), bg, audience } });
+        await api('/status', { body: { kind: 'text', body: text.trim(), bg, audience, mentions: mentionIds } });
       }
       onPosted();
     } catch { toast(t.failed); } finally { setBusy(false); }
@@ -521,13 +529,18 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
   const size = text.length < 40 ? 34 : text.length < 120 ? 27 : 21;
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (choosing ? setChoosing(false) : onClose())} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={() => (mentioning ? setMentioning(false) : choosing ? setChoosing(false) : onClose())} statusBarTranslucent navigationBarTranslucent>
       {/* White clock and battery over the photo or the colour. */}
       <StatusBar style="light" />
       <Shell style={{ flex: 1, backgroundColor: media ? '#000' : BACKGROUNDS[bg] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: inset.top + space.sm, paddingHorizontal: space.lg }}>
           <TopBtn icon="x" label={t.close} onPress={onClose} />
           <View style={{ flex: 1 }} />
+          {/* "@": choose people to mention. Lit once someone is chosen. */}
+          <Pressable onPress={() => { Keyboard.dismiss(); setMentioning(true); }} accessibilityRole="button" accessibilityLabel={t.stMention} accessibilityState={{ selected: mentions.length > 0 }} hitSlop={8}
+            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, backgroundColor: mentions.length ? '#ffffff40' : '#00000040', alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+            <Text style={{ color: '#fff', fontSize: 20, lineHeight: 24, ...font.bold }}>@</Text>
+          </Pressable>
           {!!media?.isVideo && canTrim() && <TopBtn icon="scissors" label={t.trimVideo} onPress={() => { void trimCur(); }} />}
           {!media && !recording && <TopBtn icon="palette" label={t.stBg} onPress={() => setBg(BG_KEYS[(BG_KEYS.indexOf(bg) + 1) % BG_KEYS.length])} />}
         </View>
@@ -538,7 +551,7 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
             {media.isVideo ? <PreviewVideo key={media.uri} uri={media.uri} /> : <Image source={{ uri: media.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />}
           </Pressable>
         ) : recording ? (
-          <VoiceStatusRecorder bg={bg} audience={audience} onCancel={() => setRecording(false)} onPosted={onPosted} />
+          <VoiceStatusRecorder bg={bg} audience={audience} mentions={mentionIds} onCancel={() => setRecording(false)} onPosted={onPosted} />
         ) : (
           <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.xl }}>
             {/* Empty: the caret stands just before the words "Type a status", as in WhatsApp, instead of in the middle of
@@ -553,6 +566,17 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
         )}
 
         <Reanimated.View style={[{ paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: restPad, gap: space.sm }, barRise]}>
+          {mentions.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6 }}>
+              {mentions.map(m => (
+                <Pressable key={m.id} onPress={() => setMentions(l => l.filter(x => x.id !== m.id))} accessibilityRole="button" accessibilityLabel={`${t.deleteWord}: ${m.name}`}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 30, paddingHorizontal: 12, borderRadius: 15, backgroundColor: '#0000004d' }}>
+                  <Text style={{ color: '#fff', fontSize: 14, ...font.medium }}>@{iso(m.name)}</Text>
+                  <Icon name="x" size={11} color="#ffffffcc" />
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           {/* Who sees it, then (as WhatsApp's caption bar) the caption with the send button beside it. On words on a
               colour there is no caption: the pill and the send button share the row. */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
@@ -614,6 +638,7 @@ function Composer({ start, onClose, onPosted }: { start: { kind: 'text' } | { ki
           </Pressable>
         ))}
       </Sheet>
+      {mentioning && <PeoplePicker title={t.stMention} chosen={mentions} onCancel={() => { setMentioning(false); backToWords(); }} onDone={list => { setMentions(list.slice(0, 20)); setMentioning(false); backToWords(); }} />}
     </Modal>
   );
 }
@@ -643,6 +668,13 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
   const firstUnseen = (i: number) => Math.max(0, people[i]?.items.findIndex(x => !x.viewed) ?? 0);
   const [at, setAt] = useState(() => (mine ? 0 : firstUnseen(start)));
   const [paused, setPaused] = useState(false);
+  // The names behind the @mentions, asked for once and only when some status here mentions someone.
+  const [names, setNames] = useState<Map<number, string>>(() => new Map());
+  const anyMention = people.some(x => x.items.some(i => i.mentions?.length));
+  useEffect(() => {
+    if (!anyMention) return;
+    api<Array<{ id: number; name: string }>>('/people').then(r => setNames(new Map(r.map(x => [x.id, x.name])))).catch(() => {});
+  }, [anyMention]);
   const [viewers, setViewers] = useState<null | Array<{ id: number; name: string; avatarAt: string | null; viewedAt: string; liked?: boolean }>>(null);
   // The reply bar rides on the keyboard.
   const [kbGap, setKbGap] = useState(0);
@@ -843,6 +875,16 @@ function Viewer({ people, start, mine, meId, onClose, onChanged }: { people: Sta
           {item.kind !== 'text' && !!item.body && (
             <View style={{ backgroundColor: '#00000080', borderRadius: 14, paddingHorizontal: space.md, paddingVertical: space.sm }}>
               <Text style={{ color: '#fff', fontSize: 16, lineHeight: 22, textAlign: 'center', ...font.regular }}>{item.body}</Text>
+            </View>
+          )}
+          {/* The people it mentions; my own name stands out. */}
+          {!!item.mentions?.length && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+              {item.mentions.map(id => (
+                <View key={id} style={{ height: 30, paddingHorizontal: 12, borderRadius: 15, justifyContent: 'center', backgroundColor: id === meId ? '#1daa61' : '#00000080' }}>
+                  <Text style={{ color: '#fff', fontSize: 14, ...font.medium }}>@{id === meId ? t.tabYou : iso(names.get(id) ?? '…')}</Text>
+                </View>
+              ))}
             </View>
           )}
           {!mine && person.user.id !== meId && (

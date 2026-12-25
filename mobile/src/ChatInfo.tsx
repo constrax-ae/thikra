@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type CircleDetail, type Me, type Member } from './api';
+import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type CircleDetail, type Me, type Member, type Msg } from './api';
 import { openDirect } from './e2ee';
 import { AddMembers } from './Contacts';
 import { ConvertCard, PeoplePanel, StorageCard } from './CircleExtras';
@@ -14,7 +14,7 @@ import { GroupFace, GroupRules } from './Groups';
 import { ReportPage, WallpaperPage } from './ChatOptions';
 import { Viewer, type ViewerItem } from './Viewer';
 import { exportChat } from './exportChat';
-import { MediaAll } from './MediaAll';
+import { LinksList, MediaAll } from './MediaAll';
 import { askConfirm, toast } from './feedback';
 import { iso, isRtl, lang, t } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -49,10 +49,11 @@ export function infoTitle(page: InfoPage, kind: Chat['kind']): string {
     permissions: t.groupPermissions, invite: t.infoInvite, add: t.contacts.addHead, agent: t.agentMode, people: t.peopleTitle, storage: t.rowStorage, report: t.priv.reportHead })[page];
 }
 
-export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onSealed, encMedia }: {
+export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onSealed, encMedia, msgs }: {
   chat: Chat; detail: CircleDetail | null; me: Me; page: InfoPage; setPage: (p: InfoPage) => void; /** Android: told when the big picture scrolls out of sight. */ onPast?: (past: boolean) => void; reload: () => void; presenceLine?: string; blocked?: boolean; onBlock?: () => void; onLock: (lock: boolean) => void;
   onSearch: () => void; onChat: () => void; onSecurity: () => void; onStarred: () => void; onCleared: () => void; onLeft?: () => void; onOpenArchive: () => void; onSealed?: () => void;
   /** An encrypted chat's photos and videos, already decrypted in the open chat: the server's list holds only ciphertext (T24). */ encMedia?: ViewerItem[];
+  /** The chat's loaded messages: the Links tab is read from them, as on the web. */ msgs?: Msg[];
 }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
@@ -259,7 +260,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 
   const pages: Record<InfoPage, () => ReactNode> = {
     home,
-    media: () => (Platform.OS === 'android' && !chat.encrypted ? <MediaAll media={media} /> : <MediaPage chat={chat} media={media} encMedia={encMedia} />),
+    media: () => (Platform.OS === 'android' && !chat.encrypted ? <MediaAll media={media} msgs={msgs} /> : <MediaPage chat={chat} media={media} encMedia={encMedia} msgs={msgs} />),
     notify: () => (
       <>
         <Group note={t.infoNotifNote}><Row icon={prefs.muted ? 'mute' : 'bell'} label={t.infoMute} value={prefs.muted ? t.infoMuted : t.infoNotMuted} onPress={() => (prefs.muted ? void pref({ muted: false }) : setMuting(true))} /></Group>
@@ -357,10 +358,10 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 }
 
 /** What was shared here: photos and videos three to a row, and the documents as a list. */
-function MediaPage({ chat, media, encMedia }: { chat: Chat; media: Media[] | null; encMedia?: ViewerItem[] }) {
+function MediaPage({ chat, media, encMedia, msgs }: { chat: Chat; media: Media[] | null; encMedia?: ViewerItem[]; msgs?: Msg[] }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
-  const [tab, setTab] = useState<'media' | 'files'>('media');
+  const [tab, setTab] = useState<'media' | 'files' | 'links'>('media');
   const [viewing, setViewing] = useState<Media | null>(null);
   const [encViewing, setEncViewing] = useState(-1);
   const w = Math.floor((width - space.lg * 2 - 4) / 3), tile = { width: w, height: w };
@@ -370,8 +371,8 @@ function MediaPage({ chat, media, encMedia }: { chat: Chat; media: Media[] | nul
   const encPhotos = (encMedia ?? []).filter(x => x.att.kind === 'image');
   return (
     <View style={{ gap: space.lg }}>
-      {!chat.encrypted && <Segmented value={tab} onChange={setTab} options={[{ value: 'media', label: t.infoMedia }, { value: 'files', label: t.attachFile }]} />}
-      {chat.encrypted ? (!encMedia?.length ? none : (
+      <Segmented value={tab} onChange={setTab} options={[{ value: 'media', label: t.infoMedia }, ...(chat.encrypted ? [] : [{ value: 'files' as const, label: t.mediaDocs }]), { value: 'links', label: t.mediaLinks }]} />
+      {tab === 'links' ? <LinksList msgs={msgs ?? []} /> : chat.encrypted ? (!encMedia?.length ? none : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 2 }}>
           {encMedia.map(it => <View key={it.att.id} style={tile}><EncTile item={it} onPress={() => { if (it.att.kind === 'image') setEncViewing(encPhotos.findIndex(x => x.att.id === it.att.id)); }} /></View>)}
         </View>

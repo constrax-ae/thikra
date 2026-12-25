@@ -3,7 +3,10 @@
 // too (their name and a file mark). A photo opens the photo viewer, a video plays, a document opens.
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { mediaSource, openFile, type Attachment } from './api';
+import { plainText } from '../../core/format';
+import { splitLinks } from '../../core/links';
+import { mediaSource, openFile, type Attachment, type Msg } from './api';
+import { openWeb } from './browser';
 import { toDate } from './Bubble';
 import { PhotoViewer } from './CircleSettings';
 import { toast } from './feedback';
@@ -19,6 +22,7 @@ export interface MediaItem { id: number; kind: 'image' | 'video' | 'file'; name:
   createdAt?: string; author?: string | null }
 
 type Kind = MediaItem['kind'];
+type Pick = Kind | 'link';
 const DAY = 86_400_000;
 
 /** Which heading an item sits under, by how long ago it was shared. */
@@ -32,10 +36,71 @@ function when(createdAt: string | undefined, now: number): string {
   return fmtDate(d, { month: 'long', year: 'numeric' });
 }
 
-export function MediaAll({ media }: { media: MediaItem[] | null }) {
+export interface LinkItem { key: string; href: string; title: string; messageId: number; createdAt: string }
+
+/** Every link in the chat's loaded messages, newest first, once per message. A link card's title names it when there is one. */
+export function linksOf(msgs: Msg[]): LinkItem[] {
+  const out: LinkItem[] = [];
+  for (const m of msgs) {
+    if (m.deleted || !m.body) continue;
+    const seen = new Set<string>();
+    for (const part of splitLinks(plainText(m.body))) {
+      const href = part.href;
+      if (!href || seen.has(href)) continue;
+      seen.add(href);
+      const c = m.card;
+      out.push({ key: `${m.id}-${href}`, href, messageId: m.id, createdAt: m.createdAt,
+        title: c && typeof c === 'object' && c.type === 'link' && c.url.replace(/\/$/, '') === href.replace(/\/$/, '') ? c.title : '' });
+    }
+  }
+  return out.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
+}
+
+const host = (href: string) => href.replace(/^[a-z]+:\/\//i, '').replace(/^www\./i, '').split(/[/?#]/)[0];
+
+/** The Links tab of a chat's media page: each link with its site, under the same time headings as the media. Tapping opens it. */
+export function LinksList({ msgs, edge }: { msgs: Msg[]; /** Android's page runs to both edges, so the rows bring their own side room. */ edge?: boolean }) {
+  const p = usePalette();
+  const links = useMemo(() => linksOf(msgs), [msgs]);
+  const groups = useMemo(() => {
+    const now = Date.now();
+    const out: Array<{ title: string; items: LinkItem[] }> = [];
+    for (const l of links) {
+      const title = when(l.createdAt, now);
+      const last = out[out.length - 1];
+      if (last && last.title === title) last.items.push(l); else out.push({ title, items: [l] });
+    }
+    return out;
+  }, [links]);
+  if (!links.length) return <Muted style={{ textAlign: 'center', paddingVertical: space.xxl * 2 }}>{t.noLinks}</Muted>;
+  return (
+    <View style={{ paddingHorizontal: edge ? 12 : 0 }}>
+      {groups.map(g => (
+        <View key={g.title}>
+          <Txt style={{ fontSize: 14, letterSpacing: 0.4, textTransform: 'uppercase', color: p.muted, paddingTop: 16, paddingBottom: 8, ...font.medium }}>{g.title}</Txt>
+          <View style={{ gap: 8 }}>
+            {g.items.map(l => (
+              <Pressable key={l.key} onPress={() => { openWeb(l.href).catch(() => toast(t.failed)); }} accessibilityRole="link" accessibilityLabel={l.title || host(l.href)}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: pressed ? p.pressed : p.card })}>
+                <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: p.line, alignItems: 'center', justifyContent: 'center' }}><Icon name="link" size={20} color={p.muted} /></View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Txt numberOfLines={1} style={{ fontSize: 16, ...font.medium }}>{l.title || host(l.href)}</Txt>
+                  {/* An address always reads left to right, in an Arabic app too. */}
+                  <Txt numberOfLines={1} style={{ fontSize: 13, color: p.green, writingDirection: 'ltr', textAlign: 'left' }}>{l.href}</Txt>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function MediaAll({ media, msgs }: { media: MediaItem[] | null; msgs?: Msg[] }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
-  const [only, setOnly] = useState<Kind | null>(null);
+  const [only, setOnly] = useState<Pick | null>(null);
   const [photo, setPhoto] = useState<MediaItem | null>(null);
   const [video, setVideo] = useState<MediaItem | null>(null);
   const gap = 2;
@@ -52,7 +117,7 @@ export function MediaAll({ media }: { media: MediaItem[] | null }) {
     }
     return out;
   }, [media, only]);
-  const chips: Array<[Kind, IconName, string]> = [['image', 'image', t.mediaPhotos], ['video', 'video', t.mediaVideos], ['file', 'file', t.mediaDocs]];
+  const chips: Array<[Pick, IconName, string]> = [['image', 'image', t.mediaPhotos], ['video', 'video', t.mediaVideos], ['file', 'file', t.mediaDocs], ...(msgs ? [['link', 'link', t.mediaLinks] as [Pick, IconName, string]] : [])];
 
   const tile = (m: MediaItem) => (
     <Pressable key={m.id} accessibilityRole={m.kind === 'file' ? 'button' : 'imagebutton'} accessibilityLabel={m.kind === 'file' ? m.name ?? t.attachFile : m.kind === 'video' ? t.attachVideo : t.photo}
@@ -99,8 +164,9 @@ export function MediaAll({ media }: { media: MediaItem[] | null }) {
           );
         })}
       </ScrollView>
-      {media !== null && groups.length === 0 && <Muted style={{ textAlign: 'center', paddingVertical: space.xxl * 2 }}>{t.infoMediaNone}</Muted>}
-      {groups.map(g => (
+      {only === 'link' && <LinksList msgs={msgs ?? []} edge />}
+      {only !== 'link' && media !== null && groups.length === 0 && <Muted style={{ textAlign: 'center', paddingVertical: space.xxl * 2 }}>{t.infoMediaNone}</Muted>}
+      {only !== 'link' && groups.map(g => (
         <View key={g.title}>
           <Txt style={{ fontSize: 14, letterSpacing: 0.4, textTransform: 'uppercase', color: p.muted, paddingHorizontal: 12, paddingTop: 16, paddingBottom: 8, ...font.medium }}>{g.title}</Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap }}>{g.items.map(tile)}</View>

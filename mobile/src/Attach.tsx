@@ -126,8 +126,8 @@ export function PickedTray({ box, ...rest }: { box: PickedBox } & Omit<Parameter
  * What was picked, before it is sent.
  *
  * The web lets you write a caption with an attachment and the phone did not, so a photo
- * arrived with no word about what it is. Everything picked is shown first, with one caption
- * for the batch, and can still be thrown away.
+ * arrived with no word about what it is. Everything picked is shown first, each with its own
+ * caption as on WhatsApp, and can still be thrown away.
  */
 export function AttachTray(
   { circleId, items, replyTo, onClose, onSent, enc = false, onUploading, chatName, onAdd, onRemove }:
@@ -137,7 +137,8 @@ export function AttachTray(
     onUploading?: (u: UploadState | null) => void },
 ) {
   const inset = useSafeAreaInsets();
-  const [caption, setCaption] = useState('');
+  // A caption per item: the box shows the caption of the one on screen.
+  const [captions, setCaptions] = useState<string[]>([]);
   const [once, setOnce] = useState(false);
   // Each photo's turn (degrees) from the Rotate button, and Standard / HD for this send (the last choice is remembered).
   const [turns, setTurns] = useState<number[]>([]);
@@ -151,7 +152,7 @@ export function AttachTray(
   // A fresh tray starts with an empty caption. Clearing it on send is not enough on iOS: closing the keyboard can commit the
   // pending autocorrect text AFTER the field was emptied, and the last caption came back on the next photo.
   const wasOpen = useRef(false);
-  useEffect(() => { const open = items.length > 0; if (open && !wasOpen.current) setCaption(''); wasOpen.current = open; }, [items]);
+  useEffect(() => { const open = items.length > 0; if (open && !wasOpen.current) setCaptions([]); wasOpen.current = open; }, [items]);
 
   // What the tray shows: kept while it slides away, so the count never reads 0 as it closes.
   const [shownBase, setShownBase] = useState(items);
@@ -173,10 +174,26 @@ export function AttachTray(
   // (the photo appears through the live update) and only a failure comes back as a message.
   async function send() {
     if (!items.length) return;
-    const picked = items.map((it, i) => edited[i] ?? it), text = once ? '' : caption, viewOnce = once, rot = turns, cut = crops, q = quality;
+    const all = items.map((it, i) => edited[i] ?? it), caps = items.map((_, i) => (once ? '' : (captions[i] ?? '').trim())), viewOnce = once, q = quality;
+    const rots = turns, cuts = crops;
     Keyboard.dismiss();
-    setCaption('');
+    setCaptions([]);
     onClose();
+    // One caption or none: everything goes as one message, as before. Two or more captions: as WhatsApp, each captioned
+    // item is a message of its own with its words, and the uncaptioned ones between them go together.
+    const groups: Array<{ idx: number[]; text: string }> = [];
+    if (caps.filter(Boolean).length <= 1) groups.push({ idx: all.map((_, i) => i), text: caps.find(Boolean) ?? '' });
+    else all.forEach((_, i) => {
+      const last = groups[groups.length - 1];
+      if (!caps[i] && last && !last.text) last.idx.push(i); else groups.push({ idx: [i], text: caps[i] });
+    });
+    // In order, one after the other, so they arrive in the order chosen; a reply quotes with the first.
+    for (let g = 0; g < groups.length; g++) {
+      const { idx, text } = groups[g];
+      await sendGroup(idx.map(i => all[i]), idx.map(i => rots[i] ?? 0), idx.map(i => cuts[i]), text, g === 0 ? replyTo : undefined, viewOnce, q);
+    }
+  }
+  async function sendGroup(picked: Picked[], rot: number[], cut: Array<Crop | undefined>, text: string, reply: number | undefined, viewOnce: boolean, q: Quality) {
     // Prepared once (resized, rotated, cropped): a retry sends the same files again without asking for them.
     let prepared: Promise<Awaited<ReturnType<typeof preparePhoto>>[]> | null = null;
     // One after the other: several image saves at once on the phone gave a file that read back empty (#11).
@@ -198,17 +215,17 @@ export function AttachTray(
           if (!e2ee) throw new Error('not_ready');
           const files = await Promise.all(batch.map(toPlainFile));
           const cid = newCid();
-          try { await e2ee.sendMedia(circleId, files, text, { cid, replyTo: replyTo ?? null, viewOnce, progress: report, signal: stop.signal }); }
+          try { await e2ee.sendMedia(circleId, files, text, { cid, replyTo: reply ?? null, viewOnce, progress: report, signal: stop.signal }); }
           catch (e) {
             // This phone is still joining the chat: the photos wait in it with a clock and go by themselves (encQueue.ts).
             if (!JOINING.has((e as { code?: string })?.code ?? '')) throw e;
-            queueEncrypted({ cid, circle: circleId, body: text, replyTo: replyTo ?? null, mentions: [], files, viewOnce,
+            queueEncrypted({ cid, circle: circleId, body: text, replyTo: reply ?? null, mentions: [], files, viewOnce,
               shown: batch.map(x => ({ kind: x.isFile ? 'file' as const : x.isVideo ? 'video' as const : 'image' as const, uri: x.isFile ? undefined : x.uri, name: x.name, w: x.w ?? null, h: x.h ?? null })) });
           }
         } else {
           // A plain chat: into the resumable outbox (uploads.ts), which shows its own progress in the chat, survives the app
           // closing and continues after a lost connection. This placeholder goes as soon as it is queued.
-          await enqueue(circleId, batch.map(x => ({ uri: x.uri, name: x.name, type: x.type, w: x.w, h: x.h, isVideo: x.isVideo, isFile: x.isFile, ms: x.ms })), { caption: text, replyTo: replyTo ?? null, viewOnce, cid: upCid });
+          await enqueue(circleId, batch.map(x => ({ uri: x.uri, name: x.name, type: x.type, w: x.w, h: x.h, isVideo: x.isVideo, isFile: x.isFile, ms: x.ms })), { caption: text, replyTo: reply ?? null, viewOnce, cid: upCid });
         }
         onSent();
         onUploading?.(null);
@@ -225,6 +242,8 @@ export function AttachTray(
   const [sel, setSel] = useState(0);
   useEffect(() => { if (sel >= shownItems.length) setSel(0); }, [shownItems.length, sel]);
   const cur = shownItems[sel] ?? shownItems[0];
+  const caption = captions[sel] ?? '';
+  const setCaption = (v: string) => setCaptions(c => { const n = [...c]; n[sel] = v; return n; });
   // A video's big preview is a frame taken from it: drawn straight from the video file, Android showed an empty box.
   const [frames, setFrames] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -259,6 +278,7 @@ export function AttachTray(
       const tall = (turn % 180 !== 0 ? cur?.w : cur?.h) ?? 0;
       setCrops(c => { const n = [...c], k = n[sel]; n[sel] = k && tall ? { x: tall - (k.y + k.h), y: k.x, w: k.h, h: k.w } : undefined; return n; }); } }]),
     { icon: 'pen', label: t.draw, run: () => { void startMarkup(sel, 'draw'); } },
+    { icon: 'text', label: t.photoText, run: () => { void startMarkup(sel, 'text'); } },
     ...(droid ? [] : [{ icon: 'mosaic' as IconName, label: t.hide, run: () => { void startMarkup(sel, 'hide'); } }]),
   ];
 
@@ -302,7 +322,7 @@ export function AttachTray(
     });
   function removeAt(i: number) {
     const cut = <T,>(a: T[]) => { const n = [...a]; n.splice(i, 1); return n; };
-    setTurns(cut); setCrops(cut); setEdited(cut);
+    setTurns(cut); setCrops(cut); setEdited(cut); setCaptions(cut);
     setShownBase(cut);
     setSel(Math.max(0, Math.min(i, shownItems.length - 2)));
     onRemove?.(i);

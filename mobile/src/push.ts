@@ -125,7 +125,7 @@ export function watchBadge(): () => void {
   const app = AppState.addEventListener('change', s => { if (s === 'active') void sync(); });
   if (AppState.currentState === 'active') void sync();
   // The Reply / Mark as read buttons in the app's language (ios: modules/tamtim-voip/ios/MessageActions.swift).
-  try { Voip?.setNotificationWords?.({ reply: t.notif.reply, read: t.notif.read, send: t.notif.send, placeholder: t.notif.placeholder, hidden: t.notif.hidden }); } catch { /* an older build */ }
+  try { Voip?.setNotificationWords?.({ reply: t.notif.reply, read: t.notif.read, send: t.notif.send, placeholder: t.notif.placeholder, hidden: t.notif.hidden, notSent: t.notif.notSent }); } catch { /* an older build */ }
   return () => { sub.remove(); app.remove(); };
 }
 

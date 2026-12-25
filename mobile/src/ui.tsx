@@ -834,10 +834,15 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
   // Mac keyboard on the simulator, an external keyboard, iOS 26's floating "Done" bar alone) still reports a show event with
   // its full height; measured from where it actually begins on screen, the sheet came down to the bottom instead of floating.
   const kbLift = useRef(new Animated.Value(0)).current;
+  // The keyboard's height as a number too: a tall sheet (a form) must also get shorter by it. Lifted whole, its top went off
+  // the screen (the first field was cut off) and its last rows could not be reached; now it fits the room above the
+  // keyboard and scrolls inside.
+  const [kbH, setKbH] = useState(0);
+  const screenH = Dimensions.get('screen').height;
   useEffect(() => {
-    if (!shown) return;
-    const screenH = Dimensions.get('screen').height;
-    const to = (h: number, ms: number) => Animated.timing(kbLift, { toValue: Math.max(0, h), duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
+    if (!shown) { setKbH(0); return; }
+    const lift = (h: number, ms: number) => Animated.timing(kbLift, { toValue: Math.max(0, h), duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
+    const to = (h: number, ms: number) => { setKbH(Math.max(0, Math.round(h))); lift(h, ms); };
     const subs = Platform.OS === 'ios'
       ? [Keyboard.addListener('keyboardWillChangeFrame', e => to(screenH - e.endCoordinates.screenY, e.duration || 250)),
          Keyboard.addListener('keyboardWillHide', e => to(0, e.duration || 250))]
@@ -856,7 +861,7 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
           <View style={[StyleSheet.absoluteFill, { backgroundColor: Platform.OS === 'ios' ? 'rgba(10,16,13,0.32)' : 'rgba(10,16,13,0.5)' }]} />
           <Pressable accessibilityLabel={t.close} onPress={onClose} style={{ flex: 1 }} />
         </Animated.View>
-        <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, maxHeight: '90%',
+        <Animated.View style={[{ backgroundColor: p.card, borderTopLeftRadius: 32, borderTopRightRadius: 32, maxHeight: kbH > 0 ? Math.max(220, screenH - kbH - inset.top - space.sm) : '90%',
           // Down to the home bar and no further: the full safe area under the last row read as an empty band.
           // Android: clear of the three-button bar. Opened over another full-screen window (the status editor) the inset can
           // come back 0 there, and the last row sat under the buttons; the app's own bar height is the floor.
