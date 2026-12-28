@@ -27,7 +27,7 @@ app.get('/api/circles', c => {
        CASE WHEN c.kind = 'direct' THEN (SELECT o.user_id FROM circle_members o WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerId,
        CASE WHEN c.kind = 'direct' THEN (SELECT ${photoSql(u.id, 'u')} FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = c.id AND o.user_id != cm.user_id) END AS peerAvatarAt,
        (SELECT COUNT(*) FROM circle_members WHERE circle_id = c.id AND (c.kind = 'direct' OR request = 0)) AS members,   -- an unanswered group invitation is not a member yet
-       (SELECT id FROM messages WHERE circle_id = c.id AND kind != 'system' AND expired_at IS NULL AND COALESCE(enc_kind, '') NOT IN ('edit', 'ctl')
+       (SELECT id FROM messages WHERE circle_id = c.id AND (kind != 'system' OR body LIKE 'sys:{"k":"call%' OR body LIKE 'sys:{"k":"groupCall%') AND expired_at IS NULL AND COALESCE(enc_kind, '') NOT IN ('edit', 'ctl')
           AND seq > MAX(COALESCE(p.clear_through, 0), CASE WHEN c.history_policy = 'since_join' THEN COALESCE(cm.joined_seq, 0) ELSE 0 END)
         ORDER BY id DESC LIMIT 1) AS lastId,
        (SELECT COUNT(*) FROM messages m WHERE m.circle_id = c.id AND m.seq > cm.read_seq AND m.kind != 'system' AND COALESCE(m.enc_kind, '') NOT IN ('edit', 'ctl') AND m.deleted_at IS NULL
@@ -60,7 +60,12 @@ app.get('/api/circles', c => {
     // An encrypted message shows no kind and no text: the server does not know them (the device remembers the last message it decrypted). A chat that switched to
     // encryption later still has readable messages from before: until a new one is sent, its newest is one of those and shows as it is.
     // Encryption switched off since: an old encrypted message is still one (the device that kept it shows its words).
-    const lastKind = !m ? null : m.deleted ? 'deleted' : m.enc_kind ? 'encrypted' : m.card ?? m.attachment ?? (m.kind === 'voice' ? 'voice' : 'text');
+    // A call is the newest thing, as in WhatsApp's list ("Voice call", "Missed voice call"): its note goes out as it is stored
+    // (sys:{k,a}) and each app words it per side, as the chat does; lastCallMissed lets the list draw it red.
+    const isCall = m?.kind === 'system';
+    let lastCallMissed = false;
+    if (isCall) { try { const { k, a } = JSON.parse(String(m!.body).slice(4)); lastCallMissed = (k === 'callMissed' || k === 'groupCallMissed') && a?.caller !== u.id; } catch { /* an unreadable note is just a call */ } }
+    const lastKind = !m ? null : isCall ? 'call' : m.deleted ? 'deleted' : m.enc_kind ? 'encrypted' : m.card ?? m.attachment ?? (m.kind === 'voice' ? 'voice' : 'text');
     // My own last message: the same ticks the open chat draws, by the same rules (read marks only if both share them).
     let lastTick: 'sent' | 'delivered' | 'read' | null = null;
     if (m && m.user_id === u.id && !m.deleted && !r.locked) {
@@ -72,9 +77,10 @@ app.get('/api/circles', c => {
     return {
       ...rest, request: r.request === 1, encrypted: !!r.encrypted, locked: !!r.locked, mentioned: !!r.mentioned, pinned: !!r.pinnedAt && !r.locked, muted: !!r.muted, archived: !!r.archived, favourite: !!r.favourite, markedUnread: !!r.markedUnread,
       // A locked chat shows nothing of what was said: no text, no kind (the person asked for it to stay out of sight).
-      lastMessage: m && !m.deleted && !r.locked ? (m.body || m.transcript || null) : null,   // kept for older clients
+      lastMessage: m && !m.deleted && !r.locked && !isCall ? (m.body || m.transcript || null) : null,   // kept for older clients
       lastKind: r.locked ? null : lastKind, lastText: m && !m.deleted && !r.locked ? (m.body || m.transcript || '') : '', lastAt: newest?.created_at ?? r.createdAt, lastEncrypted: lastEncrypted && !r.locked,
       lastAuthor: m?.user_id && m.user_id !== u.id && !r.locked ? m.author : null, lastFromMe: !!m && m.user_id === u.id, lastTick,
+      ...(isCall && !r.locked ? { lastCallMissed } : {}),
     };
   });
   // Pinned first (in the order pinned), then by latest activity.

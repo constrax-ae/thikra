@@ -1,20 +1,18 @@
-import { flag } from './ops.ts';
-import { detectMoment, isReconciliation, momentText, type ConflictStage } from '../../core/moments.ts';
+import { isReconciliation, momentText, type ConflictStage } from '../../core/moments.ts';
 import { MSG_COLS, analyze } from './messages.ts';
 import { all, one, run, type Row } from '../db.ts';
 import { announce, decorate, insertMessage, markDelivered } from './helpers.ts';
 import { collectSealedEvidence } from './sealed.ts';
 import { count, log, timed } from '../metrics.ts';
-import { isReadOnly } from '../billing.ts';
-import { today } from '../app.ts';
 import { storeMentions } from './polls.ts';
 import { attachLinkPreview, storeCard, type CardType } from './cards.ts';
 import { EncryptedChat, isEncrypted } from './e2ee.ts';
 import { suggestFromMessage } from './reminders.ts';
 
 // ---- moments and conflicts ----------------------------------------------------------
-// The agent never writes in the chat. Conflicts are recorded in the archive only, hidden for 24h
-// (owner and the two parties can still see and decline them), and closed by a reconciliation or by time.
+// The archive keeps real family events only (Rakan, Dec 2026): a funny exchange, a debate or a quarrel in the chat is no
+// longer written into it, and entries of those kinds made before are hidden from every view (server/lib/archive.ts).
+// What is left here closes conflicts recorded before that, so an old open one still ends by a reconciliation or by time.
 
 export const sqlTime = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 export const parseParties = (json: unknown): number[] => { try { return JSON.parse(String(json ?? '[]')); } catch { return []; } };
@@ -38,41 +36,12 @@ function reconcile(circleId: number, userId: number): boolean {
   open.forEach(e => setConflictStage(e, 'resolved'));
   return open.length > 0;
 }
-function detectAndRecord(circleId: number) {
-  const circle = one('SELECT agent_active, agent_from_id FROM circles WHERE id = ?', circleId)!;
-  if (!circle.agent_active || !flag('agent_enabled') || isReadOnly(circleId)) return;
-  const rows = all(
-    `SELECT user_id AS userId, COALESCE(NULLIF(body, ''), transcript, '') AS text FROM messages
-     WHERE circle_id = ? AND kind != 'system' AND user_id IS NOT NULL
-       AND created_at >= datetime('now', '-20 minutes') AND id > ? ORDER BY id`,
-    circleId, circle.agent_from_id ?? 0);
-  const members = one('SELECT COUNT(*) n FROM circle_members WHERE circle_id = ?', circleId)!.n;
-  const older = one(
-    "SELECT COUNT(*) n FROM messages WHERE circle_id = ? AND kind != 'system' AND created_at >= datetime('now', '-14 days') AND created_at < datetime('now', '-20 minutes')",
-    circleId)!.n;
-  const moment = detectMoment(rows as any, { members, baselinePer15: older / (14 * 96) });
-  if (!moment) return;
-
-  const key = JSON.stringify([...moment.parties].sort((x, y) => x - y));
-  const duplicate = moment.kind === 'conflict'
-    ? one("SELECT 1 FROM archive_entries WHERE circle_id = ? AND kind = 'conflict' AND parties = ? AND created_at >= datetime('now', '-1 day')", circleId, key)
-    : one("SELECT 1 FROM archive_entries WHERE circle_id = ? AND kind = ? AND created_at >= datetime('now', '-60 minutes')", circleId, moment.kind);
-  if (duplicate) return;
-
-  const { title, text } = momentText(moment.kind, partyNames(JSON.parse(key)), moment.anonymous);
-  const conflict = moment.kind === 'conflict';
-  run(`INSERT INTO archive_entries (circle_id, title, summary, category, event_date, source, kind, status, parties, anonymous, visible_after)
-       VALUES (?, ?, ?, NULL, ?, 'auto', ?, ?, ?, ?, ?)`,
-    circleId, title, text, today(), moment.kind, conflict ? 'open' : null, key, moment.anonymous ? 1 : 0,
-    conflict ? sqlTime(Date.now() + 24 * 3600_000) : null);
-}
 export function afterMessage(circleId: number, userId: number, text: string, messageId?: number) {
   if (isEncrypted(circleId)) return;   // nothing is read or derived from an encrypted chat
   try {
     if (messageId) collectSealedEvidence(circleId, messageId, userId, text);
     settleConflicts(circleId);
     if (isReconciliation(text) && reconcile(circleId, userId)) return;
-    detectAndRecord(circleId);
     if (messageId) suggestFromMessage(circleId, userId, text, messageId);   // a reminder to offer, if it names a time (TAM-03)
   } catch (e) {
     console.error('[moments]', e); // a failure here must never block sending a message

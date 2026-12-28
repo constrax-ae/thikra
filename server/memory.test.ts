@@ -14,7 +14,6 @@ for (const k of ['THIKRA_AI_PROVIDER', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) d
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const { app } = await import('./index.ts');
-const { refineMemory, resetMemoryBudget } = await import('./lib/memory.ts');
 const { one, run } = await import('./db.ts');
 
 const pad = (head: number[], n = 64) => Buffer.concat([Buffer.from(head), Buffer.alloc(n, Math.floor(Math.random() * 250))]);
@@ -122,6 +121,9 @@ test('"It happened" with no day keeps the planned day, even one still ahead; a d
   assert.equal(m.id, p.id);
   assert.equal(m.eventDate, '2026-12-27', 'the plan\'s day, not today');
   assert.equal(m.confirmation, 'confirmed');
+  // Editing it with the (future) planned day sent back unchanged saves; moving it to another future day does not.
+  assert.equal((await call(f.owner, `/api/archive/${p.id}`, 'PATCH', { title: 'Ahmed birthday', eventDate: '2026-12-27' })).status, 200, 'unchanged future day saves');
+  assert.equal((await call(f.owner, `/api/archive/${p.id}`, 'PATCH', { eventDate: day(10) })).status, 400, 'a new future day is refused');
 
   await say(f.owner, f.circle, 'We are celebrating Sara\'s graduation tomorrow at home');
   const [q] = (await call(f.owner, `/api/circles/${f.circle}/archive/waiting`)).json.pending;
@@ -210,59 +212,13 @@ test('the agent stays out of chats it may not read: agent off, or an encrypted c
   assert.equal(one('SELECT COUNT(*) n FROM memory_sources s JOIN messages m ON m.id = s.message_id WHERE m.circle_id = ?', f.circle)!.n, 0, 'nothing linked while the agent is off');
 });
 
-// ---- the language model -------------------------------------------------------------------------------------------------
+// ---- the language model: the decisions pipeline is tested in server/memory-agent.test.ts ----------------------------------
 
-function model(answer: unknown) {
-  const seen: any[] = [];
-  const f = (async (_url: any, init: any) => {
-    seen.push(JSON.parse(init.body));
-    return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answer) }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 });
-  }) as typeof fetch;
-  return { f, seen };
-}
+const { flushMemoryAgent, resetMemoryBudget } = await import('./lib/memoryAgent.ts');
 const withModel = async (fn: () => Promise<void>) => {
-  process.env.THIKRA_AI_PROVIDER = 'anthropic'; process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
-  try { resetMemoryBudget(); await fn(); } finally { delete process.env.THIKRA_AI_PROVIDER; delete process.env.ANTHROPIC_API_KEY; }
+  process.env.THIKRA_AI_PROVIDER = 'anthropic'; process.env.ANTHROPIC_API_KEY = 'sk-ant-test'; process.env.THIKRA_MEMORY_DEBOUNCE_MS = '0';
+  try { resetMemoryBudget(); await fn(); } finally { delete process.env.THIKRA_AI_PROVIDER; delete process.env.ANTHROPIC_API_KEY; delete process.env.THIKRA_MEMORY_DEBOUNCE_MS; }
 };
-
-test('model: writes a better title, description, day and place, and links only people the tree holds', async () => {
-  const f = await family();
-  await say(f.owner, f.circle, 'We celebrated Ahmed\'s birthday with the whole family at grandma\'s house in Dubai, congratulations');
-  const [m] = await archive(f.owner, f.circle);
-  await withModel(async () => {
-    const { f: fetchFn, seen } = model({ event: true, status: 'confirmed', category: 'birthday', title: 'Ahmed\'s 12th birthday', description: 'The family celebrated Ahmed\'s birthday at grandma\'s house.', date: day(-1), location: 'Dubai, UAE', primary: 'Ahmed', participants: ['Sara', 'Khalil the neighbour'] });
-    await refineMemory(m.id, fetchFn);
-    assert.equal(seen.length, 1);
-    assert.match(seen[0].messages[0].content, /Family list: Mona, Khalid, Huda, Ahmed, Sara, Omar/, 'the model is given the tree to choose from');
-  });
-  const [after] = await archive(f.owner, f.circle);
-  assert.equal(after.title, 'Ahmed\'s 12th birthday');
-  assert.equal(after.summary, 'The family celebrated Ahmed\'s birthday at grandma\'s house.');
-  assert.equal(after.location, 'Dubai, UAE');
-  assert.equal(after.eventDate, day(-1));
-  assert.deepEqual(after.people.map((p: any) => p.id).sort(), [f.ahmed, f.sara, f.mona].sort(), 'a name the tree does not hold is never linked');
-  const history = (await call(f.owner, `/api/archive/${m.id}/history`)).json as any[];
-  assert.ok(history.some(h => h.actor === 'model' && h.field === 'title'));
-});
-
-test('model: withdraws a memory that was only a plan, but never one a person asked for or corrected; a broken answer changes nothing', async () => {
-  const f = await family();
-  await say(f.owner, f.circle, 'Sara graduated from university, congratulations to our dear Sara and the family');
-  const [m] = await archive(f.owner, f.circle);
-  await withModel(async () => {
-    await refineMemory(m.id, (async () => new Response('{"oops":', { status: 200 })) as typeof fetch).catch(() => {});
-    assert.equal((await archive(f.owner, f.circle)).length, 1, 'a broken answer leaves the memory as it was');
-
-    await call(f.owner, `/api/archive/${m.id}`, 'PATCH', { title: 'Sara\u2019s graduation day' });
-    await refineMemory(m.id, model({ event: false, status: 'planned' }).f);
-    assert.equal((await archive(f.owner, f.circle)).length, 1, 'a person\'s corrected memory is theirs, not the model\'s');
-
-    run("UPDATE archive_entries SET writer = 'rules' WHERE id = ?", m.id);
-    await refineMemory(m.id, model({ event: false, status: 'planned' }).f);
-  });
-  assert.equal((await archive(f.owner, f.circle)).length, 0, 'the plan is withdrawn');
-  assert.match(String(one('SELECT reason FROM messages WHERE id = (SELECT message_id FROM archive_entries WHERE id = ?)', m.id)!.reason), /^agent:planned:/);
-});
 
 test('without a model key nothing is sent anywhere: the rules alone make the memory', async () => {
   const f = await family();
@@ -282,17 +238,17 @@ test('the memory_ai switch: with a key and the switch on, a new memory is sent t
   const sent: string[] = [];
   const orig = globalThis.fetch;
   // Only calls carrying the memory agent's instructions count (the reminders feature may ask the same model about the same message).
-  globalThis.fetch = (async (url: any, init: any) => { if (String(url).includes('/v1/messages') && String(init?.body ?? '').includes('family memory agent')) sent.push(String(url)); return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"event": true, "status": "unclear"}' }] }), { status: 200 }); }) as typeof fetch;
+  globalThis.fetch = (async (url: any, init: any) => { if (String(url).includes('/v1/messages') && String(init?.body ?? '').includes('TamTim Family Memory agent')) sent.push(String(url)); return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"decisions": "unclear"}' }] }), { status: 200 }); }) as typeof fetch;
   try {
     await withModel(async () => {
       await say(f.owner, f.circle, 'Sara graduated from university yesterday, congratulations to the family');
-      await new Promise(r => setTimeout(r, 20));
+      await flushMemoryAgent(globalThis.fetch);
       assert.equal(sent.length, 1, 'one model call for the new memory');
       setFlag('memory_ai', false);
       await say(f.owner, f.circle, 'Omar got married yesterday, congratulations to the whole family');
-      await new Promise(r => setTimeout(r, 20));
+      await flushMemoryAgent(globalThis.fetch);
       assert.equal(sent.length, 1, 'switched off: no call');
     });
   } finally { globalThis.fetch = orig; setFlag('memory_ai', true); }
-  assert.equal((await archive(f.owner, f.circle)).length, 2, '"unclear" from the model keeps the rules\' memories');
+  assert.equal((await archive(f.owner, f.circle)).length, 2, 'an answer without decisions keeps the rules\' memories');
 });

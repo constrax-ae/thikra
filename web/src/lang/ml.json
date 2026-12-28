@@ -578,7 +578,7 @@
 "leave": "സർക്കിൾ വിടുക",
 "saved": "സേവ് ചെയ്തു",
 "cat.birth": "ജനനം",
-"cat.marriage": "വിവാഹം / വിവാഹനിശ്ചയം",
+"cat.marriage": "വിവാഹം",
 "cat.graduation": "ബിരുദദാനം",
 "cat.achievement": "നേട്ടം",
 "cat.travel": "യാത്ര",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "നടന്നില്ലെന്ന് അറിയിച്ചു",
 "mem.field.expired": "പദ്ധതിയുടെ സമയം കഴിഞ്ഞു",
 "mem.field.questionSkipped": "ആർക്കും അറിയില്ലായിരുന്നു",
-"mem.field.keptPhotos": "അതിന്റെ സന്ദേശം ഇല്ലാതാക്കി, ഫോട്ടോകൾ സൂക്ഷിച്ചു"
+"mem.field.keptPhotos": "അതിന്റെ സന്ദേശം ഇല്ലാതാക്കി, ഫോട്ടോകൾ സൂക്ഷിച്ചു",
+"cat.engagement": "വിവാഹനിശ്ചയം",
+"cat.pregnancy": "ഗർഭധാരണം",
+"cat.career": "തൊഴിൽ നേട്ടം",
+"cat.gathering": "കുടുംബ സംഗമം",
+"mem.dateUnknown": "തീയതി അറിയില്ല",
+"mem.status.upcoming": "വരാനിരിക്കുന്നത്",
+"mem.status.postponed": "മാറ്റിവച്ചു",
+"mem.status.cancelled": "റദ്ദാക്കി",
+"mem.field.status": "നില",
+"mem.field.details": "വിശദാംശങ്ങൾ",
+"mem.field.eventDateText": "പറഞ്ഞതുപോലെയുള്ള തീയതി"
 }

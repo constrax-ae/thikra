@@ -578,7 +578,7 @@
 "leave": "Kring verlaten",
 "saved": "Opgeslagen",
 "cat.birth": "Geboorte",
-"cat.marriage": "Bruiloft / verloving",
+"cat.marriage": "Bruiloft",
 "cat.graduation": "Diploma-uitreiking",
 "cat.achievement": "Prestatie",
 "cat.travel": "Reis",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Gemeld als niet gebeurd",
 "mem.field.expired": "De tijd voor het plan is verstreken",
 "mem.field.questionSkipped": "Niemand wist het",
-"mem.field.keptPhotos": "Het bericht is verwijderd, de foto’s zijn bewaard"
+"mem.field.keptPhotos": "Het bericht is verwijderd, de foto’s zijn bewaard",
+"cat.engagement": "Verloving",
+"cat.pregnancy": "Zwangerschap",
+"cat.career": "Mijlpaal in de loopbaan",
+"cat.gathering": "Familiebijeenkomst",
+"mem.dateUnknown": "Datum onbekend",
+"mem.status.upcoming": "Binnenkort",
+"mem.status.postponed": "Uitgesteld",
+"mem.status.cancelled": "Geannuleerd",
+"mem.field.status": "Status",
+"mem.field.details": "Details",
+"mem.field.eventDateText": "Datum zoals gezegd"
 }

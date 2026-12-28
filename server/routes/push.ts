@@ -1,5 +1,5 @@
 import { app } from '../app.ts';
-import { declineFromNotification, setPushRinger } from '../lib/calls.ts';
+import { declineFromNotification, ringingFromNotification, setPushRinger } from '../lib/calls.ts';
 import { canRingByPush, removeVoipToken, ringByPush, saveVoipToken, stopRingByPush } from '../lib/voip.ts';
 import { one } from '../db.ts';
 import { blobs } from '../storage.ts';
@@ -103,6 +103,13 @@ app.post('/api/push/act/decline', async c => {
   const a = actFor(b.t);
   if (!a) return c.json({ error: 'invalid_token' }, 401);
   return c.json({ ok: true, declined: declineFromNotification(a.user, a.circle, typeof b.call === 'string' ? b.call : undefined) });
+});
+// The full-screen call is on an Android phone whose app is closed: the caller's "Calling…" becomes "Ringing…".
+app.post('/api/push/act/ringing', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  const a = actFor(b.t);
+  if (!a) return c.json({ error: 'invalid_token' }, 401);
+  return c.json({ ok: true, ringing: ringingFromNotification(a.user, a.circle, typeof b.call === 'string' ? b.call : undefined) });
 });
 app.get('/api/push/act/avatar/:id', async c => {
   const owner = Number(c.req.param('id')), reader = Number(c.req.query('r')), e = Number(c.req.query('e'));

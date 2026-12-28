@@ -578,7 +578,7 @@
 "leave": "سرکل چھوڑیں",
 "saved": "محفوظ ہو گیا",
 "cat.birth": "پیدائش",
-"cat.marriage": "شادی / منگنی",
+"cat.marriage": "شادی",
 "cat.graduation": "گریجویشن",
 "cat.achievement": "کامیابی",
 "cat.travel": "سفر",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "کہا گیا کہ پیش نہیں آیا",
 "mem.field.expired": "منصوبے کا وقت ختم ہو گیا",
 "mem.field.questionSkipped": "کسی کو معلوم نہیں تھا",
-"mem.field.keptPhotos": "اس کا پیغام حذف ہوا، تصاویر رکھی گئیں"
+"mem.field.keptPhotos": "اس کا پیغام حذف ہوا، تصاویر رکھی گئیں",
+"cat.engagement": "منگنی",
+"cat.pregnancy": "حمل",
+"cat.career": "کیریئر کا سنگ میل",
+"cat.gathering": "خاندانی اجتماع",
+"mem.dateUnknown": "تاریخ معلوم نہیں",
+"mem.status.upcoming": "آنے والا",
+"mem.status.postponed": "ملتوی",
+"mem.status.cancelled": "منسوخ",
+"mem.field.status": "حالت",
+"mem.field.details": "تفصیلات",
+"mem.field.eventDateText": "تاریخ جیسے کہی گئی"
 }

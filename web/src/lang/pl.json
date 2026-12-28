@@ -578,7 +578,7 @@
 "leave": "Opuść krąg",
 "saved": "Zapisano",
 "cat.birth": "Narodziny",
-"cat.marriage": "Ślub / zaręczyny",
+"cat.marriage": "Ślub",
 "cat.graduation": "Ukończenie szkoły",
 "cat.achievement": "Osiągnięcie",
 "cat.travel": "Podróż",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Zgłoszono, że się nie odbyło",
 "mem.field.expired": "Czas na plan minął",
 "mem.field.questionSkipped": "Nikt nie wiedział",
-"mem.field.keptPhotos": "Wiadomość usunięto, zdjęcia zachowano"
+"mem.field.keptPhotos": "Wiadomość usunięto, zdjęcia zachowano",
+"cat.engagement": "Zaręczyny",
+"cat.pregnancy": "Ciąża",
+"cat.career": "Kamień milowy w karierze",
+"cat.gathering": "Spotkanie rodzinne",
+"mem.dateUnknown": "Data nieznana",
+"mem.status.upcoming": "Nadchodzące",
+"mem.status.postponed": "Przełożone",
+"mem.status.cancelled": "Odwołane",
+"mem.field.status": "Stan",
+"mem.field.details": "Szczegóły",
+"mem.field.eventDateText": "Data, jak powiedziano"
 }

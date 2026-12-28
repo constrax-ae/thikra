@@ -578,7 +578,7 @@
 "leave": "সার্কেল ছেড়ে যান",
 "saved": "সংরক্ষিত হয়েছে",
 "cat.birth": "জন্ম",
-"cat.marriage": "বিয়ে / বাগদান",
+"cat.marriage": "বিয়ে",
 "cat.graduation": "স্নাতক সম্পন্ন",
 "cat.achievement": "অর্জন",
 "cat.travel": "ভ্রমণ",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "ঘটেনি বলে জানানো হয়েছে",
 "mem.field.expired": "পরিকল্পনার সময় শেষ হয়ে গেছে",
 "mem.field.questionSkipped": "কেউ জানতেন না",
-"mem.field.keptPhotos": "এর বার্তা মুছে ফেলা হয়েছে, ছবিগুলো রাখা হয়েছে"
+"mem.field.keptPhotos": "এর বার্তা মুছে ফেলা হয়েছে, ছবিগুলো রাখা হয়েছে",
+"cat.engagement": "বাগদান",
+"cat.pregnancy": "গর্ভাবস্থা",
+"cat.career": "কর্মজীবনের মাইলফলক",
+"cat.gathering": "পারিবারিক সমাবেশ",
+"mem.dateUnknown": "তারিখ অজানা",
+"mem.status.upcoming": "আসন্ন",
+"mem.status.postponed": "স্থগিত",
+"mem.status.cancelled": "বাতিল",
+"mem.field.status": "অবস্থা",
+"mem.field.details": "বিস্তারিত",
+"mem.field.eventDateText": "যেমন বলা হয়েছে সেই তারিখ"
 }

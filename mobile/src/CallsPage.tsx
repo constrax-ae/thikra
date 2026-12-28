@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, FlatList, Keyboard, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, type Chat } from './api';
-import { startVoiceCall } from './calls';
+import { startVoiceCall, useCall } from './calls';
 import { startGroupCall } from './groupCalls';
 import { isRtl, locale, t } from './i18n';
 import { Icon } from './icons';
@@ -72,6 +72,14 @@ export function CallsPage() {
     const sub = AppState.addEventListener('change', s => { if (s === 'active') void load(); });
     return () => { off(); sub.remove(); };
   }, [load]);
+  // The call made or taken from this very tab: when it is over the list is read again, a moment later so the server has
+  // written its line. (Without a socket the "message" cue above may never come, and the tab never lost focus.)
+  const callPhase = useCall().phase;
+  useEffect(() => {
+    if (callPhase !== 'ended' && callPhase !== 'idle') return;
+    const id = setTimeout(() => { void load(); }, 800);
+    return () => clearTimeout(id);
+  }, [callPhase, load]);
   // A tab stays mounted: each time it is opened again, the newest calls (one that just ended may not have sent a cue here).
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 

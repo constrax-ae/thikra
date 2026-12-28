@@ -1,6 +1,6 @@
 import { shareOrCopy } from './share';
 import { AlbumsSection } from './Album';
-import { FamilyLinksFields, MemoryEditor, MemoryFacts, MemoryFilters, MemoryNotes, MemorySuggestions, MemoryWaiting, dayText, PersonFilter, filterQuery, type ArchiveFilter, type TreePerson } from './MemoryUi';
+import { FamilyLinksFields, MemoryEditor, MemoryFacts, MemoryFilters, MemoryNotes, MemorySuggestions, MemoryWaiting, dayText, memoryDay, PersonFilter, filterQuery, type ArchiveFilter, type TreePerson } from './MemoryUi';
 import { Picker } from './Picker';
 import { chime, prefOn } from './prefs';
 import { createPortal } from 'react-dom';
@@ -375,8 +375,8 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
               </button>
               <b className="min-w-0 flex-1 truncate text-ink">{tab === 'settings' ? (circle.kind === 'direct' ? t.contactInfo : t.groupInfo) : t[tab]}</b>
             </div>
-            <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'settings' ? 'info-flat' : 'px-8 py-6'}`}>
-              {tab === 'archive' ? <div className="mx-auto w-full max-w-[1100px]"><Archive circle={circle} /></div> : <Settings narrow circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
+            <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'settings' ? 'info-flat' : tab === 'archive' ? '' : 'px-8 py-6'}`}>
+              {tab === 'archive' ? <div className="mx-auto w-full max-w-[1440px] h-full"><Archive circle={circle} /></div> : <Settings narrow circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
             </div>
           </aside>
         )}
@@ -2244,8 +2244,15 @@ function Archive({ circle }: { circle: CircleDetail }) {
     : e.kind === 'conflict' ? (e.status === 'resolved' ? t.kinds.conflictResolved : e.status === 'faded' ? t.kinds.conflictFaded : t.kinds.conflict)
     : t.kinds[e.kind];
 
-  const groups = rows.reduce<Record<string, ArchiveEntry[]>>((acc, r) => { (acc[r.eventDate.slice(0, 7)] ??= []).push(r); return acc; }, {});
-  const month = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(intlLocale(lang), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  // Grouped as exactly as each is known: a month, a year alone, or "date unknown" (last); never by the day it is only sorted on.
+  const groupOf = (r: ArchiveEntry) => r.kind !== 'event' || !r.datePrecision || r.datePrecision === 'day' || r.datePrecision === 'month' ? r.eventDate.slice(0, 7)
+    : r.datePrecision === 'year' ? r.eventDate.slice(0, 4) : 'unknown';
+  // A list, not an object: an object would move a key like "2019" ahead of the months.
+  const groups: Array<[string, ArchiveEntry[]]> = [];
+  for (const r of rows) { const k = groupOf(r); const g = groups.find(x => x[0] === k); if (g) g[1].push(r); else groups.push([k, [r]]); }
+  groups.sort((a, b) => (a[0] === 'unknown' ? 1 : 0) - (b[0] === 'unknown' ? 1 : 0));
+  const month = (ym: string) => ym === 'unknown' ? t.mem.dateUnknown : ym.length === 4 ? ym
+    : new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(intlLocale(lang), { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
   const manager = circle.role === 'owner' || circle.role === 'admin';
   const years = Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i);
@@ -2316,7 +2323,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
       ) : (
         <div className="space-y-6">
           <h3 className="text-preview font-medium text-muted">{t.archEntries}</h3>
-          {Object.entries(groups).map(([ym, list]) => (
+          {groups.map(([ym, list]) => (
             <section key={ym} className="space-y-3">
               <h4><span className="timeline-month">{month(ym)}</span></h4>
               <ol className="timeline space-y-3">
@@ -2326,7 +2333,8 @@ function Archive({ circle }: { circle: CircleDetail }) {
                       <div className="flex flex-wrap items-center gap-2 text-caption text-muted">
                         <span className={`${chip} bg-green-soft text-green font-bold`}>{label(e)}</span>
                         {e.pending && <span className={`${chip} bg-gold/20 text-gold-dark font-bold`}>{t.pendingBadge2}</span>}
-                        <span className="inline-flex items-center gap-1"><Icon name="calendar" className="w-3.5 h-3.5" /><bdi>{e.eventDate ? dayText(e.eventDate, lang) : ''}</bdi></span>
+                        {e.kind === 'event' && e.memoryStatus && e.memoryStatus !== 'completed' && <span className={`${chip} ${e.memoryStatus === 'cancelled' ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'} font-bold`}>{t.mem.status[e.memoryStatus]}</span>}
+                        <span className="inline-flex items-center gap-1"><Icon name="calendar" className="w-3.5 h-3.5" /><bdi>{e.kind === 'event' ? memoryDay(e, lang, t.mem.dateUnknown) : e.eventDate ? dayText(e.eventDate, lang) : ''}</bdi></span>
                         <span>· {e.source === 'manual' ? t.manual : t.auto}</span>
                         {/* Edit and remove are quiet icons at the end of this line, kept together: on a phone, where the line wraps, they wrap as one. */}
                         {(e.canEdit || (manager && !e.protected)) && <span className="ms-auto -my-1 -me-1 flex items-center">

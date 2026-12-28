@@ -578,7 +578,7 @@
 "leave": "Покинуть круг",
 "saved": "Сохранено",
 "cat.birth": "Рождение",
-"cat.marriage": "Свадьба / помолвка",
+"cat.marriage": "Свадьба",
 "cat.graduation": "Выпускной",
 "cat.achievement": "Достижение",
 "cat.travel": "Путешествие",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Отмечено, что не состоялось",
 "mem.field.expired": "Время плана истекло",
 "mem.field.questionSkipped": "Никто не знал",
-"mem.field.keptPhotos": "Сообщение удалено, фото сохранены"
+"mem.field.keptPhotos": "Сообщение удалено, фото сохранены",
+"cat.engagement": "Помолвка",
+"cat.pregnancy": "Беременность",
+"cat.career": "Карьерная веха",
+"cat.gathering": "Семейная встреча",
+"mem.dateUnknown": "Дата неизвестна",
+"mem.status.upcoming": "Предстоит",
+"mem.status.postponed": "Перенесено",
+"mem.status.cancelled": "Отменено",
+"mem.field.status": "Статус",
+"mem.field.details": "Подробности",
+"mem.field.eventDateText": "Дата, как сказано"
 }

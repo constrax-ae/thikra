@@ -290,6 +290,17 @@ function missedCallPush(circle: number, caller: number, callee: number) {
   }).catch(e => console.error('[push]', e));
 }
 
+/** Android's call notification is on the phone (the app closed, so no JavaScript asks the server): a call that was waiting
+ *  for this person rings now, and the caller sees "Ringing…" instead of "Calling…", as WhatsApp does. */
+export function ringingFromNotification(userId: number, circle: number, callId?: string): boolean {
+  for (const c of calls.values()) {
+    if (c.callee === userId && c.circle === circle && c.state === 'ringing' && (!callId || c.id === callId)) {
+      if (c.waiting) { c.waiting = false; deliver(c.callerSink, { t: 'call_ringing', call: c.id }); }
+      return true;
+    }
+  }
+  return false;
+}
 /**
  * "Decline" pressed on a call notification of a closed phone (POST /api/push/act/decline, the notification's signed token):
  * the call to this person in this chat that is still ringing ends as declined, as if the app had said so.

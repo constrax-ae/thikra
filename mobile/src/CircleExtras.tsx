@@ -110,7 +110,7 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt weight="medium" numberOfLines={1}>{x.name}{x.deathDate ? <Text style={{ fontSize: 12, color: p.muted }}>{`  · ${t.personDeceased}`}</Text> : null}</Txt>
             {!!(x.relation || years(x) || x.userId || x.memories) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[x.relation ? iso(x.relation) : '', years(x), x.userId ? t.linkedAccount : '', x.memories ? countText(x.memories, t.mem.memoriesN) : ''].filter(Boolean).join(' · ')}</Muted>}
-            {(!!x.parents?.length || !!x.spouses?.length) && <Muted numberOfLines={1} style={{ fontSize: 12 }}>{[
+            {(!!x.parents?.length || !!x.spouses?.length) && <Muted numberOfLines={2} style={{ fontSize: 12, lineHeight: 17 }}>{[
               x.parents?.length ? `${t.mem.parents}: ${iso(x.parents.map(nameOf).join(', '))}` : '', x.spouses?.length ? `${t.mem.spouse}: ${iso(x.spouses.map(nameOf).join(', '))}` : ''].filter(Boolean).join(' · ')}</Muted>}
           </View>
           {manager && <Icon name="pen" size={15} color={p.muted} />}

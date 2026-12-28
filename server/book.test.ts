@@ -82,12 +82,13 @@ test('the story: a title the family chooses, tone that follows the event, a mode
   add('وفاة الجد', '2026-02-20', 'passing');
   add('زواج أحمد', '2026-03-05', 'marriage');
   add('موقف الكبسة المحروقة', '2026-10-10', null, 'funny');
+  add('رحلة العائلة إلى تركيا', '2026-10-12', 'travel');
   const draft = await (await book(a, circle, '?year=2026&lang=ar')).text();
   assert.match(draft, /جاءت البشرى|أضاءت|حلّ في العائلة/, 'joy for a birth');
   assert.match(draft, /رحمه الله/, 'dignity and a prayer for a passing');
   assert.match(draft, /لكن الدنيا لا تصفو دائماً/, 'the tone shift is bridged: joy to sorrow');
   assert.match(draft, /وكأن الأيام أرادت أن تواسي القلوب/, 'and sorrow to joy');
-  assert.match(draft, /ضحكت الدار|المواقف التي لن تُنسى/, 'humour for a funny moment');
+  assert.doesNotMatch(draft, /موقف الكبسة المحروقة/, 'a funny moment from the chat is no family event: it is not in the book');
   assert.match(draft, /الفصل الأول/); assert.match(draft, /الفصل الثاني/);
   assert.match(draft, /مسودة كتبتها القواعد/, 'a draft says it is a draft');
 
@@ -165,4 +166,27 @@ test('the book is written through OpenAI too, and its tokens land on the owner\'
   assert.equal(Number(one("SELECT COALESCE(SUM(input_tokens),0) i FROM agent_usage")!.i), before + 1_000, 'the book\'s tokens are counted');
 
   delete process.env.THIKRA_AI_PROVIDER; delete process.env.OPENAI_API_KEY;
+});
+
+test('the story and "on this day" keep only what happened: no postponed or cancelled plan, and "on this day" only with a known day', async () => {
+  const a = await login('الجامع');
+  const circle = (await j(a, '/api/circles', 'POST', { name: 'آل سالم' })).id as number;
+  const add = (title: string, date: string, status: string | null, precision: string | null = null) =>
+    run("INSERT INTO archive_entries (circle_id, title, summary, category, event_date, source, kind, memory_status, date_precision) VALUES (?, ?, ?, 'marriage', ?, 'manual', 'event', ?, ?)",
+      circle, title, `ملخص ${title}`, date, status, precision);
+  add('عرس تم', '2026-03-10', 'completed');
+  add('عرس قديم', '2026-04-10', null);
+  add('عرس مؤجل', '2026-05-10', 'postponed', 'none');
+  add('عرس ملغى', '2026-06-10', 'cancelled');
+  const html = await (await book(a, circle, '?year=2026&lang=ar')).text();
+  assert.match(html, /عرس تم/); assert.match(html, /عرس قديم/, 'older rows without a status happened');
+  assert.doesNotMatch(html, /عرس مؤجل/); assert.doesNotMatch(html, /عرس ملغى/);
+
+  const today = new Date().toISOString().slice(0, 10), lastYear = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
+  add('يوم معروف', lastYear, 'completed');
+  add('شهر فقط', lastYear, 'completed', 'month');
+  add('بلا يوم', lastYear, 'completed', 'none');
+  add('أُلغي', lastYear, 'cancelled');
+  const items = (await j(a, `/api/circles/${circle}/today`)).items as any[];
+  assert.deepEqual(items.filter(i => i.type === 'memory').map(i => i.title), ['يوم معروف']);
 });

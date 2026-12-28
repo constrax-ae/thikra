@@ -6,11 +6,9 @@ import { cleanDate } from '../lib/storage.ts';
 import { isReadOnly } from '../billing.ts';
 import { type Context } from 'hono';
 import { app, type Env, today } from '../app.ts';
-import { configured as aiConfigured } from '../lib/ai.ts';
-import { flag } from '../lib/ops.ts';
 import {
   KEEP_PHOTOS_DEFAULT, VISIBLE_SQL, addMedia, answerQuestion, canEditMemory, confirmPending, dropPending, editMemory, keepsPhotos, memoryDetails,
-  memoryHistory, mergeInto, refineMemory, removeMedia, setAccess, visibleArgs, type MemoryDetails, type MemoryEdit,
+  memoryHistory, mergeInto, removeMedia, setAccess, visibleArgs, type MemoryDetails, type MemoryEdit,
 } from '../lib/memory.ts';
 
 /** The memories of one family, with each one's people, photos and place, and whether this person may correct it. */
@@ -20,7 +18,7 @@ function withAll(rows: Row[], circleId: number, role: string, userId: number) {
   return rows.map(r => {
     const canEdit = canEditMemory(r, role, userId);
     const d = withDetails(details.get(r.id));
-    return { ...r, media: media.get(r.id) ?? [], ...d, access: canEdit ? d.access : [], canEdit };
+    return { ...r, media: media.get(r.id) ?? [], ...d, access: canEdit ? d.access : [], tellers: canEdit ? d.tellers : [], canEdit };
   });
 }
 app.get('/api/circles/:id/archive', c => {
@@ -55,7 +53,7 @@ app.get('/api/circles/:id/archive/waiting', c => {
 });
 const withDetails = (d: MemoryDetails | undefined) => ({
   people: d?.people ?? [], photos: d?.photos ?? [], sources: d?.sources ?? 0, location: d?.location ?? null, dateSource: d?.dateSource ?? null, edited: d?.edited ?? false,
-  confirmation: d?.confirmation ?? 'confirmed', pendingUntil: d?.pendingUntil ?? null, question: d?.question ?? null, restricted: d?.restricted ?? false, access: d?.access ?? [],
+  confirmation: d?.confirmation ?? 'confirmed', pendingUntil: d?.pendingUntil ?? null, question: d?.question ?? null, restricted: d?.restricted ?? false, access: d?.access ?? [], tellers: d?.tellers ?? [],
 });
 /** A memory this person can see (the archive's own rules, pending plans included), and whether they may correct it. */
 function memoryFor(c: Context<Env>, id = Number(c.req.param('eid'))) {
@@ -64,7 +62,7 @@ function memoryFor(c: Context<Env>, id = Number(c.req.param('eid'))) {
   const m = e && membership(e.circle_id, user.id);
   if (!e || !m) return { error: c.json({ error: 'not_found' }, 404) };
   const seen = one(`SELECT 1 FROM archive_entries e WHERE e.id = ? AND ${VISIBLE_SQL}`, e.id, ...visibleArgs(m.role, user.id));
-  const hidden = e.kind === 'conflict' && archiveFor(e.circle_id, m.role, user.id).every(x => x.id !== e.id);   // a fresh conflict stays hidden as in the archive
+  const hidden = e.kind === 'funny' || e.kind === 'debate' || e.kind === 'conflict';   // a conversation moment is no memory: hidden as in the archive
   if (!seen || hidden) return { error: c.json({ error: 'not_found' }, 404) };
   return { e, m, canEdit: canEditMemory(e, m.role, user.id) };
 }
@@ -79,8 +77,6 @@ function editable(c: Context<Env>, r: ReturnType<typeof memoryFor>, needEditor =
   return null;
 }
 const body = async (c: Context<Env>) => { const b = await c.req.json().catch(() => null); return b && typeof b === 'object' ? b as Record<string, unknown> : null; };
-/** After a person's change that left the words to the machine (a day, a person), the model may write them again to match. */
-const rewrite = (id: number) => { if (aiConfigured() && flag('memory_ai')) void refineMemory(id).catch(e => console.error('[memory ai]', e?.message ?? e)); };
 
 // A family member corrects a memory: title, description, day, place, kind, main person, the others who took part.
 app.patch('/api/archive/:eid', async c => {
@@ -90,7 +86,6 @@ app.patch('/api/archive/:eid', async c => {
   if (!b) return c.json({ error: 'invalid_memory' }, 400);
   const err = tx(() => editMemory(e, c.get('user').id, b as MemoryEdit, today()));
   if (err) return c.json({ error: err }, 400);
-  if (b.title === undefined && b.summary === undefined) rewrite(e.id);
   return c.json({ ok: true });
 });
 // Every correction ever made to a memory, newest first: by the agent, the model or a person (spec §7).
@@ -122,7 +117,6 @@ app.post('/api/archive/:eid/answer', async c => {
   const { e } = r as Found;
   const err = tx(() => answerQuestion(e, c.get('user').id, b, today()));
   if (err) return c.json({ error: err }, 400);
-  rewrite(e.id);
   return c.json({ ok: true });
 });
 // Photos and videos added to a memory by hand, or taken out of it.

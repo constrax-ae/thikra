@@ -1,11 +1,12 @@
-import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import { BlurView } from 'expo-blur';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { NetImage } from './NetImage';
 import { ActivityIndicator, Alert, Animated, Dimensions, Easing, Image, Keyboard, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { Text, TextInput } from './Text';
 import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardAwareScrollView, KeyboardEvents } from 'react-native-keyboard-controller';
+import { FocusedInputEvents, KeyboardAwareScrollView, KeyboardEvents } from 'react-native-keyboard-controller';
+import { TextInput as RNTextInput } from 'react-native';
 import { FORWARD, Icon, type IconName } from './icons';
 import { isRtl, t } from './i18n';
 import { useMotion } from './prefs';
@@ -839,8 +840,27 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
   // keyboard and scrolls inside.
   const [kbH, setKbH] = useState(0);
   const screenH = Dimensions.get('screen').height;
+  // Android: the sheet rises and shrinks for the keyboard, but its list never scrolled to the box being typed in, so a box
+  // low in a tall sheet (a memory's place, a person's dates, a contact's phones) stayed hidden under the keys. Once the
+  // sheet has settled, the box in focus is scrolled into the part still on screen. (iPhone: unchanged.)
+  const body = useRef<ComponentRef<typeof ScrollView>>(null);
+  const bodyAt = useRef(0);
+  const reveal = () => setTimeout(() => {
+    type Measured = { measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => void };
+    const f = RNTextInput.State.currentlyFocusedInput?.() as unknown as Measured | null;
+    const sv = body.current as unknown as Measured | null;
+    if (!f || !sv) return;
+    sv.measureInWindow((_x, sy, _w, sh) => f.measureInWindow((_a, fy, _b, fh) => {
+      const below = fy + fh + space.md - (sy + sh);
+      const above = sy - fy + space.sm;
+      if (below > 0) body.current?.scrollTo({ y: bodyAt.current + below, animated: true });
+      else if (above > 0) body.current?.scrollTo({ y: Math.max(0, bodyAt.current - above), animated: true });
+    }));
+  }, 280);
   useEffect(() => {
-    if (!shown) { setKbH(0); return; }
+    // Closed: nothing is lifted any more. (A sheet saved with the keyboard up closes before the keyboard's own "hidden"
+    // event is heard, and would open next time still raised to the keyboard's height, its last rows cut off.)
+    if (!shown) { setKbH(0); kbLift.setValue(0); return; }
     const lift = (h: number, ms: number) => Animated.timing(kbLift, { toValue: Math.max(0, h), duration: ms, easing: Easing.out(Easing.quad), useNativeDriver: false }).start();
     const to = (h: number, ms: number) => { setKbH(Math.max(0, Math.round(h))); lift(h, ms); };
     const subs = Platform.OS === 'ios'
@@ -848,7 +868,8 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
          Keyboard.addListener('keyboardWillHide', e => to(0, e.duration || 250))]
       // Android: React Native's own keyboard events never reach a sheet (it is a window of its own), so the sheet stayed
       // down and a PIN or a note typed in it was hidden behind the keyboard. The keyboard controller follows the sheet's window too.
-      : [KeyboardEvents.addListener('keyboardWillShow', e => to(e.height, e.duration || 200)), KeyboardEvents.addListener('keyboardWillHide', e => to(0, e.duration || 200))];
+      : [KeyboardEvents.addListener('keyboardWillShow', e => { to(e.height, e.duration || 200); reveal(); }), KeyboardEvents.addListener('keyboardWillHide', e => to(0, e.duration || 200)),
+         FocusedInputEvents.addListener('focusDidSet', () => reveal())];
     return () => { subs.forEach(x => x.remove()); };
   }, [shown, kbLift]);
   if (!shown) return null;
@@ -880,7 +901,8 @@ export function Sheet({ open, onClose, onClosed, title, children, bare }: { open
               </View>
             ) : <View style={{ height: space.md }} />}
           </View>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: 0 }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+          <ScrollView ref={body} contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: 0 }} keyboardShouldPersistTaps="handled"
+            {...(Platform.OS === 'android' ? { onScroll: (e: { nativeEvent: { contentOffset: { y: number } } }) => { bodyAt.current = e.nativeEvent.contentOffset.y; }, scrollEventThrottle: 32 } : {})}>{children}</ScrollView>
         </Animated.View>
       </Animated.View>
       {!bare && sheetExtras?.(open)}

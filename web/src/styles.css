@@ -102,6 +102,9 @@
   --color-muted-fill: #666666;   /* fill behind white text (muted unread badge) */
   --color-danger: #ea0038;
   --color-danger-soft: #fde8eb;
+  /* Amber for a plan that is still to come or put off (memory status): text on its soft fill. */
+  --color-warn: #8a4b00;
+  --color-warn-soft: #fdf0d5;
   /* Spacing, radius and type scales: use these, not one-off values (docs/DESIGN-SYSTEM.md). */
   --radius-control: 0.75rem;
   --radius-card: 1rem;
@@ -259,14 +262,14 @@ html[data-theme="dark"] {
   color-scheme: dark;
   --color-paper: #161717; --color-card: #242626; --color-line: #2d2e2e; --color-ink: #fafafa; --color-muted: #959393;
   --color-green: #21c063; --color-green-soft: #103529; --color-brand: #21c063; --color-muted-fill: #959393; --color-gold: #21c063; --color-gold-dark: #2bd070; --color-on-soft: #d9fdd3; --color-tick-read: #53bdeb;
-  --color-danger: #fb5061; --color-danger-soft: #321622;
+  --color-danger: #fb5061; --color-danger-soft: #321622; --color-warn: #f5b454; --color-warn-soft: #3a2a10;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) {
     color-scheme: dark;
     --color-paper: #161717; --color-card: #242626; --color-line: #2d2e2e; --color-ink: #fafafa; --color-muted: #959393;
     --color-green: #21c063; --color-green-soft: #103529; --color-brand: #21c063; --color-muted-fill: #959393; --color-gold: #21c063; --color-gold-dark: #2bd070; --color-on-soft: #d9fdd3; --color-tick-read: #53bdeb;
-    --color-danger: #fb5061; --color-danger-soft: #321622;
+    --color-danger: #fb5061; --color-danger-soft: #321622; --color-warn: #f5b454; --color-warn-soft: #3a2a10;
   }
 }
 

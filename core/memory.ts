@@ -24,10 +24,13 @@ const PAST_AR = words([
 ]);
 const PAST_AR_AGO = /قبل (يوم|يومين|اسبوع|اسبوعين|شهر|شهرين|سنه|سنتين|\d+ (ايام|اسابيع|اشهر|سنوات|يوم))/;
 
-const PLANNED_EN = /\b(tomorrow|next (week|weekend|month|year|friday|saturday|sunday|monday|tuesday|wednesday|thursday)|will|we'll|i'll|they'll|going to|gonna|plan(ning)? to|planning|upcoming|this coming|in (two|three|a few|\d+) (days|weeks|months)|save the date|are celebrating|is celebrating|we are having|we're having)\b/;
+const PLANNED_EN = /\b(tomorrow|next (week|weekend|month|year|friday|saturday|sunday|monday|tuesday|wednesday|thursday)|will|we'll|i'll|they'll|going to|gonna|plan(ning)? to|planning|upcoming|this coming|in (two|three|a few|\d+) (days|weeks|months)|save the date|are celebrating|is celebrating|we are having|we're having|(on|this) (friday|saturday|sunday|monday|tuesday|wednesday|thursday)|(i am|i'm|im|we are|we're|they are|they're|he is|she is|he's|she's) (flying|travelling|traveling|going|leaving|heading|off))\b/;
 const PLANNED_AR = words([
   'بكره', 'بكرا', 'غدا', 'بعد بكره', 'الاسبوع الجاي', 'الاسبوع القادم', 'الشهر الجاي', 'الشهر القادم', 'السنه الجايه', 'السنه القادمه',
   'سوف', 'راح نحتفل', 'رح نحتفل', 'بنحتفل', 'سنحتفل', 'ناوين', 'نخطط', 'نبي نسوي',
+  // "I'm travelling / we're going": said of a trip, the present is the plan ("مسافر لندن الأسبوع الجاي").
+  'سأسافر', 'سنسافر', 'بسافر', 'بنسافر', 'راح اسافر', 'رح اسافر', 'راح نسافر', 'رح نسافر', 'مسافر', 'مسافرة', 'مسافرين',
+  'رايح', 'رايحة', 'رايحين', 'بنروح', 'سنذهب', 'سأذهب',
 ]);
 
 /** Whole-word (or whole-phrase) presence of an already-normalised Arabic word in already-normalised text. */
@@ -48,6 +51,8 @@ export function eventTense(raw: string): Tense {
 // ---- the day it happened ----------------------------------------------------------------------------------------------
 
 const MONTHS_EN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const WEEK_EN = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const WEEK_AR = words(['الاحد', 'الاثنين', 'الثلاثاء', 'الاربعاء', 'الخميس', 'الجمعة', 'السبت']);
 const MONTHS_AR = words(['يناير', 'فبراير', 'مارس', 'ابريل', 'مايو', 'يونيو', 'يوليو', 'اغسطس', 'سبتمبر', 'اكتوبر', 'نوفمبر', 'ديسمبر']);
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -77,6 +82,8 @@ export function eventDay(raw: string, sentDay: string): EventDay {
   let m: RegExpExecArray | null;
   const found =
     (/\b(the day before yesterday)\b/.test(t) || hasWord(t, normalize('اول امس')) ? text(shift(sentDay, -2)) : null)
+    // "today", "اليوم": the message's own day, said in the text (so nobody is asked which day it was).
+    ?? (/\b(today|tonight|this (morning|afternoon|evening))\b/.test(t) || hasWord(t, normalize('اليوم')) || hasWord(t, normalize('الليله')) ? text(sentDay) : null)
     ?? (/\b(yesterday|last night)\b/.test(t) || hasWord(t, normalize('امس')) || hasWord(t, normalize('البارحه')) || hasWord(t, normalize('البارح')) ? text(shift(sentDay, -1)) : null)
     ?? ((m = /\b(\d{1,2}|a|one|two|three) days? ago\b/.exec(t)) ? text(shift(sentDay, -({ a: 1, one: 1, two: 2, three: 3 } as Record<string, number>)[m[1]] || -Number(m[1]))) : null)
     ?? (/قبل يومين/.test(t) ? text(shift(sentDay, -2)) : null)
@@ -132,28 +139,76 @@ const WE_EN = /\b(we|us)\b/;
 const WE_AR = words(['احتفلنا', 'اجتمعنا', 'تجمعنا', 'سافرنا', 'رحنا', 'كنا', 'وصلنا', 'رجعنا', 'انتقلنا', 'نحن', 'احنا', 'حضرنا']);
 export const writerTookPart = (raw: string) => { const t = normalize(raw); return WE_EN.test(t) || WE_AR.some(w => hasWord(t, w)); };
 
+// "I'm travelling", "سأسافر": the writer tells of their own trip. Arabic drops the pronoun, so the verb's own form says it.
+const SELF_EN = /\b(i|i'm|im|i'll|i've|me|my|we|we're|we'll|we've|us|our)\b/;
+const SELF_AR = words(['انا', 'سأسافر', 'بسافر', 'اسافر', 'مسافر', 'مسافرة', 'رايح', 'رايحة', 'سافرت', 'رجعت', 'وصلت',
+  'سنسافر', 'نسافر', 'بنسافر', 'رايحين', 'مسافرين', 'نروح', 'بنروح', 'رحت', 'طلعنا']);
+/** The writer speaks of themselves ("I", "we", or an Arabic first-person verb): with nobody else named, the trip is theirs. */
+export const writerSpeaksOfSelf = (raw: string) => { const t = normalize(raw); return SELF_EN.test(t) || writerTookPart(raw) || SELF_AR.some(w => hasWord(t, w)); };
+
+// ---- the place --------------------------------------------------------------------------------------------------------------
+
+const NOT_PLACE_EN = new Set(['I', ...['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', ...MONTHS_EN].map(w => w[0].toUpperCase() + w.slice(1))]);
+const NOT_PLACE_AR = new Set(words(['بكره', 'بكرا', 'غدا', 'اليوم', 'امس', 'الاسبوع', 'الشهر', 'السنه', 'بعد', 'قبل', 'مع', 'عند', 'يوم', 'الليله', 'الحين', 'هالاسبوع', 'انا', 'احنا', 'نحن', 'كلنا', 'العمره', 'الحج']));
+// On the text as written (the place keeps its own spelling), so each hamza and ta-marbuta form is spelled out.
+const TRAVEL_VERB_AR = 'س[أا]سافر|سنسافر|بسافر|بنسافر|[أا]سافر|نسافر|سافرت|سافرنا|سافر|مسافرين|مسافر[ةه]|مسافر';
+const TO_AR = '[إا]ل[ىي]';
+
+/**
+ * Where a trip goes, when the text names it: "to Turkey", "travel to USA", "إلى أمريكا", "مسافر لندن". Only a capitalised
+ * name in English and a word after a travel verb or "إلى" in Arabic; never a day or a time word. `null` when it says none.
+ */
+export function travelPlace(raw: string): string | null {
+  const en = /\b(?:to|in)\s+([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)?)/u.exec(raw);
+  if (en) {
+    const [first, second] = en[1].split(/\s+/);
+    if (!NOT_PLACE_EN.has(first)) return (second && !NOT_PLACE_EN.has(second) ? `${first} ${second}` : first).slice(0, 80);
+  }
+  const ar = new RegExp(`(?:^|[^\\p{L}])(?:(?:${TRAVEL_VERB_AR})\\s+(?:${TO_AR}\\s+)?|${TO_AR}\\s+)([^\\s،,.!؟?]+)`, 'u').exec(raw);
+  if (ar && !NOT_PLACE_AR.has(normalize(ar[1]))) {
+    // "لأمريكا" / "للسعودية": the joined "to" comes off ("لندن" stays whole).
+    const w = ar[1].startsWith('لل') ? 'ال' + ar[1].slice(2) : /^ل[أإآ]/.test(ar[1]) ? ar[1].slice(1) : ar[1];
+    return w.slice(0, 80);
+  }
+  return null;
+}
+
 // ---- the memory's own words --------------------------------------------------------------------------------------------
 
-export type MemoryCategory = Category;
+/** A memory's kind: the rules' categories, plus four only the language model gives (from the client's memory prompt). */
+export type MemoryCategory = Category | 'engagement' | 'pregnancy' | 'career' | 'gathering';
 export const isArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 
-const TITLES: Record<'ar' | 'en', Record<Category, string>> = {
-  ar: { birthday: 'عيد ميلاد {name}', birth: 'ولادة {name}', marriage: 'زواج {name}', graduation: 'تخرّج {name}', achievement: 'إنجاز {name}', travel: 'رحلة {name}', health: 'صحة {name}', passing: 'رحيل {name}', family_news: 'خبر عن {name}' },
-  en: { birthday: '{name}\u2019s birthday', birth: 'Birth of {name}', marriage: '{name}\u2019s wedding', graduation: '{name}\u2019s graduation', achievement: '{name}\u2019s achievement', travel: '{name}\u2019s trip', health: '{name}\u2019s health', passing: 'Passing of {name}', family_news: 'News about {name}' },
+const TITLES: Record<'ar' | 'en', Record<MemoryCategory, string>> = {
+  ar: { birthday: 'عيد ميلاد {name}', birth: 'ولادة {name}', marriage: 'زواج {name}', graduation: 'تخرّج {name}', achievement: 'إنجاز {name}', travel: 'رحلة {name}', health: 'صحة {name}', passing: 'رحيل {name}', family_news: 'خبر عن {name}',
+    engagement: 'خطوبة {name}', pregnancy: 'حمل {name}', career: 'محطة مهنية لـ{name}', gathering: 'تجمّع العائلة مع {name}' },
+  en: { birthday: '{name}\u2019s birthday', birth: 'Birth of {name}', marriage: '{name}\u2019s wedding', graduation: '{name}\u2019s graduation', achievement: '{name}\u2019s achievement', travel: '{name}\u2019s trip', health: '{name}\u2019s health', passing: 'Passing of {name}', family_news: 'News about {name}',
+    engagement: '{name}\u2019s engagement', pregnancy: '{name}\u2019s pregnancy', career: '{name}\u2019s career milestone', gathering: 'Family gathering with {name}' },
 };
 const ENGAGED = /\b(engaged|engagement|proposed)\b|خطوب|خطبه/;
 const ANNIVERSARY = /\banniversary\b|ذكري زواج/;
 const GATHERING = /\b(family gathering|family reunion|get together)\b|اجتماع العائله|تجمع العائله|لمه العائله/;
+const OUTING = new RegExp(`\\b(picnic|family outing|camping|the beach)\\b|${words(['نزهة', 'كشتة', 'تخييم', 'طلعة عائلية', 'البحر']).join('|')}`);
+
+const GENERIC: Record<'ar' | 'en', Record<MemoryCategory, string>> = {
+  ar: { birthday: 'عيد ميلاد', birth: 'مولود جديد', marriage: 'زواج في العائلة', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'رحلة', health: 'خبر صحي', passing: 'رحيل',
+    family_news: 'خبر عائلي', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع العائلة' },
+  en: { birthday: 'A birthday', birth: 'A new baby', marriage: 'A family wedding', graduation: 'A graduation', achievement: 'An achievement', travel: 'A trip', health: 'Health news', passing: 'A passing',
+    family_news: 'Family news', engagement: 'An engagement', pregnancy: 'A pregnancy', career: 'A career milestone', gathering: 'A family gathering' },
+};
+/** A title from the kind alone, for a memory whose person the rules could not name (never the message's raw words). */
+export const genericTitle = (category: MemoryCategory | null, raw: string): string => GENERIC[isArabic(raw) ? 'ar' : 'en'][category ?? 'family_news'];
 
 /**
  * A title for the memory, in the language the message was written in. With a person from the tree it is the event and
  * the name ("Ahmed's birthday", "عيد ميلاد أحمد"); without one there is no name to give, and `null` says so (the caller
  * keeps the message's own words as the title rather than make one up).
  */
-export function memoryTitle(category: Category | null, name: string | null, raw: string): string | null {
+export function memoryTitle(category: MemoryCategory | null, name: string | null, raw: string): string | null {
   const lang = isArabic(raw) ? 'ar' : 'en';
   const t = normalize(raw);
   if (category === 'family_news' && GATHERING.test(t)) return lang === 'ar' ? 'اجتماع العائلة' : 'Family gathering';
+  if (category === 'travel' && OUTING.test(t)) return lang === 'ar' ? 'نزهة العائلة' : 'Family outing';
   if (!category || !name) return null;
   if (category === 'marriage' && ENGAGED.test(t)) return lang === 'ar' ? `خطوبة ${name}` : `${name}\u2019s engagement`;
   if (category === 'birthday' && ANNIVERSARY.test(t)) return lang === 'ar' ? `ذكرى زواج ${name}` : `${name}\u2019s anniversary`;
@@ -196,8 +251,8 @@ export function sameEvent(known: EventShape, next: EventShape): boolean {
 // ---- plans (phase 3) ------------------------------------------------------------------------------------------------------
 
 /**
- * The day a plan is for, when the text says it: "tomorrow", "the day after tomorrow", "in 3 days", "today/tonight", or a
- * date that is still ahead. `null` when it does not say ("next month", "soon"): a vague plan gets no made-up day.
+ * The day a plan is for, when the text says it: "tomorrow", "the day after tomorrow", "in 3 days", "today/tonight", a
+ * date that is still ahead, or a weekday ("on Friday"). `null` when it does not say ("next month", "soon"): a vague plan gets no made-up day.
  */
 export function plannedDay(raw: string, sentDay: string): string | null {
   const t = normalize(raw);
@@ -215,6 +270,10 @@ export function plannedDay(raw: string, sentDay: string): string | null {
   if ((m = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(${MONTHS_EN.join('|')})\\b`).exec(t))) return nextOf(MONTHS_EN.indexOf(m[2]) + 1, +m[1]);
   if ((m = new RegExp(`\\b(${MONTHS_EN.join('|')}) (\\d{1,2})(?:st|nd|rd|th)?\\b`).exec(t))) return nextOf(MONTHS_EN.indexOf(m[1]) + 1, +m[2]);
   if ((m = new RegExp(`(\\d{1,2}) (${MONTHS_AR.join('|')})`).exec(t))) return nextOf(MONTHS_AR.indexOf(m[2]) + 1, +m[1]);
+  // "on Friday", "this Friday", "يوم الجمعة": the next such day after the message (a week on when it is said on that day).
+  const dayIdx = (i: number) => { const now = new Date(`${sentDay}T00:00:00Z`).getUTCDay(); return shift(sentDay, ((i - now + 6) % 7) + 1); };
+  if ((m = /\b(?:on|this|next) (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/.exec(t))) return dayIdx(WEEK_EN.indexOf(m[1]));
+  if ((m = new RegExp(`يوم (${WEEK_AR.join('|')})`).exec(t))) return dayIdx(WEEK_AR.indexOf(m[1]));
   return null;
 }
 

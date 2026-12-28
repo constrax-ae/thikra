@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Chat } from '../../src/api';
-import { answerWhenRings } from '../../src/calls';
+import { answerWhenRings, startVoiceCall } from '../../src/calls';
 import { ChatScreen } from '../../src/ChatScreen';
 import { ChatFace } from '../../src/Chats';
 import { LockGate } from '../../src/ChatLockUi';
@@ -44,6 +44,14 @@ export default function ChatRoute() {
   // PIN) stays open, as in WhatsApp; the lock applies from the next time in.
   const shownOpen = !!chat && !chat.locked;
   useEffect(() => { if (shownOpen) setPassed(true); }, [shownOpen]);
+  // Opened by Call back on a missed call's notification (WhatsApp): the chat opens and the call goes out at once, only once,
+  // and only after a locked chat has been unlocked.
+  const calledBack = useRef(false);
+  useEffect(() => {
+    if (open !== 'callback' || calledBack.current || !chat || chat.kind !== 'direct' || !chat.peerId || (chat.locked && !passed)) return;
+    calledBack.current = true;
+    void startVoiceCall(chat.id, { id: chat.peerId, name: chat.name, avatarAt: chat.peerAvatarAt ?? null });
+  }, [open, chat, passed]);
   // Leaving a locked chat locks the folder again, as WhatsApp does: the next way in asks again.
   const lockedNow = !!chat?.locked;
   useEffect(() => () => { if (lockedNow) chatLock.lock(); }, [lockedNow]);

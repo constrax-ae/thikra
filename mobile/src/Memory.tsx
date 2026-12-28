@@ -8,7 +8,7 @@ import { TAB_SPACE } from './Tabs';
 import { savedChats } from './chatCache';
 
 import { useSession } from './session';
-import { KeepPhotosRow } from './MemoryUi';
+import { KeepPhotosRow, byHeading, whenText } from './MemoryUi';
 
 const MEM_KEY = 'thekra.memory';
 /** The memory list saved for this person (an older copy saved without its owner is not used). */
@@ -28,7 +28,7 @@ import { api, mediaSource, type Chat } from './api';
 import { openFamily, openNewChat } from './nav';
 import { FamilyCard, NewFamilyCard } from './FamilyPage';
 import { AgentDot, FamilyRow, Mark, lastLine, whenShort } from './familyBits';
-import { cardWord, locale, t } from './i18n';
+import { cardWord, isRtl, locale, num, t } from './i18n';
 import { fmtDate } from './fmt';
 import { AppSwitch, Avatar, Card, Eyebrow, FadeIn, HeroArt, TimelineSkeleton, Muted, Press, Txt } from './ui';
 import { FORWARD, Icon, type IconName } from './icons';
@@ -101,11 +101,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
   }, [load]);
 
   // Grouped by month, newest first, as the server sends them.
-  const groups = (list ?? []).reduce<Array<[string, Entry[]]>>((acc, e) => {
-    const k = monthOf(e.eventDate); const last = acc[acc.length - 1];
-    if (last && last[0] === k) last[1].push(e); else acc.push([k, [e]]);
-    return acc;
-  }, []);
+  const groups = byHeading(list ?? []);   // a year-only memory under its year, one with no date under "Date unknown", last
   const open = (id: number) => { const c = circles.find(x => x.id === id); if (c) onOpenCircle?.({ ...c, openArchive: true }); };
 
   const droid = Platform.OS === 'android';
@@ -192,6 +188,7 @@ export function Memory({ onOpenCircle, part }: { onOpenCircle?: (c: Chat) => voi
 const CAT_ICON: Record<string, IconName> = {
   birthday: 'heart', birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
   health: 'shield', passing: 'memory', family_news: 'chats', other: 'sparkle',
+  engagement: 'heart', pregnancy: 'heart', career: 'star', gathering: 'group',
 };
 
 /** The summary often repeats the title with the author in front ("Rizwan: …"); then it says nothing new. */
@@ -205,7 +202,10 @@ const sameText = (title: string, summary: string) => {
 function Moment({ e, first, last, onPress }: { e: Entry; first: boolean; last: boolean; onPress: () => void }) {
   const p = usePalette();
   const d = new Date(`${String(e.eventDate).slice(0, 10)}T00:00:00`);
-  const when = Number.isNaN(d.getTime()) ? e.eventDate : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
+  // Only as exact as the date is known: a memory of "2019" or "last summer" is not given a made-up day.
+  const precise = !(e as { datePrecision?: string }).datePrecision || (e as { datePrecision?: string }).datePrecision === 'day';
+  const when = !precise ? whenText(e as { eventDate: string; datePrecision?: string; eventDateText?: string | null }, 'card')
+    : Number.isNaN(d.getTime()) ? e.eventDate : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
   // The server shortens titles; the summary usually holds the whole sentence after "Author: ".
   // Show the fuller of the two once, and the summary as a second line only when it adds something.
   const full = (e.summary ?? '').replace(/^[^:：]{1,40}[:：]\s*/, '').trim();
@@ -261,10 +261,10 @@ export function Summary({ entries }: { entries: Array<{ category: string | null;
       {/* The brand's living background, as on the sign-in screen and the profile card. */}
       <Aurora />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <Txt weight="heavy" style={{ color: '#f0d28a', fontSize: 44, lineHeight: 50, letterSpacing: -1 }}>{entries.length}</Txt>
+        <Txt weight="heavy" style={{ color: '#f0d28a', fontSize: 44, lineHeight: 50, letterSpacing: -1 }}>{num(entries.length)}</Txt>
         <View style={{ flex: 1 }}>
           <Txt weight="medium" style={{ color: '#ffffff' }}>{t.archEntries}</Txt>
-          {!!since && <Txt size="small" style={{ color: '#ffffffb3' }}>{since} →</Txt>}
+          {!!since && <Txt size="small" style={{ color: '#ffffffb3' }}>{since} {isRtl ? '←' : '→'}</Txt>}
         </View>
         <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: '#ffffff1f', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="sparkle" size={22} color="#f0d9a0" />
@@ -275,7 +275,7 @@ export function Summary({ entries }: { entries: Array<{ category: string | null;
           <View key={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 10, borderRadius: 14, backgroundColor: '#ffffff1f' }}>
             <Icon name={CAT_ICON[c] ?? 'sparkle'} size={13} color="#ffffff" />
             <Txt size="caption" weight="medium" style={{ color: '#ffffff' }}>{t.cat[c] ?? c}</Txt>
-            <Txt size="caption" weight="heavy" style={{ color: '#f0d9a0' }}>{n}</Txt>
+            <Txt size="caption" weight="heavy" style={{ color: '#f0d9a0' }}>{num(n)}</Txt>
           </View>
         ))}
       </View>

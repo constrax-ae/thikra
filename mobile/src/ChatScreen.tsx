@@ -47,7 +47,7 @@ import { mentionQuery, mentionedIds, pickMention } from '../../core/mentions';
 import { plainText } from '../../core/format';
 import { Storage } from 'expo-sqlite/kv-store';
 import { ChatSecuritySheet, NoticeLine, useNotices } from './Security';
-import { cardWord, iso, systemText, t, locale, ltr, lang, isRtl } from './i18n';
+import { cardWord, iso, systemText, t, locale, ltr, lang, isRtl, num } from './i18n';
 import { usePresence } from './presence';
 import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
@@ -807,7 +807,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const typingNow = typingLabel(typersOf(chat.id), t, kind !== 'direct');
   // A group says who is in it, by the names as saved, the way WhatsApp does (first names alone ran together: "QA, QA, You"); until that is loaded, how many.
   const subtitle = kind === 'direct' ? '' : members.length > 1 ? [...members.filter(m => m.id !== me.id).map(m => iso(m.name.trim())), t.you].join(isRtl ? '، ' : ', ')
-    : (members.length || chat.members || 1) === 1 ? t.oneMember : `${chat.members} ${t.members}`;
+    : (members.length || chat.members || 1) === 1 ? t.oneMember : `${num(chat.members ?? 1)} ${t.members}`;
   const sameBlock = (a?: Msg, b?: Msg) =>
     !!a && !!b && a.kind !== 'system' && b.kind !== 'system' && a.userId === b.userId &&
     Math.abs(toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime()) < 5 * 60_000;

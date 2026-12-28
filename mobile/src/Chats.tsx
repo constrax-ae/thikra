@@ -29,7 +29,7 @@ import { typingLabel, useTyping } from './typing';
 import { RequestsSheet } from './Requests';
 import { ListsSheet, loadLists, type ChatListRow } from './Lists';
 import { plainText } from '../../core/format';
-import { isRtl, iso, locale, ltr, t, cardWord, systemText } from './i18n';
+import { isRtl, iso, locale, ltr, t, cardWord, systemText, num } from './i18n';
 import { fmtDate } from './fmt';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
@@ -102,6 +102,9 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
   // My own last message says how far it got instead of saying "You:"; in a group, someone else's says whose it is.
   const mineLast = (c.lastKind || (enc && dp)) && (enc ? !!dp && dp.userId === meId : c.lastFromMe) && kind !== 'deleted';
   const iconKind = !!kind && !!KIND_ICON[kind];
+  // A call as the last line (WhatsApp): the phone icon by direction, red for a call this member missed; no ticks and no "You:".
+  const callIcon: IconName | undefined = kind !== 'call' ? undefined : c.lastCallMissed ? 'call-missed'
+    : (() => { try { return JSON.parse((c.lastText ?? '').slice(4))?.a?.caller === meId ? 'call-out' : 'call-in'; } catch { return 'call-in'; } })();
   const row = (
     // A finger dragged sideways across the row is not a tap: without this, a swipe on Android (where rows have no swipe
     // actions) still opened the chat when let go, which WhatsApp never does.
@@ -157,14 +160,15 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
               <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{' '}</Txt>
             ) : !c.lastKind && !(enc && dp) ? (
               // Nothing said yet: a one-to-one chat invites the first word (its "2 members" told nobody anything); a group says who is in it.
-              <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`}</Txt>
+              <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${num(c.members ?? 1)} ${t.members}`}</Txt>
             ) : (
               <>
                 {mineLast ? <View style={{ paddingTop: 2 }}><Icon name={c.lastTick === 'read' || c.lastTick === 'delivered' ? 'check-double' : 'check'} size={17} color={c.lastTick === 'read' ? p.read : p.muted} label={t.tick[c.lastTick ?? 'sent']} /></View>
                   : c.kind !== 'direct' && !!who && iconKind && <Txt numberOfLines={1} style={{ maxWidth: '45%', fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k), color: p.muted }}>{who}:</Txt>}
                 {iconKind && <View style={{ paddingTop: 2 }}><Icon name={KIND_ICON[kind!]} size={16} color={p.muted} /></View>}
+                {callIcon && <View style={{ paddingTop: 2 }}><Icon name={callIcon} size={16} color={c.lastCallMissed ? p.danger : p.muted} /></View>}
                 {/* In a group, whose message it is runs on in the same text, so a second line starts under the name (WhatsApp). */}
-                <Txt numberOfLines={ios ? 2 : 1} style={{ flex: 1, fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k), color: p.muted }}>{!mineLast && c.kind !== 'direct' && !!who && !iconKind ? `${who}: ` : ''}{body}</Txt>
+                <Txt numberOfLines={ios ? 2 : 1} style={{ flex: 1, fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k), color: c.lastCallMissed && callIcon ? p.danger : p.muted }}>{!mineLast && c.kind !== 'direct' && !!who && !iconKind && !callIcon ? `${who}: ` : ''}{body}</Txt>
               </>
             )}
           </View>

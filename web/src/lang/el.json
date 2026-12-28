@@ -578,7 +578,7 @@
 "leave": "Αποχώρηση από τον κύκλο",
 "saved": "Αποθηκεύτηκε",
 "cat.birth": "Γέννηση",
-"cat.marriage": "Γάμος / αρραβώνας",
+"cat.marriage": "Γάμος",
 "cat.graduation": "Αποφοίτηση",
 "cat.achievement": "Επίτευγμα",
 "cat.travel": "Ταξίδι",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Δηλώθηκε ότι δεν έγινε",
 "mem.field.expired": "Ο χρόνος του σχεδίου έληξε",
 "mem.field.questionSkipped": "Κανείς δεν ήξερε",
-"mem.field.keptPhotos": "Το μήνυμά της διαγράφηκε, οι φωτογραφίες κρατήθηκαν"
+"mem.field.keptPhotos": "Το μήνυμά της διαγράφηκε, οι φωτογραφίες κρατήθηκαν",
+"cat.engagement": "Αρραβώνας",
+"cat.pregnancy": "Εγκυμοσύνη",
+"cat.career": "Επαγγελματικό ορόσημο",
+"cat.gathering": "Οικογενειακή συγκέντρωση",
+"mem.dateUnknown": "Άγνωστη ημερομηνία",
+"mem.status.upcoming": "Προσεχώς",
+"mem.status.postponed": "Αναβλήθηκε",
+"mem.status.cancelled": "Ακυρώθηκε",
+"mem.field.status": "Κατάσταση",
+"mem.field.details": "Λεπτομέρειες",
+"mem.field.eventDateText": "Ημερομηνία όπως ειπώθηκε"
 }

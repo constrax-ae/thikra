@@ -33,7 +33,9 @@ const same = (a: Device | null, b: Device | null) => !!a && !!b && a.token === b
 /** Android shows notifications in a channel; ours is "messages" (the server names it in every notification). */
 async function channel() {
   if (Platform.OS !== 'android') return;
-  await Notifications.setNotificationChannelAsync('messages', { name: 'Messages', importance: Notifications.AndroidImportance.HIGH, sound: 'default' }).catch(() => {});
+  // No `sound`: the library reads 'default' as the name of a sound file in the app, finds none and shows a red error on
+  // every start. Left out, the channel rings with the phone's own notification sound, as before.
+  await Notifications.setNotificationChannelAsync('messages', { name: 'Messages', importance: Notifications.AndroidImportance.HIGH }).catch(() => {});
 }
 
 /** This phone's own token from Apple or Google. Null when the phone cannot have one (the simulator, Android without Firebase). */
@@ -125,7 +127,7 @@ export function watchBadge(): () => void {
   const app = AppState.addEventListener('change', s => { if (s === 'active') void sync(); });
   if (AppState.currentState === 'active') void sync();
   // The Reply / Mark as read buttons in the app's language (ios: modules/tamtim-voip/ios/MessageActions.swift).
-  try { Voip?.setNotificationWords?.({ reply: t.notif.reply, read: t.notif.read, send: t.notif.send, placeholder: t.notif.placeholder, hidden: t.notif.hidden, notSent: t.notif.notSent }); } catch { /* an older build */ }
+  try { Voip?.setNotificationWords?.({ reply: t.notif.reply, read: t.notif.read, send: t.notif.send, placeholder: t.notif.placeholder, hidden: t.notif.hidden, notSent: t.notif.notSent, callBack: t.notif.callBack, message: t.notif.message, missedHidden: t.notif.missedHidden }); } catch { /* an older build */ }
   return () => { sub.remove(); app.remove(); };
 }
 

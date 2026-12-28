@@ -2,7 +2,7 @@
 // place; "Add the text" paints them into the photo itself (photoEdits.addText). The place and the size are fractions of
 // the photo, so what was set on the small preview lands in the same place on the full photo.
 import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Image, Keyboard, Modal, PanResponder, Platform, Pressable, StatusBar, Text as RNText, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Dimensions, Image, Keyboard, Modal, PanResponder, Platform, Pressable, StatusBar, Text as RNText, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toast } from './feedback';
 import { t } from './i18n';
@@ -28,7 +28,10 @@ export function PhotoText({ photo, onDone, onCancel }: { photo: Photo; onDone: (
   const [kb, setKb] = useState(0);
   const box = useRef<ComponentRef<typeof TextInput>>(null);
   useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', e => setKb(e.endCoordinates.height));
+    // Android: this page covers the navigation bar (navigationBarTranslucent) but the keyboard's height leaves that bar out,
+    // so the tools sat one bar too low, Cancel and Add behind the keys. Measured from the keyboard's top edge instead.
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', e => setKb(Platform.OS === 'android'
+      ? Math.max(e.endCoordinates.height, Dimensions.get('screen').height - e.endCoordinates.screenY) : e.endCoordinates.height));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(0));
     const tm = setTimeout(() => box.current?.focus(), 350);
     return () => { show.remove(); hide.remove(); clearTimeout(tm); };

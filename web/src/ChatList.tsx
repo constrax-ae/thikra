@@ -282,7 +282,7 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
 
   // The preview line. Line icons from the app's set stand for the attachment kind (never
   // emoji: they render differently on every platform and ignore the theme's text colour).
-  const KIND_ICON: Record<string, IconName> = { image: 'image', video: 'video', voice: 'mic', file: 'file', deleted: 'ban', contact: 'you', location: 'pin', live: 'location', sticker: 'smile', gif: 'smile', poll: 'chart' };
+  const KIND_ICON: Record<string, IconName> = { call: 'phone', image: 'image', video: 'video', voice: 'mic', file: 'file', deleted: 'ban', contact: 'you', location: 'pin', live: 'location', sticker: 'smile', gif: 'smile', poll: 'chart' };
   const KIND_WORD = (k: string) => ({ image: t.photoWord, video: t.videoWord, voice: t.voiceWord, file: t.fileWord, deleted: t.deletedPreview, text: '', gif: t.gifWord, sticker: t.stickerWord, contact: t.contactWord, location: t.locationWord, live: t.liveWord, poll: t.newPoll } as Record<string, string>)[k] ?? '';
   const Preview = ({ c }: { c: CircleSummary }) => {
     const typing = typingLabel(typersOf(c.id), t, c.kind !== 'direct');
@@ -313,9 +313,9 @@ export function ChatList({ onOpen, activeId, onCount, docked }: { onOpen: (id: n
         {/* <bdi> isolates the name: a Latin name inside an Arabic line (or the reverse)
             otherwise drags the colon and the following text to the wrong side. */}
         {who && <span className="shrink-0"><bdi>{who}</bdi>:</span>}
-        {ic && <Icon name={ic} className="w-3.5 h-3.5 shrink-0" />}
+        {ic && <Icon name={ic} className={`w-3.5 h-3.5 shrink-0${c.lastCallMissed ? ' text-danger' : ''}`} />}
         {/* its own direction, so an English line in the Arabic list is cut at its end ("…"), not at its start */}
-        <span className="truncate" dir="auto">{body}</span>
+        <span className={`truncate${c.lastCallMissed ? ' text-danger' : ''}`} dir="auto">{body}</span>
       </>
     );
   };

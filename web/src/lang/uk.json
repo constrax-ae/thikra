@@ -578,7 +578,7 @@
 "leave": "Вийти з кола",
 "saved": "Збережено",
 "cat.birth": "Народження",
-"cat.marriage": "Весілля / заручини",
+"cat.marriage": "Весілля",
 "cat.graduation": "Випуск",
 "cat.achievement": "Досягнення",
 "cat.travel": "Подорож",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Позначено, що не відбулося",
 "mem.field.expired": "Час плану минув",
 "mem.field.questionSkipped": "Ніхто не знав",
-"mem.field.keptPhotos": "Повідомлення видалено, фото збережено"
+"mem.field.keptPhotos": "Повідомлення видалено, фото збережено",
+"cat.engagement": "Заручини",
+"cat.pregnancy": "Вагітність",
+"cat.career": "Кар’єрна віха",
+"cat.gathering": "Родинна зустріч",
+"mem.dateUnknown": "Дата невідома",
+"mem.status.upcoming": "Попереду",
+"mem.status.postponed": "Перенесено",
+"mem.status.cancelled": "Скасовано",
+"mem.field.status": "Статус",
+"mem.field.details": "Подробиці",
+"mem.field.eventDateText": "Дата, як сказано"
 }

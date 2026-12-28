@@ -120,46 +120,15 @@ async function conflictCircle(phones: [string, string, string, string]) {
   return { id, owner, a, b, d };
 }
 
-test('a conflict is hidden for 24h from everyone but the owner and the two parties, then closed by a reconciliation', async () => {
+test('a heated argument in the chat is not written into the archive: it keeps real family events only (Rakan)', async () => {
   const { id, owner, a, b, d } = await conflictCircle(['+966500000020', '+966500000021', '+966500000022', '+966500000023']);
-
-  assert.equal((await call(`/api/circles/${id}/archive`, { cookie: d })).json.length, 0, 'other members do not see it yet');
-  for (const who of [owner, a, b]) {
-    const rows = (await call(`/api/circles/${id}/archive`, { cookie: who })).json;
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].kind, 'conflict');
-    assert.equal(rows[0].pending, true);
-    assert.equal(rows[0].canAct, true);
-    assert.equal(rows[0].summary, 'حدث خلاف بين خالد وسعد، وكان الجو متوتراً في القروب. نتمنى أن ينتهي وتعود المحبة.');
-  }
+  for (const who of [owner, a, b, d]) assert.equal((await call(`/api/circles/${id}/archive`, { cookie: who })).json.length, 0);
+  const { one } = await import('./db.ts');
+  assert.equal(one('SELECT COUNT(*) n FROM archive_entries WHERE circle_id = ?', id)!.n, 0, 'no conflict, debate or funny entry is stored at all');
   const chat = (await call(`/api/circles/${id}/messages`, { cookie: d })).json;
   assert.ok(!chat.some((m: any) => m.kind === 'system' && /خلاف/.test(m.body)), 'the agent never writes about it in the chat');
-
   await call(`/api/circles/${id}/messages`, { body: { body: 'سامحني يا اخوي ما كان قصدي ابدا' }, cookie: a });
-  const after = (await call(`/api/circles/${id}/archive`, { cookie: d })).json;
-  assert.equal(after.length, 1, 'visible to all once settled');
-  assert.equal(after[0].title, 'خلاف ثم صلح');
-  assert.match(after[0].summary, /عادت المياه إلى مجاريها/);
-  assert.equal(after[0].pending, false);
-  assert.equal((await call(`/api/circles/${id}/archive`, { cookie: owner })).json.length, 1, 'no second conflict is created');
-});
-
-test('the owner or a party can decline a conflict; an uninvolved member cannot', async () => {
-  const { id, owner, a, d } = await conflictCircle(['+966500000030', '+966500000031', '+966500000032', '+966500000033']);
-  const entry = (await call(`/api/circles/${id}/archive`, { cookie: owner })).json[0];
-  assert.equal((await call(`/api/archive/${entry.id}/decline`, { method: 'POST', cookie: d })).res.status, 403);
-  assert.equal((await call(`/api/archive/${entry.id}/decline`, { method: 'POST', cookie: a })).res.status, 200);
-  for (const who of [owner, a, d]) assert.equal((await call(`/api/circles/${id}/archive`, { cookie: who })).json.length, 0);
-});
-
-test('a conflict that stays calm for a week is closed as passed', async () => {
-  const { id, d } = await conflictCircle(['+966500000040', '+966500000041', '+966500000042', '+966500000043']);
-  const { db } = await import('./db.ts');
-  db.prepare("UPDATE archive_entries SET created_at = datetime('now', '-8 days'), visible_after = datetime('now', '-7 days') WHERE circle_id = ?").run(id);
-  const rows = (await call(`/api/circles/${id}/archive`, { cookie: d })).json;
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].title, 'خلاف وتعدّى');
-  assert.match(rows[0].summary, /تعدّت المشكلة/);
+  assert.equal((await call(`/api/circles/${id}/archive`, { cookie: owner })).json.length, 0, 'nor the reconciliation');
 });
 
 test('nothing from before the agent was switched on is analysed for moments', async () => {

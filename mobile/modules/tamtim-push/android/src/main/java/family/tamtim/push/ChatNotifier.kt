@@ -1,6 +1,7 @@
 package family.tamtim.push
 
 import android.app.NotificationChannel
+import androidx.core.app.NotificationManagerCompat
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -46,6 +47,7 @@ object ChatNotifier {
   private const val SUMMARY_ID = 1000
   private const val SUMMARY_TAG = "tamtim-summary"
   private const val CALL_ID = 1002
+  private const val EXTRA_MISSED = "tamtim.missed"
   const val KEY_REPLY = "reply"
   const val ACTION_REPLY = "family.tamtim.push.REPLY"
   const val ACTION_READ = "family.tamtim.push.READ"
@@ -72,13 +74,19 @@ object ChatNotifier {
 
   private class Words(val you: String, val reply: String, val read: String, val newMsg: String, val notSent: String,
     val messages: String, val groups: String, val calls: String, val missedCalls: String, val missedCall: String,
-    val incoming: String, val answer: String, val decline: String, val summary: (Int, Int) -> String)
+    val incoming: String, val answer: String, val decline: String, val summary: (Int, Int) -> String,
+    val callBack: String, val message: String, val missedN: (Int) -> String,
+    val ongoing: String, val calling: String, val hangUp: String, val ongoingCalls: String)
   private val EN = Words("You", "Reply", "Mark as read", "New message", "Not sent. Tap to open the chat", "Messages", "Groups", "Calls",
     "Missed calls", "Missed voice call", "Incoming voice call", "Answer", "Decline",
-    { m, c -> "$m ${if (m == 1) "message" else "messages"} from $c ${if (c == 1) "chat" else "chats"}" })
+    { m, c -> "$m ${if (m == 1) "message" else "messages"} from $c ${if (c == 1) "chat" else "chats"}" },
+    "Call back", "Message", { n -> if (n == 1) "Missed voice call" else "$n missed voice calls" },
+    "Ongoing voice call", "Calling…", "Hang up", "Ongoing calls")
   private val AR = Words("أنت", "رد", "تمييز كمقروءة", "رسالة جديدة", "لم تُرسل. اضغط لفتح المحادثة", "الرسائل", "المجموعات", "المكالمات",
     "المكالمات الفائتة", "مكالمة صوتية فائتة", "مكالمة صوتية واردة", "قبول", "رفض",
-    { m, c -> "$m رسائل من $c محادثات" })
+    { m, c -> "$m رسائل من $c محادثات" },
+    "معاودة الاتصال", "مراسلة", { n -> when { n == 1 -> "مكالمة صوتية فائتة"; n == 2 -> "مكالمتان صوتيتان فائتتان"; n <= 10 -> "$n مكالمات صوتية فائتة"; else -> "$n مكالمة صوتية فائتة" } },
+    "مكالمة صوتية جارية", "جارٍ الاتصال…", "إنهاء المكالمة", "المكالمات الجارية")
   private fun words(ctx: Context) = if (arabic(ctx)) AR else EN
 
   /** Messages and Groups ring as messages; Calls ring as a phone call; missed calls are quiet. The user can change each in Settings. */
@@ -95,6 +103,29 @@ object ChatNotifier {
       enableVibration(true)
     })
     m.createNotificationChannel(NotificationChannel("missed_calls", w.missedCalls, NotificationManager.IMPORTANCE_DEFAULT))
+    // The call in progress: quiet (no sound, no pop-up), pinned while the call lasts, as WhatsApp's "Ongoing voice call".
+    m.createNotificationChannel(NotificationChannel("ongoing_calls", w.ongoingCalls, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+  }
+
+  /** WhatsApp's "Ongoing voice call": the caller's name, a running clock once connected, Hang up, and a tap back into the
+   *  call. Shown by OngoingCallService, which also keeps the microphone working while the app is not on screen. */
+  fun ongoingCall(ctx: Context, cid: Int, name: String, since: Long, hangUp: PendingIntent): android.app.Notification {
+    channels(ctx)
+    val w = words(ctx)
+    val person = Person.Builder().setName(name).setKey("call-$cid").setIcon(IconCompat.createWithBitmap(letter(name))).build()
+    val b = NotificationCompat.Builder(ctx, "ongoing_calls").setSmallIcon(smallIcon(ctx)).setColor(GREEN)
+      .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+      .setContentTitle(name).setContentText(if (since > 0) w.ongoing else w.calling)
+      .setContentIntent(openApp(ctx, cid))
+      .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
+    if (since > 0) b.setUsesChronometer(true).setWhen(since).setShowWhen(true)
+    return b.build()
+  }
+
+  /** Back into the app (the call screen is on top of whatever was open), without opening a chat. */
+  private fun openApp(ctx: Context, cid: Int): PendingIntent {
+    val i = (ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+    return PendingIntent.getActivity(ctx, 3_000_000 + cid, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   /** Draws the push if it is ours to draw. False: expo-notifications shows it as before. */
@@ -176,10 +207,12 @@ object ChatNotifier {
     post(ctx, tag(cid), CHAT_ID, b)
   }
 
-  /** Opening the chat, or Mark as read: its notifications go (also the ones from before this build). */
+  /** Opening the chat, or Mark as read: its notifications go (also the ones from before this build), and its missed-call
+   *  notice too, as WhatsApp does once Call back or Message has been tapped. */
   fun clear(ctx: Context, cid: Int) {
     val m = nm(ctx)
     for (s in m.activeNotifications) if (s.tag == tag(cid) || s.tag?.startsWith("${tag(cid)}:") == true) m.cancel(s.tag, s.id)
+    m.cancel("missed-$cid", CALL_ID)
     summary(ctx)
   }
 
@@ -231,11 +264,30 @@ object ChatNotifier {
 
   // ---- calls -----------------------------------------------------------------------------------------------------------
 
+  /** As WhatsApp: the caller's name and photo, "Missed voice call" (or "3 missed voice calls" when they tried again), the
+   *  time, and Call back / Message. A hidden-preview push (a locked chat) keeps the plain title and no photo. */
   private fun missedCall(ctx: Context, cid: Int, d: Map<String, String>) {
     val w = words(ctx)
+    val name = d["senderName"] ?: d["title"] ?: "Tamtim"
+    val open = d["senderName"] != null
+    val key = d["senderId"]?.let { "u$it" } ?: "n$name"
+    // How many calls from this chat are still unseen: the one already on screen says, plus this one.
+    val before = try { nm(ctx).activeNotifications.firstOrNull { it.tag == "missed-$cid" && it.id == CALL_ID }?.notification?.extras?.getInt(EXTRA_MISSED, 0) ?: 0 } catch (e: Exception) { 0 }
+    val n = before + 1
     val b = NotificationCompat.Builder(ctx, "missed_calls").setSmallIcon(smallIcon(ctx)).setColor(GREEN)
       .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setAutoCancel(true)
-      .setContentTitle(d["title"] ?: "Tamtim").setContentText(w.missedCall).setContentIntent(openChat(ctx, cid))
+      .setContentTitle(name).setContentText(w.missedN(n)).setNumber(n)
+      .setWhen(System.currentTimeMillis()).setShowWhen(true)
+      .addExtras(android.os.Bundle().apply { putInt(EXTRA_MISSED, n) })
+      .setContentIntent(openChat(ctx, cid))
+    if (open) {
+      b.setLargeIcon(d["avatar"]?.let { photo(it, key) } ?: letter(name))
+      // Call back rings them straight away from the chat; Message opens the chat to write. One-to-one only, as WhatsApp.
+      if (d["isGroup"] != "true" && d["isGroup"] != "1") {
+        b.addAction(NotificationCompat.Action.Builder(IconCompat.createWithResource(ctx, smallIcon(ctx)), w.callBack, openChat(ctx, cid, "callback", 1_000_000)).build())
+        b.addAction(NotificationCompat.Action.Builder(IconCompat.createWithResource(ctx, smallIcon(ctx)), w.message, openChat(ctx, cid, null, 2_000_000)).build())
+      }
+    }
     clearCall(ctx, cid)   // the ring is over
     // Its own slot: "call_ended" clears the ringing notification only, never the missed-call notice (WhatsApp keeps it).
     post(ctx, "missed-$cid", CALL_ID, b)
@@ -258,6 +310,30 @@ object ChatNotifier {
       .setFullScreenIntent(answer, true).setContentIntent(answer)
       .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
     post(ctx, "call-$cid", CALL_ID, b)
+    // As WhatsApp: the caller sees "Ringing…" once this phone really rings, which with the app closed only this code knows
+    // (no JavaScript runs to ask the server). Only for a ring the phone can show: notifications on and the calls channel not
+    // silenced. The signed token in the push says who and which chat; the server checks it as it does for Decline.
+    val act = d["act"]
+    if (act != null && canRing(ctx)) {
+      try {
+        val c = URL(apiFor(ctx, cid) + "/api/push/act/ringing").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 5000; c.readTimeout = 5000
+        c.setRequestProperty("content-type", "application/json")
+        val body = JSONObject().put("t", act).apply { d["call"]?.let { put("call", it) } }
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        c.responseCode; c.disconnect()
+      } catch (e: Exception) { Log.w(TAG, "could not say the call rings") }
+    }
+  }
+
+  /** Would a ringing call be shown at all: notifications allowed for the app, and its calls channel not turned off. */
+  private fun canRing(ctx: Context): Boolean {
+    if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val ch = nm(ctx).getNotificationChannel("calls") ?: return true
+      if (ch.importance == NotificationManager.IMPORTANCE_NONE) return false
+    }
+    return true
   }
 
   fun clearCall(ctx: Context, cid: Int) = nm(ctx).cancel("call-$cid", CALL_ID)
@@ -283,10 +359,11 @@ object ChatNotifier {
   }
 
   /** The chat's own address (app/chat/[id].tsx): tapping opens exactly that chat. */
-  private fun openChat(ctx: Context, cid: Int, extra: String? = null): PendingIntent {
+  private fun openChat(ctx: Context, cid: Int, extra: String? = null, slot: Int = 0): PendingIntent {
     val uri = Uri.parse("tamtim://chat/$cid${if (extra != null) "?open=$extra" else ""}")
     val i = Intent(Intent.ACTION_VIEW, uri).setPackage(ctx.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    return PendingIntent.getActivity(ctx, cid * 4 + (if (extra != null) 3 else 0), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    // `slot` keeps buttons apart: two PendingIntents with the same request code would overwrite each other's link.
+    return PendingIntent.getActivity(ctx, slot + cid * 4 + (if (extra != null) 3 else 0), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   private fun openApp(ctx: Context): PendingIntent {

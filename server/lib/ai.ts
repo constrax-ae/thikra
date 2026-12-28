@@ -36,6 +36,8 @@ export interface AiRequest {
   tools?: AiToolDef[];
   /** Ask for a lone JSON object back. The system prompt must still say so (and must contain the word JSON for OpenAI). */
   json?: boolean;
+  /** A model for this one task, instead of THIKRA_AI_MODEL (e.g. a stronger one for the family memory). */
+  model?: string;
 }
 export interface AiTurn { text: string; toolCalls: AiToolCall[]; usage: { input: number; output: number } }
 
@@ -90,7 +92,7 @@ function anthropicBody(r: AiRequest): unknown {
     return { role: 'user', content: m.results.map(x => ({ type: 'tool_result', tool_use_id: x.id, content: x.content })) };
   });
   return {
-    model: model(), max_tokens: r.maxTokens, system: r.system, messages,
+    model: r.model || model(), max_tokens: r.maxTokens, system: r.system, messages,
     ...(r.tools?.length ? { tools: r.tools.map(t => ({ name: t.name, description: t.description, input_schema: { type: 'object', properties: t.properties, ...(t.required ? { required: t.required } : {}) } })) } : {}),
   };
 }
@@ -120,7 +122,7 @@ function openaiBody(r: AiRequest): unknown {
     else for (const x of m.results) messages.push({ role: 'tool', tool_call_id: x.id, content: x.content });
   }
   return {
-    model: model(), messages, max_completion_tokens: r.maxTokens,
+    model: r.model || model(), messages, max_completion_tokens: r.maxTokens,
     ...(r.tools?.length ? { tools: r.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: { type: 'object', properties: t.properties, ...(t.required ? { required: t.required } : {}) } } })), tool_choice: 'auto' } : {}),
     ...(r.json && !r.tools?.length ? { response_format: { type: 'json_object' } } : {}),
   };

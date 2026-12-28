@@ -48,7 +48,7 @@ export interface CircleSummary {
   locked: boolean; wallpaper?: string | null; disappearSeconds?: number | null;
   /** The group's photo (a media id of this chat), and whether an unread message mentions me. */
   photo?: number | null; mentioned?: boolean;
-  lastKind: 'text' | 'voice' | 'image' | 'video' | 'file' | 'deleted' | 'gif' | 'sticker' | 'contact' | 'location' | 'encrypted' | null; lastText: string; /** The newest message is an old encrypted one (encryption switched off since). */ lastEncrypted?: boolean; lastAt: string; lastAuthor: string | null; lastFromMe: boolean;
+  lastKind: 'call' | 'text' | 'voice' | 'image' | 'video' | 'file' | 'deleted' | 'gif' | 'sticker' | 'contact' | 'location' | 'encrypted' | null; lastText: string; /** The newest message is an old encrypted one (encryption switched off since). */ lastEncrypted?: boolean; lastAt: string; lastAuthor: string | null; lastFromMe: boolean; /** The newest item is a call I missed: the list draws it red. */ lastCallMissed?: boolean;
 }
 export interface CircleDetail {
   id: number; kind: Kind; name: string; sensitivity: 'strict' | 'medium' | 'lenient'; agentActive: number; role: string; ownerId: number;
@@ -95,6 +95,8 @@ export interface ArchiveEntry {
   location?: string | null; dateSource?: 'text' | 'message' | 'person' | 'model' | null; edited?: boolean; canEdit?: boolean;
   /** Phases 2–4: a plan waiting to be confirmed, the agent's open question, and who may see it (empty: the whole family). */
   confirmation?: 'confirmed' | 'pending'; pendingUntil?: string | null; question?: 'who' | 'when' | null; restricted?: boolean; access?: number[];
+  /** The memory agent's status, and how much of the day is known (eventDate is then only the day it sorts by; 'none': unknown or cleared). */
+  memoryStatus?: 'upcoming' | 'completed' | 'postponed' | 'cancelled'; datePrecision?: 'day' | 'month' | 'year' | 'none'; eventDateText?: string | null;
 }
 export interface ArchiveWaiting { pending: ArchiveEntry[]; questions: ArchiveEntry[] }
 export interface MemoryPerson { id: number; name: string; role: 'primary' | 'participant' | 'relative' }

@@ -14,9 +14,17 @@ import { Spinner } from './States';
 
 export interface TreePerson { id: number; name: string; userId?: number | null; parents?: number[]; spouses?: number[]; memories?: number }
 
-const CATEGORIES = ['birthday', 'birth', 'marriage', 'graduation', 'achievement', 'travel', 'health', 'passing', 'family_news'] as const;
+const CATEGORIES = ['birthday', 'birth', 'marriage', 'engagement', 'pregnancy', 'graduation', 'career', 'achievement', 'travel', 'gathering', 'health', 'passing', 'family_news'] as const;
 /** A memory's day (YYYY-MM-DD) in the page's language: "26 Dec 2026", "٢٦ ديسمبر ٢٠٢٦". */
 export const dayText = (day: string, lang: string) => { const d = new Date(`${day}T00:00:00Z`); return isNaN(+d) ? day : d.toLocaleDateString(intlLocale(lang), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+/** A memory's day as precisely as it is known: "26 Dec 2026", "March 2026", "2026", the words it was told in, or "Date unknown". */
+export const memoryDay = (e: Pick<ArchiveEntry, 'eventDate' | 'datePrecision' | 'eventDateText'>, lang: string, unknown: string) => {
+  const p = e.datePrecision ?? 'day';
+  if (p === 'none' || !e.eventDate) return e.eventDateText || unknown;
+  if (p === 'year') return new Date(`${e.eventDate.slice(0, 4)}-01-01T00:00:00Z`).toLocaleDateString(intlLocale(lang), { year: 'numeric', timeZone: 'UTC' });
+  if (p === 'month') return new Date(`${e.eventDate.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString(intlLocale(lang), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return dayText(e.eventDate, lang);
+};
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 /** The title, place, people and photos of one memory, under its chips line. */
@@ -372,7 +380,7 @@ export function MemoryWaiting({ circleId, people, onChanged }: { circleId: numbe
         {w.pending.map(e => (
           <li key={`p${e.id}`} className="py-3 space-y-2">
             <p className="text-ink"><bdi className="font-bold">{e.title}</bdi></p>
-            <p className="text-preview text-muted">{t.mem.planFor.replace('{day}', '\u2068' + dayText(e.eventDate, lang) + '\u2069')}</p>
+            <p className="text-preview text-muted">{t.mem.planFor.replace('{day}', '\u2068' + memoryDay(e, lang, t.mem.dateUnknown) + '\u2069')}</p>
             <div className="flex flex-wrap gap-2">
               <button className={`${small} bg-green-soft text-green hover:bg-green-soft/70`} onClick={() => act(`/archive/${e.id}/confirm`)}><Icon name="check" className="w-3.5 h-3.5" />{t.mem.happened}</button>
               {e.canEdit && <button className={`${small} text-danger hover:bg-danger-soft`} onClick={() => act(`/archive/${e.id}/not-happened`)}><Icon name="x" className="w-3.5 h-3.5" />{t.mem.notHappened}</button>}

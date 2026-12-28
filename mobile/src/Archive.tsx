@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
-import { ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { api, mediaSource, openBook, type Chat, type CircleDetail } from './api';
-import { lang, locale, t } from './i18n';
+import { lang, locale, num, t } from './i18n';
 import { FORWARD, Icon, type IconName } from './icons';
-import { Avatar, Badge, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSkeleton, Muted, Picker, Txt } from './ui';
+import { Avatar, Badge, Button, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSkeleton, Muted, Picker, Txt } from './ui';
 import { ExampleTimeline, Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
-import { cardEdge, radius, space, usePalette } from './theme';
-import { MemoryEditSheet, MemoryFacts, MemoryFilterBar, MemoryWaiting, NO_FILTER, filterQuery, type MemoryFields, type MemoryFilter, type TreePerson } from './MemoryUi';
+import { cardEdge, font, radius, space, useIsDark, usePalette } from './theme';
+import { MemoryEditSheet, MemoryFacts, MemoryFilterBar, MemoryWaiting, NO_FILTER, byHeading, filterQuery, headingOf, whenText, type MemoryFields, type MemoryFilter, type TreePerson } from './MemoryUi';
 
 export interface Entry extends MemoryFields {
   id: number; title: string; summary: string; category: string | null;
@@ -22,11 +22,10 @@ export interface Entry extends MemoryFields {
 const CAT_ICON: Record<string, IconName> = {
   birthday: 'heart', birth: 'heart', marriage: 'heart', graduation: 'star', achievement: 'star', travel: 'globe',
   health: 'shield', passing: 'memory', family_news: 'chats', other: 'sparkle',
+  engagement: 'heart', pregnancy: 'heart', career: 'star', gathering: 'group',
 };
-const monthOf = (iso: string) => {
-  const d = new Date(`${String(iso).slice(0, 7)}-01T00:00:00`);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
-};
+// The timeline's heading for a memory: as exactly as its date is known (MemoryUi.headingOf).
+const monthOf = headingOf;
 
 /**
  * One circle's archive: what the agent documented from this family's messages — the
@@ -35,6 +34,7 @@ const monthOf = (iso: string) => {
  */
 export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | null }) {
   const p = usePalette();
+  const dark = useIsDark();
   const [list, setList] = useState<Entry[] | null>(null);
   const [q, setQ] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -61,9 +61,19 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
   const [waitKey, setWaitKey] = useState(0);
   useEffect(() => { api<TreePerson[]>(`/circles/${chat.id}/persons`).then(setTree).catch(() => setTree([])); }, [chat.id]);
   const filtered = filter !== NO_FILTER && !!(filter.person || filter.year || filter.category || filter.photos);
+  // Which filter the list on screen was loaded for: after a change the old list gives way to the skeleton until the new one
+  // arrives, so it never reads as the answer to the new choice (it stayed up for seconds with no sign of loading).
+  const filterKey = filterQuery(filter);
+  const [listFor, setListFor] = useState(filterKey);
   const load = useCallback(async () => {
-    try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}${filterQuery(filter)}`)); } catch { setList(l => l ?? []); }
-  }, [chat.id, q, filter]);
+    try { setList(await api<Entry[]>(`/circles/${chat.id}/archive?q=${encodeURIComponent(q)}${filterKey}`)); setLoadFailed(false); }
+    catch { setList(l => l ?? []); setLoadFailed(true); }
+    setListFor(filterKey);
+  }, [chat.id, q, filterKey]);
+  // The list could not be read (no connection, the server away): said so with a way to try again, never shown as an
+  // archive with nothing in it.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const loadingFilter = list !== null && listFor !== filterKey;
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
   // The story opens on the newest year that has events (#28: it showed this year, empty, while every event was last year).
   // Only once, and only until the person picks a year themselves.
@@ -80,7 +90,8 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
   ]);
 
   const years = Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i);
-  const rows = list ?? [];
+  // In heading order: each month or year once, memories with no known date last under "Date unknown".
+  const rows = useMemo(() => byHeading(list ?? []).flatMap(g => g[1]), [list]);
   const header = (
     <View style={{ gap: space.md, paddingBottom: space.lg }}>
       {/* This circle's memory at a glance — the same card as the Memory tab. */}
@@ -115,7 +126,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
             style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22,
               backgroundColor: pressed ? p.pressed : p.inset })}>
             <Icon name="calendar" size={15} color={p.goldDark} />
-            <Txt weight="bold" style={{ fontSize: 15, color: p.goldDark }}>{year}</Txt>
+            <Txt weight="bold" style={{ fontSize: 15, color: p.goldDark }}>{num(year)}</Txt>
             <Icon name="chevron" size={14} color={p.goldDark} />
           </Pressable>
           <Pressable onPress={() => { openBook(chat.id, year, lang).catch(() => Alert.alert(t.failed)); }} accessibilityRole="button" accessibilityLabel={t.archReadStory}
@@ -128,7 +139,17 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       </View>
 
       {/* The Memory keeper: whether it is saving the family's moments, and (for a manager) the switch, right here. */}
-      {!q.trim() && (
+      {/* Until the circle is loaded, whether the keeper is on is not known: a quiet placeholder, never a moment of "Off". */}
+      {!q.trim() && !detail && agentOn === null && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}>
+          <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.fill }} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <View style={{ height: 12, width: '45%', borderRadius: 6, backgroundColor: p.fill }} />
+            <View style={{ height: 10, width: '80%', borderRadius: 5, backgroundColor: p.fill }} />
+          </View>
+        </View>
+      )}
+      {!q.trim() && (!!detail || agentOn !== null) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}>
           <View style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: keeperOn ? p.greenSoft : p.fill }}>
             <Icon name="sparkle" size={20} color={keeperOn ? p.onSoft : p.muted} />
@@ -176,11 +197,16 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
   return (
     <View style={{ flex: 1, backgroundColor: p.inset }}>
       <FlatList
-        data={rows} keyExtractor={e => String(e.id)} ListHeaderComponent={header}
+        data={loadingFilter ? [] : rows} keyExtractor={e => String(e.id)} ListHeaderComponent={header}
         contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} tintColor={p.green} onRefresh={async () => { setRefreshing(true); setWaitKey(k => k + 1); await load(); setRefreshing(false); }} />}
-        ListEmptyComponent={list === null ? <TimelineSkeleton rows={3} /> : (
+        ListEmptyComponent={list === null || loadingFilter ? <TimelineSkeleton rows={3} /> : loadFailed ? (
+          <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p), paddingBottom: space.md, alignItems: 'center' }}>
+            <EmptyState icon="search" title={t.offline} />
+            <Button label={t.tryAgain} kind="soft" onPress={() => { void load(); }} />
+          </View>
+        ) : (
           q.trim() || filtered ? (
             <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}><EmptyState icon="search" title={q.trim() ? t.chatNoMatch : t.mem.emptyPerson} /></View>
           ) : (
@@ -203,15 +229,14 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
           )
         )}
         renderItem={({ item: e, index }) => {
-          const m = monthOf(e.eventDate);
-          const first = index === 0 || monthOf(rows[index - 1].eventDate) !== m;
-          const last = index === rows.length - 1 || monthOf(rows[index + 1].eventDate) !== m;
+          const m = monthOf(e);
+          const first = index === 0 || monthOf(rows[index - 1]) !== m;
+          const last = index === rows.length - 1 || monthOf(rows[index + 1]) !== m;
           // The summary is "Author: what was said"; show the words once and the author quietly below.
           const split = /^([^:：]{1,40})[:：]\s*([\s\S]+)$/.exec(e.summary || e.title || '');
           const author = split?.[1] ?? '';
           const text = split?.[2] ?? (e.summary || e.title);
-          const d = new Date(`${String(e.eventDate).slice(0, 10)}T00:00:00`);
-          const when = Number.isNaN(d.getTime()) ? e.eventDate : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+          const when = whenText(e, 'card');   // no more exact than the date is known (a month, a year, or only its words)
           return (
             <FadeIn delay={Math.min(index, 8) * 40}>
               {first && <Eyebrow color="goldDark" style={{ marginBottom: space.sm, marginTop: index ? space.md : 0 }}>{m}</Eyebrow>}
@@ -232,6 +257,13 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                       </View>
                     )}
                     {!!e.pending && <Badge tone="warn">{t.pending}</Badge>}
+                    {/* Where the event stands (the memory agent's status): a completed one needs no word. */}
+                    {!!e.memoryStatus && e.memoryStatus !== 'completed' && (e.memoryStatus === 'cancelled'
+                      ? <Badge tone="bad">{t.mem.status.cancelled}</Badge>
+                      // Amber, the web's own: this theme's "gold" is green, and the chip read as one more kind chip.
+                      : <View style={{ paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: dark ? '#3a2a10' : '#fdf0d5' }}>
+                          <Text style={{ fontSize: 11, ...font.heavy, color: dark ? '#f5b454' : '#8a4b00' }}>{t.mem.status[e.memoryStatus] ?? e.memoryStatus}</Text>
+                        </View>)}
                     {e.source === 'manual' && <Badge tone="neutral">{t.manual}</Badge>}
                     <View style={{ flex: 1 }} />
                     <Muted style={{ fontSize: 12 }}>{when}</Muted>
@@ -268,7 +300,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       {!!detail && <MemoryEditSheet entry={editing} tree={tree} circle={detail} others={rows} onClose={() => setEditing(null)} onSaved={() => { void load(); setWaitKey(k => k + 1); }} />}
       {!!detail && <ImportScreen circle={detail} open={importing} onClose={() => setImporting(false)} onDone={() => { setAlbumsKey(k => k + 1); void load(); }} />}
       <Picker open={yearOpen} onClose={() => setYearOpen(false)} title={t.bookYear} value={year} columns={3}
-        options={years.map(y => ({ value: y, label: String(y) }))} onPick={y => { yearPicked.current = true; setYear(y); }} />
+        options={years.map(y => ({ value: y, label: num(y) }))} onPick={y => { yearPicked.current = true; setYear(y); }} />
     </View>
   );
 }

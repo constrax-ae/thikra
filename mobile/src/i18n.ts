@@ -269,16 +269,18 @@ const ar = {
     noPeople: 'أضف أفراد العائلة إلى سجل الأشخاص لتربطهم بالذكريات.', emptyPerson: 'لا ذكريات بهذا الاختيار.',
     restricted: 'لبعض الأفراد', year: 'السنة', anyYear: 'كل السنوات', anyKind: 'كل الأنواع', withPhotos: 'بالصور',
     photos: 'الصور والفيديو', noPhotos: 'لا صور مع هذه الذكرى بعد.', addPhotos: 'أضف صوراً من المحادثة', galleryEmpty: 'لا صور أخرى في هذه المحادثة.', addN: 'أضف ({n})', removePhoto: 'أخرج الصورة',
-    merge: 'ادمج مع ذكرى أخرى', mergeNote: 'تنتقل رسائل هذه الذكرى وصورها وأشخاصها إلى الذكرى التي تختارها، وتُحذف هذه.', mergePick: 'اختر الذكرى',
+    merge: 'ادمج مع ذكرى أخرى', mergeNote: 'تنتقل رسائل هذه الذكرى وصورها وأشخاصها إلى الذكرى التي تختارها، وتُحذف هذه.', mergePick: 'اختر الذكرى', mergeDo: 'ادمج',
     access: 'من يرى هذه الذكرى', accessAll: 'كل العائلة', accessSome: 'بعض الأفراد', accessNote: 'المشرفون ومن روى الحدث يرونها دائماً. اختر من يراها غيرهم:',
+    status: { upcoming: 'قادمة', completed: 'تمّت', postponed: 'مؤجّلة', cancelled: 'أُلغيت' } as Record<string, string>, dateUnknown: 'التاريخ غير معروف', dateKnownAs: 'المعروف عن التاريخ: {when}. اختر يوماً إن عرفته بالضبط.',
+    withdrawnWhy: { deferred: 'أُجّلت: بانتظار تفاصيل أكثر', not_event: 'سُحبت: لم تكن حدثاً' } as Record<string, string>,
     waiting: 'بانتظار العائلة', planFor: 'خطة ليوم {day}. هل حدثت؟', happened: 'حدثت', notHappened: 'لم تحدث',
     askWho: 'لمن كانت مناسبة «{title}»؟', askWhen: 'في أي يوم كانت «{title}»؟ (YYYY-MM-DD)', pickPerson: 'اختر الشخص', answer: 'أجب', dontKnow: 'لا أعرف',
     parents: 'الوالدان', spouse: 'الزوج أو الزوجة', suggest: ['ذكرى واحدة تذكر هذا الشخص. اربطها به؟', 'ذكريان تذكران هذا الشخص. اربطهما به؟', '{n} ذكريات تذكر هذا الشخص. اربطها به؟', '{n} ذكرى تذكر هذا الشخص. اربطها به؟'] as string[], link: 'اربط', notNow: 'ليس الآن', memoriesN: ['ذكرى واحدة', 'ذكريان', '{n} ذكريات', '{n} ذكرى'] as string[],
     keepPhotos: 'أبقِ صوري في الذكريات', keepPhotosHint: 'إن حذفتَ رسالة فيها صور لحدث موثّق تبقى صورها مع الذكرى للعائلة.',
     actor: { agent: 'الوكيل', model: 'الذكاء الاصطناعي' } as Record<string, string>,
-    field: { title: 'العنوان', summary: 'الوصف', eventDate: 'التاريخ', location: 'المكان', category: 'النوع', people: 'الأشخاص', merged: 'دُمجت رسالة أخرى عن الحدث نفسه', media: 'أُضيفت صور', withdrawn: 'سُحبت: لم تكن حدثاً وقع', primary: 'صاحب المناسبة', participant: 'شارك أيضاً', mediaAdded: 'أُضيفت صورة', mediaRemoved: 'أُخرجت صورة', mergedFrom: 'دُمجت فيها ذكرى', mergedInto: 'دُمجت في ذكرى أخرى', access: 'تغيّر من يراها', confirmed: 'أُكّد أنها حدثت', pending: 'خطة بانتظار التأكيد', notHappened: 'قيل إنها لم تحدث', expired: 'انتهت مهلة الخطة', questionSkipped: 'لم يُعرف الجواب', keptPhotos: 'حُذفت رسالتها وبقيت صورها' } as Record<string, string>,
+    field: { status: 'الحالة', details: 'التفاصيل', eventDateText: 'التاريخ كما قيل', title: 'العنوان', summary: 'الوصف', eventDate: 'التاريخ', location: 'المكان', category: 'النوع', people: 'الأشخاص', merged: 'دُمجت رسالة أخرى عن الحدث نفسه', media: 'أُضيفت صور', withdrawn: 'سُحبت: لم تكن حدثاً وقع', primary: 'صاحب المناسبة', participant: 'شارك أيضاً', mediaAdded: 'أُضيفت صورة', mediaRemoved: 'أُخرجت صورة', mergedFrom: 'دُمجت فيها ذكرى', mergedInto: 'دُمجت في ذكرى أخرى', access: 'تغيّر من يراها', confirmed: 'أُكّد أنها حدثت', pending: 'خطة بانتظار التأكيد', notHappened: 'قيل إنها لم تحدث', expired: 'انتهت مهلة الخطة', questionSkipped: 'لم يُعرف صاحب المناسبة', keptPhotos: 'حُذفت رسالتها وبقيت صورها' } as Record<string, string>,
   },
-  cat: { birthday: 'عيد ميلاد', birth: 'ميلاد', marriage: 'زواج', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'سفر', health: 'صحة', passing: 'وفاة', family_news: 'خبر عائلي', other: 'أخرى' } as Record<string, string>,
+  cat: { birthday: 'عيد ميلاد', birth: 'ميلاد', marriage: 'زواج', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'سفر', health: 'صحة', passing: 'وفاة', family_news: 'خبر عائلي', other: 'أخرى', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع عائلي' } as Record<string, string>,
   pinPrompt: 'أدخل رمزك السري ذا الستة أرقام', pinWrong: 'الرمز السري غير صحيح', pinLocked: 'محاولات كثيرة. حاول بعد قليل.', pinExpired: 'انتهت مهلة الرمز. ابدأ من جديد.', pinForgot: 'نسيت الرمز السري؟', pinForgotDone: 'يُزال رمزك السري في {d} (بعد 7 أيام حماية لحسابك)، ثم تدخل بالرمز المرسل فقط.',
   supportWrite: 'اكتب لفريق تمتم', supportSubject: 'الموضوع', supportBody: 'اشرح لنا ما حدث', supportSend: 'إرسال', supportReply: 'اكتب رداً', supportSent: 'وصلت رسالتك، وسنردّ هنا.', supportTeam: 'فريق تمتم', supportTooMany: 'لديك ثلاثة طلبات مفتوحة، انتظر الرد عليها.', supportStatus: { open: 'مفتوح', answered: 'تم الرد', closed: 'مغلق' } as Record<string, string>,
   account: 'الحساب', cancel: 'إلغاء', deleteTitle: 'حذف حسابي', deleteWarn: 'سيُحذف حسابك نهائياً. ستبقى رسائلك في دوائر العائلة لأهلها دون ربطها بك. لا يمكن التراجع.', deleteConfirm: 'احذف نهائياً', deleteOwns: 'أنت مالك دائرة. انقل ملكيتها أو احذفها من التطبيق على الويب أولاً.', deleteNote: 'حذف الحساب ينهي جلساتك فوراً.',
@@ -486,7 +488,7 @@ const ar = {
   pin30: 'ثبّت 30 يوماً',
   pinnedLabel: 'مثبّتة', jumpToLatest: 'الانتقال إلى الأحدث', slideToCancel: 'اسحب للإلغاء', slideUpToLock: 'اسحب للأعلى للقفل', holdToRecord: 'اضغط مطولاً للتسجيل، أو انقر مرة للتسجيل بدون ضغط', blockedNote: 'محظور: لا يستطيع أي منكما الإرسال.', unread: '{n} رسائل غير مقروءة', unread1: 'رسالة واحدة غير مقروءة',
   forwardTo: 'وجّه إلى (حتى 5)',
-  forwardSent: 'تم التوجيه', notif: { reply: 'رد', read: 'تعليم كمقروءة', send: 'إرسال', placeholder: 'رسالة', hidden: 'رسالة جديدة', notSent: 'لم تُرسل الرسالة. اضغط لفتح المحادثة.' }, forwarded: 'تمت إعادة التوجيه', forwardedMany: 'تمت إعادة التوجيه عدة مرات', chainOneChat: 'هذه الرسالة أُعيد توجيهها عدة مرات، فتُرسل إلى محادثة واحدة فقط.',
+  forwardSent: 'تم التوجيه', notif: { reply: 'رد', read: 'تعليم كمقروءة', send: 'إرسال', placeholder: 'رسالة', hidden: 'رسالة جديدة', notSent: 'لم تُرسل الرسالة. اضغط لفتح المحادثة.', callBack: 'معاودة الاتصال', message: 'رسالة', missedHidden: 'مكالمة فائتة' }, forwarded: 'تمت إعادة التوجيه', forwardedMany: 'تمت إعادة التوجيه عدة مرات', chainOneChat: 'هذه الرسالة أُعيد توجيهها عدة مرات، فتُرسل إلى محادثة واحدة فقط.',
   deleteForMe: 'حذف لدي',
   starredNone: 'لا رسائل مميّزة بنجمة في هذه المحادثة بعد.',
   attachTitle: 'إرسال',
@@ -976,16 +978,18 @@ const en: typeof ar = {
     noPeople: 'Add family members to the people record to link them to memories.', emptyPerson: 'No memories for this choice.',
     restricted: 'Some members only', year: 'Year', anyYear: 'All years', anyKind: 'All kinds', withPhotos: 'With photos',
     photos: 'Photos and videos', noPhotos: 'No photos with this memory yet.', addPhotos: 'Add photos from the chat', galleryEmpty: 'No other photos in this chat.', addN: 'Add ({n})', removePhoto: 'Take the photo out',
-    merge: 'Merge with another memory', mergeNote: 'This memory\'s messages, photos and people move into the one you pick, and this one goes.', mergePick: 'Pick the memory',
+    merge: 'Merge with another memory', mergeNote: 'This memory\'s messages, photos and people move into the one you pick, and this one goes.', mergePick: 'Pick the memory', mergeDo: 'Merge',
     access: 'Who sees this memory', accessAll: 'Whole family', accessSome: 'Some members', accessNote: 'Managers and those who told it always see it. Choose who else does:',
+    status: { upcoming: 'Upcoming', completed: 'Completed', postponed: 'Postponed', cancelled: 'Cancelled' } as Record<string, string>, dateUnknown: 'Date unknown', dateKnownAs: 'Known only as: {when}. Pick a day if you know it exactly.',
+    withdrawnWhy: { deferred: 'Set aside: waiting for more details', not_event: 'Withdrawn: it was not an event' } as Record<string, string>,
     waiting: 'Waiting for the family', planFor: 'A plan for {day}. Did it happen?', happened: 'It happened', notHappened: 'It didn\'t happen',
     askWho: 'Whose was “{title}”?', askWhen: 'Which day was “{title}”? (YYYY-MM-DD)', pickPerson: 'Pick the person', answer: 'Answer', dontKnow: 'I don\'t know',
     parents: 'Parents', spouse: 'Husband or wife', suggest: ['1 memory names this person. Link it?', '2 memories name this person. Link them?', '{n} memories name this person. Link them?', '{n} memories name this person. Link them?'] as string[], link: 'Link', notNow: 'Not now', memoriesN: ['1 memory', '2 memories', '{n} memories', '{n} memories'] as string[],
     keepPhotos: 'Keep my photos in memories', keepPhotosHint: 'If you delete a message with photos of a documented event, its photos stay with the memory for the family.',
     actor: { agent: 'Agent', model: 'AI' } as Record<string, string>,
-    field: { title: 'Title', summary: 'Description', eventDate: 'Date', location: 'Place', category: 'Kind', people: 'People', merged: 'Another message about the same event was merged in', media: 'Photos added', withdrawn: 'Withdrawn: it was not something that happened', primary: 'Whose event', participant: 'Also there', mediaAdded: 'A photo was added', mediaRemoved: 'A photo was taken out', mergedFrom: 'A memory was merged in', mergedInto: 'Merged into another memory', access: 'Who sees it changed', confirmed: 'Confirmed as happened', pending: 'A plan waiting to be confirmed', notHappened: 'Said not to have happened', expired: 'The plan ran out of time', questionSkipped: 'Nobody knew', keptPhotos: 'Its message was deleted, its photos kept' } as Record<string, string>,
+    field: { status: 'Status', details: 'Details', eventDateText: 'Date as said', title: 'Title', summary: 'Description', eventDate: 'Date', location: 'Place', category: 'Kind', people: 'People', merged: 'Another message about the same event was merged in', media: 'Photos added', withdrawn: 'Withdrawn: it was not something that happened', primary: 'Whose event', participant: 'Also there', mediaAdded: 'A photo was added', mediaRemoved: 'A photo was taken out', mergedFrom: 'A memory was merged in', mergedInto: 'Merged into another memory', access: 'Who sees it changed', confirmed: 'Confirmed as happened', pending: 'A plan waiting to be confirmed', notHappened: 'Said not to have happened', expired: 'The plan ran out of time', questionSkipped: 'Nobody knew whose event it was', keptPhotos: 'Its message was deleted, its photos kept' } as Record<string, string>,
   },
-  cat: { birthday: 'Birthday', birth: 'Birth', marriage: 'Marriage', graduation: 'Graduation', achievement: 'Achievement', travel: 'Travel', health: 'Health', passing: 'Passing', family_news: 'Family news', other: 'Other' } as Record<string, string>,
+  cat: { birthday: 'Birthday', birth: 'Birth', marriage: 'Wedding', graduation: 'Graduation', achievement: 'Achievement', travel: 'Travel', health: 'Health', passing: 'Passing', family_news: 'Family news', other: 'Other', engagement: 'Engagement', pregnancy: 'Pregnancy', career: 'Career milestone', gathering: 'Family gathering' } as Record<string, string>,
   pinPrompt: 'Enter your 6-digit PIN', pinWrong: 'The PIN is not right', pinLocked: 'Too many attempts. Try again in a little while.', pinExpired: 'The code expired. Start again.', pinForgot: 'Forgot your PIN?', pinForgotDone: 'Your PIN is removed on {d} (a 7-day wait that protects your account), then the SMS code alone signs you in.',
   supportWrite: 'Write to the Tamtim team', supportSubject: 'Subject', supportBody: 'Tell us what happened', supportSend: 'Send', supportReply: 'Write a reply', supportSent: 'Your message arrived, and we will answer here.', supportTeam: 'Tamtim team', supportTooMany: 'You have three open cases; wait for an answer.', supportStatus: { open: 'Open', answered: 'Answered', closed: 'Closed' } as Record<string, string>,
   account: 'Account', cancel: 'Cancel', deleteTitle: 'Delete my account', deleteWarn: 'Your account will be deleted for good. Your messages stay in your family circles for the family, no longer tied to you. This cannot be undone.', deleteConfirm: 'Delete for good', deleteOwns: 'You own a circle. Transfer or delete it from the web app first.', deleteNote: 'Deleting your account ends your sessions at once.',
@@ -1192,7 +1196,7 @@ const en: typeof ar = {
   pin30: 'Pin for 30 days',
   pinnedLabel: 'Pinned', jumpToLatest: 'Jump to the latest', slideToCancel: 'Slide to cancel', slideUpToLock: 'Slide up to lock', holdToRecord: 'Hold to record, or tap once to record hands-free', blockedNote: 'Blocked: neither of you can send.', unread: '{n} unread messages', unread1: '1 unread message',
   forwardTo: 'Forward to (up to 5)',
-  forwardSent: 'Forwarded', notif: { reply: 'Reply', read: 'Mark as read', send: 'Send', placeholder: 'Message', hidden: 'New message', notSent: 'Message not sent. Tap to open the chat.' }, forwarded: 'Forwarded', forwardedMany: 'Forwarded many times', chainOneChat: 'This message has been forwarded many times, so it can go to one chat only.',
+  forwardSent: 'Forwarded', notif: { reply: 'Reply', read: 'Mark as read', send: 'Send', placeholder: 'Message', hidden: 'New message', notSent: 'Message not sent. Tap to open the chat.', callBack: 'Call back', message: 'Message', missedHidden: 'Missed call' }, forwarded: 'Forwarded', forwardedMany: 'Forwarded many times', chainOneChat: 'This message has been forwarded many times, so it can go to one chat only.',
   deleteForMe: 'Delete for me',
   starredNone: 'No starred messages in this chat yet.',
   attachTitle: 'Send',
@@ -1503,7 +1507,8 @@ function pickLang(saved: string | null | undefined, device: readonly string[]): 
 }
 
 /** The locale name for dates, times and numbers. */
-export const intlLocale = (l: string) => (l === 'tl' ? 'fil' : l);
+// Arabic and Urdu count in 0-9 on every phone, as the web does: left alone, Android (Hermes) writes ٢٠٢٦ where the iPhone writes 2026.
+export const intlLocale = (l: string) => (l === 'tl' ? 'fil' : l === 'ar' || l === 'ur' ? `${l}-u-nu-latn` : l);
 
 // Live bindings: screens read `t` and `lang` when they render, so after setLang() the app
 // re-renders (App remounts on the change) and every screen shows the new language.
@@ -1605,6 +1610,8 @@ export const ltr = (s: string) => `\u2066${s.replace(/[\u200e\u200f\u061c]/g, ''
 /** A name (or any user text) placed inside a sentence, isolated so its own direction does not reorder the sentence:
  *  "QA Unknown ليس في…" would otherwise be laid out left to right because it starts with a Latin letter. */
 export const iso = (s: string) => `⁨${s}⁩`;
+/** A number in the app's language, in the same digits its dates use (Arabic-Indic in Arabic), without thousands marks. */
+export const num = (n: number) => n.toLocaleString(locale(), { useGrouping: false });
 
 /** A count in words: [one, two, three to ten, eleven and more (and none)], as Arabic needs; English uses the same four slots. */
 export function countText(n: number, forms: readonly string[]): string {

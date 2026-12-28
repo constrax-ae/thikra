@@ -14,6 +14,10 @@ final class MessageActions: NSObject, NotificationDelegate {
   static let category = "message"
   static let reply = "reply"
   static let read = "read"
+  /// A missed call (the server's push category "call"): WhatsApp's Call back and Message.
+  static let callCategory = "call"
+  static let callBack = "callback"
+  static let message = "message"
   private static let wordsKey = "tamtim.notificationWords"
 
   private var started = false
@@ -37,12 +41,19 @@ final class MessageActions: NSObject, NotificationDelegate {
                                               textInputButtonTitle: w["send"] ?? "Send", textInputPlaceholder: w["placeholder"] ?? "Message")
     let read = UNNotificationAction(identifier: Self.read, title: w["read"] ?? "Mark as read", options: [],
                                     icon: UNNotificationActionIcon(systemImageName: "checkmark.message"))
-    // A missed call offers Call back by opening the chat (a plain tap does that), so it has no buttons of its own here.
+    // A missed call: Call back and Message both open the app (a call needs it in front), where JavaScript reads which
+    // button it was (app/_layout.tsx) and opens the chat, dialling for Call back.
+    let callBack = UNNotificationAction(identifier: Self.callBack, title: w["callBack"] ?? "Call back", options: [.foreground],
+                                        icon: UNNotificationActionIcon(systemImageName: "phone.arrow.up.right"))
+    let write = UNNotificationAction(identifier: Self.message, title: w["message"] ?? "Message", options: [.foreground],
+                                     icon: UNNotificationActionIcon(systemImageName: "message"))
+    let missed = UNNotificationCategory(identifier: Self.callCategory, actions: [callBack, write], intentIdentifiers: [],
+                                        hiddenPreviewsBodyPlaceholder: w["missedHidden"] ?? "Missed call", options: [])
     let message = UNNotificationCategory(identifier: Self.category, actions: [reply, read], intentIdentifiers: ["INSendMessageIntent"],
                                          hiddenPreviewsBodyPlaceholder: w["hidden"] ?? "New message", options: [])
     let center = UNUserNotificationCenter.current()
     center.getNotificationCategories { existing in
-      center.setNotificationCategories(existing.filter { $0.identifier != Self.category }.union([message]))
+      center.setNotificationCategories(existing.filter { $0.identifier != Self.category && $0.identifier != Self.callCategory }.union([message, missed]))
     }
   }
 

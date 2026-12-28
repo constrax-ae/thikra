@@ -578,7 +578,7 @@
 "leave": "退出家庭圈",
 "saved": "已保存",
 "cat.birth": "出生",
-"cat.marriage": "婚礼 / 订婚",
+"cat.marriage": "婚礼",
 "cat.graduation": "毕业",
 "cat.achievement": "成就",
 "cat.travel": "旅行",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "被标记为未发生",
 "mem.field.expired": "计划已过期",
 "mem.field.questionSkipped": "没有人知道",
-"mem.field.keptPhotos": "其消息已删除，照片已保留"
+"mem.field.keptPhotos": "其消息已删除，照片已保留",
+"cat.engagement": "订婚",
+"cat.pregnancy": "怀孕",
+"cat.career": "职业里程碑",
+"cat.gathering": "家庭聚会",
+"mem.dateUnknown": "日期未知",
+"mem.status.upcoming": "即将到来",
+"mem.status.postponed": "已推迟",
+"mem.status.cancelled": "已取消",
+"mem.field.status": "状态",
+"mem.field.details": "详情",
+"mem.field.eventDateText": "所说的日期"
 }

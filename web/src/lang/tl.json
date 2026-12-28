@@ -578,7 +578,7 @@
 "leave": "Umalis sa circle",
 "saved": "Na-save",
 "cat.birth": "Pagsilang",
-"cat.marriage": "Kasal / pagpapakasal",
+"cat.marriage": "Kasal",
 "cat.graduation": "Graduation",
 "cat.achievement": "Tagumpay",
 "cat.travel": "Paglalakbay",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Sinabing hindi nangyari",
 "mem.field.expired": "Naubos ang oras ng plano",
 "mem.field.questionSkipped": "Walang nakaalam",
-"mem.field.keptPhotos": "Binura ang mensahe nito, itinago ang mga larawan"
+"mem.field.keptPhotos": "Binura ang mensahe nito, itinago ang mga larawan",
+"cat.engagement": "Pakikipagtipan",
+"cat.pregnancy": "Pagbubuntis",
+"cat.career": "Mahalagang yugto sa karera",
+"cat.gathering": "Pagtitipon ng pamilya",
+"mem.dateUnknown": "Hindi alam ang petsa",
+"mem.status.upcoming": "Paparating",
+"mem.status.postponed": "Ipinagpaliban",
+"mem.status.cancelled": "Kinansela",
+"mem.field.status": "Katayuan",
+"mem.field.details": "Mga detalye",
+"mem.field.eventDateText": "Petsa ayon sa sinabi"
 }

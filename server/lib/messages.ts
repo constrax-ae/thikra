@@ -2,6 +2,7 @@ import { flag } from './ops.ts';
 import { THRESHOLDS, assess, normalize, type Sensitivity } from '../../core/agent.ts';
 import { eventTense } from '../../core/memory.ts';
 import { recordEvent } from './memory.ts';
+import { followUp } from './memoryAgent.ts';
 import { all, one, run } from '../db.ts';
 import { gate } from '../../core/gate.ts';
 import { isReadOnly } from '../billing.ts';
@@ -18,6 +19,7 @@ export function analyze(circleId: number, messageId: number, text: string, manua
   if (isEncrypted(circleId)) return;   // the server cannot read an encrypted chat, and nothing is derived from it
   const circle = one('SELECT sensitivity, agent_active FROM circles WHERE id = ?', circleId)!;
   if (!circle.agent_active || !flag('agent_enabled') || isReadOnly(circleId)) return;
+  followUp(circleId, messageId, text);   // a correction or a reply about a memory goes to the model (server/lib/memoryAgent.ts)
 
   // AI gate: only messages with a usable signal go further. A manual request skips the gate
   // (the engine's absolute floor still applies). Gated-out messages stay ordinary chat.

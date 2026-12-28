@@ -3,9 +3,10 @@ import { api, type CircleSummary } from './api';
 import { useI18n, intlLocale } from './i18n';
 import { TimelineSkeleton, ErrorState, useReveal } from './States';
 import { Icon } from './icons';
-import { KeepPhotosSwitch } from './MemoryUi';
+import { KeepPhotosSwitch, memoryDay } from './MemoryUi';
 
-interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string; people?: Array<{ id: number; name: string; role: string }>; photos?: Array<{ id: number; kind: string; thumb: number | null }>; location?: string | null }
+interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string; people?: Array<{ id: number; name: string; role: string }>; photos?: Array<{ id: number; kind: string; thumb: number | null }>; location?: string | null;
+  memoryStatus?: 'upcoming' | 'completed' | 'postponed' | 'cancelled'; datePrecision?: 'day' | 'month' | 'year' | 'none'; eventDateText?: string | null }
 
 /** The "Memory" tab: Tamtim's own addition. One timeline of everything the agent documented across all your family circles. */
 export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) => void; /** Desktop: its own header bar and a centred column, as the other full pages. */ docked?: boolean }) {
@@ -21,12 +22,12 @@ export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) 
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // Headed as exactly as each memory is known: its month, its year alone, or "date unknown" (kept last), never the day it is only sorted on.
   const month = (d: string) => new Date(`${d.slice(0, 7)}-01T00:00:00`).toLocaleDateString(intlLocale(lang), { month: 'long', year: 'numeric' });
-  const groups = (entries ?? []).reduce<Array<[string, Entry[]]>>((acc, e) => {
-    const k = month(e.eventDate); const last = acc[acc.length - 1];
-    if (last && last[0] === k) last[1].push(e); else acc.push([k, [e]]);
-    return acc;
-  }, []);
+  const heading = (e: Entry) => e.datePrecision === 'none' ? t.mem.dateUnknown : e.datePrecision === 'year' ? memoryDay(e, lang, t.mem.dateUnknown) : month(e.eventDate);
+  const groups: Array<[string, Entry[]]> = [];
+  for (const e of entries ?? []) { const k = heading(e); const g = groups.find(x => x[0] === k); if (g) g[1].push(e); else groups.push([k, [e]]); }
+  groups.sort((a, b) => (a[0] === t.mem.dateUnknown ? 1 : 0) - (b[0] === t.mem.dateUnknown ? 1 : 0));
 
   const hasEntries = groups.length > 0;
   const inner = (
@@ -83,7 +84,7 @@ export function Memory({ onOpenArchive, docked }: { onOpenArchive: (id: number) 
         <Icon name="memory" className="w-5 h-5 text-green" />
         <h1 className="text-title font-medium text-ink">{t.memoryTitle}</h1>
       </div>
-      <div className="mx-auto w-full max-w-[980px] px-8 pt-6 pb-10">{inner}</div>
+      <div className="mx-auto w-full max-w-[1440px] px-5 pt-4 pb-8">{inner}</div>
     </div>
   );
 }
@@ -134,6 +135,7 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
   const { t, lang } = useI18n();
   const ref = useReveal<HTMLLIElement>();
   const d = new Date(e.eventDate);
+  const exact = e.datePrecision ?? 'day';
   const cover = e.photos?.find(p => p.kind === 'image' || p.thumb);   // a video without a poster frame has no picture to show
   const more = (e.photos?.length ?? 0) - 1;   // the others, beside the cover
   return (
@@ -141,14 +143,23 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
       <button
         className="card card-interactive w-full px-4 py-3.5 text-start flex gap-4"
         onClick={onOpen}>
+        {/* The day column says only what is known: a day and month, a month, a year, or a calendar mark for no date. */}
         <span className="shrink-0 w-11 text-center leading-tight">
-          <span className="block text-title font-bold text-green">{d.toLocaleDateString(intlLocale(lang), { day: 'numeric' })}</span>
-          <span className="block text-caption text-muted uppercase">{d.toLocaleDateString(intlLocale(lang), { month: 'short' })}</span>
+          {exact === 'day' ? <>
+            <span className="block text-title font-bold text-green">{d.toLocaleDateString(intlLocale(lang), { day: 'numeric' })}</span>
+            <span className="block text-caption text-muted uppercase">{d.toLocaleDateString(intlLocale(lang), { month: 'short' })}</span>
+          </> : exact === 'month' ? <>
+            <span className="block text-preview font-bold text-green uppercase">{d.toLocaleDateString(intlLocale(lang), { month: 'short', timeZone: 'UTC' })}</span>
+            <span className="block text-caption text-muted">{d.toLocaleDateString(intlLocale(lang), { year: 'numeric', timeZone: 'UTC' })}</span>
+          </> : exact === 'year' ? <span className="block text-preview font-bold text-green">{d.toLocaleDateString(intlLocale(lang), { year: 'numeric', timeZone: 'UTC' })}</span>
+            : <Icon name="calendar" className="w-5 h-5 mx-auto text-muted" />}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 text-caption text-muted">
             <span className="truncate"><bdi>{e.circleName}</bdi></span>
             {e.category && <span className="px-1.5 rounded-full bg-green-soft text-green shrink-0">{t.cat[e.category] ?? e.category}</span>}
+            {e.memoryStatus && e.memoryStatus !== 'completed' && <span className={`px-1.5 rounded-full font-bold shrink-0 ${e.memoryStatus === 'cancelled' ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'}`}>{t.mem.status[e.memoryStatus]}</span>}
+            {exact === 'none' && <span className="truncate"><bdi>{memoryDay(e, lang, t.mem.dateUnknown)}</bdi></span>}
           </span>
           <b className="block mt-0.5 font-medium text-ink"><bdi>{e.title}</bdi></b>
           <span className="block text-body text-muted line-clamp-2"><bdi>{e.summary}</bdi></span>

@@ -86,6 +86,7 @@
  "POST /api/push/act/read",
  "POST /api/push/act/reply",
  "POST /api/push/act/decline",
+ "POST /api/push/act/ringing",
  "GET /api/push/act/avatar/:id",
  "POST /api/circles/:id/sealed",
  "GET /api/circles/:id/sealed",

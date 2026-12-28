@@ -67,6 +67,24 @@ test('a closed Android phone is rung by a data push; Decline on its notification
   assert.equal((await api('/api/push/act/decline', undefined, { t: 'forged.token' })).status, 401);
 });
 
+test('the closed Android phone says its call notification is up: the caller goes from "Calling…" to "Ringing…"', async () => {
+  sent.length = 0;
+  await api('/api/calls/frame', a, { client: 'callerAndroid-1', frame: { t: 'call_offer', call: 'call-and-r', circle, sdp: SDP } });
+  await sleep(80);
+  const ring = sent.find(s => s.data.kind === 'incoming_call' && s.data.call === 'call-and-r')!;
+  assert.ok(ring, 'the phone was rung by push');
+  let seen = (await api('/api/calls/events?client=callerAndroid-1', a)).json.events as Array<{ t: string; call?: string }>;
+  assert.ok(seen.some(e => e.t === 'call_waiting' && e.call === 'call-and-r'), '"Calling…" until the phone says it rings');
+  const r = await api('/api/push/act/ringing', undefined, { t: ring.data.act, call: 'call-and-r' });
+  assert.equal(r.status, 200); assert.equal(r.json.ringing, true);
+  seen = (await api('/api/calls/events?client=callerAndroid-1', a)).json.events;
+  assert.ok(seen.some(e => e.t === 'call_ringing' && e.call === 'call-and-r'), 'then "Ringing…"');
+  assert.equal((await api('/api/push/act/ringing', undefined, { t: ring.data.act, call: 'other-call' })).json.ringing, false, 'only the call it was rung for');
+  assert.equal((await api('/api/push/act/ringing', undefined, { t: 'forged.token' })).status, 401);
+  await api('/api/calls/frame', a, { client: 'callerAndroid-1', frame: { t: 'call_end', call: 'call-and-r' } });
+  await sleep(80);
+});
+
 test('a missed call reaches the Android phone as kind missed_call, in the message fields', async () => {
   sent.length = 0;
   await api('/api/calls/frame', a, { client: 'callerAndroid-1', frame: { t: 'call_offer', call: 'call-and-2', circle, sdp: SDP } });

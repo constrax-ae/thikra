@@ -1,19 +1,20 @@
 // Event memories on the server (Nabeel's "Temtem – Intelligent Event Memory & Family Tree", phases 1–4). The rules in
 // core/memory.ts decide what a message says; this file keeps the record: one memory per event, linked to the family-tree
 // people it belongs to, holding the photos and videos shared with it, every message that told of it, and the history of
-// every correction. A language model, where one is configured and the `memory_ai` switch is on, rewrites the title and
-// description and may withdraw a memory the rules took for an event; without one, everything here still works on rules.
+// every correction. A language model, where one is configured and the `memory_ai` switch is on, then decides what the
+// messages really tell (server/lib/memoryAgent.ts): it may adopt, correct, postpone or withdraw what the rules made; without
+// one, everything here still works on rules.
 
 import { all, one, run, type Row } from '../db.ts';
 import { excerpt } from '../../core/excerpt.ts';
-import { THRESHOLDS, normalize, type Category, type Sensitivity } from '../../core/agent.ts';
-import { eventDay, eventTense, familyOf, memoryTitle, namedPeople, plannedDay, questionFor, sameEvent, writerTookPart, type EventShape, type PersonLink, type TreePerson } from '../../core/memory.ts';
-import { callModel, configured as aiConfigured, jsonFromText } from './ai.ts';
+import { type Category } from '../../core/agent.ts';
+import { eventDay, eventTense, familyOf, memoryTitle, namedPeople, plannedDay, questionFor, sameEvent, travelPlace, writerSpeaksOfSelf, writerTookPart, type EventShape, type MemoryCategory, type PersonLink, type TreePerson } from '../../core/memory.ts';
+import { scheduleMemoryAgent } from './memoryAgent.ts';
 import { flag } from './ops.ts';
 import { isEncrypted } from './e2ee.ts';
 import { isManager, systemMessage } from './helpers.ts';
 
-export const MEMORY_CATEGORIES: readonly Category[] = ['birthday', 'birth', 'marriage', 'graduation', 'achievement', 'travel', 'health', 'passing', 'family_news'];
+export const MEMORY_CATEGORIES: readonly MemoryCategory[] = ['birthday', 'birth', 'marriage', 'graduation', 'achievement', 'travel', 'health', 'passing', 'family_news', 'engagement', 'pregnancy', 'career', 'gathering'];
 /** Photos sent by the same person this close to their telling of an event belong to it ("here are the pictures"). */
 const MEDIA_WINDOW_MIN = 30;
 
@@ -32,13 +33,13 @@ export const MAX_ASKS_PER_DAY = 3;
 export const treeOf = (circleId: number): TreePerson[] =>
   all('SELECT id, name, user_id AS userId FROM persons WHERE circle_id = ? ORDER BY id', circleId) as unknown as TreePerson[];
 
-function note(entryId: number, actor: 'agent' | 'model' | 'person', field: string, before: unknown, after: unknown, userId: number | null = null) {
+export function note(entryId: number, actor: 'agent' | 'model' | 'person', field: string, before: unknown, after: unknown, userId: number | null = null) {
   const s = (v: unknown) => v === null || v === undefined ? null : typeof v === 'string' ? v : JSON.stringify(v);
   run('INSERT INTO memory_history (entry_id, actor, user_id, field, before, after) VALUES (?, ?, ?, ?, ?, ?)', entryId, actor, userId, field, s(before), s(after));
 }
 
 /** Link a person to a memory. A person already linked as the main person stays the main person; a participant outranks a relative. */
-function linkPerson(entryId: number, personId: number, role: 'primary' | 'participant') {
+export function linkPerson(entryId: number, personId: number, role: 'primary' | 'participant') {
   if (role === 'primary') {
     run("UPDATE memory_people SET role = 'participant' WHERE entry_id = ? AND role = 'primary' AND person_id != ?", entryId, personId);
     run("INSERT INTO memory_people (entry_id, person_id, role) VALUES (?, ?, 'primary') ON CONFLICT (entry_id, person_id) DO UPDATE SET role = 'primary'", entryId, personId);
@@ -116,10 +117,13 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
   const tree = treeOf(circleId);
   const named = namedPeople(text, tree);
   const writer = tree.find(p => p.userId != null && p.userId === msg.user_id);
-  const people = [...named];
+  // A trip told in the first person with nobody else named ("tomorrow I will travel to USA") is the writer's own trip.
+  const ownTrip = category === 'travel' && !named.length && !!writer && writerSpeaksOfSelf(text);
+  const people = ownTrip ? [writer!.id] : [...named];
   if (writer && writerTookPart(text) && !people.includes(writer.id)) people.push(writer.id);
-  const primary = named[0] ?? null;
-  const sentDay = String(msg.created_at).slice(0, 10);
+  const primary = named[0] ?? (ownTrip ? writer!.id : null);
+  const place = category === 'travel' ? travelPlace(text) : null;
+  const sentDay = localDay(String(msg.created_at));   // "today" is the family's day, not the server's
   const planned = pending ? plannedDay(text, sentDay) : null;
   const day = pending ? { date: planned ?? sentDay, from: (planned ? 'text' : 'message') as 'text' | 'message' } : eventDay(text, sentDay);
   const shape: EventShape = { category, date: day.date, people, primary, text };
@@ -138,7 +142,7 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
     if (same.confirmation === 'pending' && !pending) {
       // "We celebrated yesterday" after "we are celebrating tomorrow": the plan happened.
       const date = day.from === 'text' ? day.date : (same.event_date <= sentDay ? same.event_date : sentDay);
-      run("UPDATE archive_entries SET confirmation = 'confirmed', pending_until = NULL, event_date = ?, date_source = ?, updated_at = datetime('now') WHERE id = ?",
+      run("UPDATE archive_entries SET confirmation = 'confirmed', memory_status = 'completed', pending_until = NULL, event_date = ?, date_source = ?, date_precision = NULL, updated_at = datetime('now') WHERE id = ?",
         date, day.from === 'text' ? 'text' : (same.date_source ?? 'message'), same.id);
       // The words of the telling that it happened replace the plan's ("we are celebrating tomorrow"), unless a person or the model wrote them.
       if ((same.writer ?? 'rules') === 'rules')
@@ -151,9 +155,10 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
       run("UPDATE archive_entries SET event_date = ?, date_source = 'text', question = CASE WHEN question = 'when' THEN NULL ELSE question END, updated_at = datetime('now') WHERE id = ?", day.date, same.id);
     }
     if (same.question === 'who' && primary) run('UPDATE archive_entries SET question = NULL WHERE id = ?', same.id);
+    if (place && !same.location) run('UPDATE archive_entries SET location = ? WHERE id = ?', place, same.id);
     note(same.id, 'agent', 'merged', null, messageId);
     linkRelatives(same.id);
-    if (aiConfigured() && flag('memory_ai')) void refineMemory(same.id).catch(e => console.error('[memory ai]', e?.message ?? e));
+    scheduleMemoryAgent(circleId, messageId, null);   // the model reads it with this memory among the ones it may update
     return { entryId: same.id, merged: true };
   }
 
@@ -162,20 +167,28 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
   const question = pending ? null : questionFor(category, primary, tree.length, eventTense(text), day.from);
   const until = pending ? shiftDay(planned ?? sentDay, planned ? PENDING_GRACE_DAYS : PENDING_NO_DAY_DAYS) : null;
   const entryId = Number(run(
-    `INSERT INTO archive_entries (circle_id, message_id, title, summary, category, event_date, source, date_source, writer, updated_at, confirmation, pending_until, question)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'rules', datetime('now'), ?, ?, ?)`,
+    `INSERT INTO archive_entries (circle_id, message_id, title, summary, category, event_date, source, date_source, writer, updated_at, confirmation, pending_until, question, location)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'rules', datetime('now'), ?, ?, ?, ?)`,
     circleId, messageId, title, `${msg.author}: ${excerpt(text, 400)}`, category, day.date, manual ? 'manual' : 'auto', day.from,
-    pending ? 'pending' : 'confirmed', until, question).lastInsertRowid);
+    pending ? 'pending' : 'confirmed', until, question, place).lastInsertRowid);
   attachMessage(entryId, messageId);
   attachEarlierPhotos(entryId, circleId, msg);
   for (const id of people) linkPerson(entryId, id, id === primary ? 'primary' : 'participant');
   linkRelatives(entryId);
   if (question) askInChat(circleId, entryId, title);
-  if (aiConfigured() && flag('memory_ai')) void refineMemory(entryId).catch(e => console.error('[memory ai]', e?.message ?? e));
+  scheduleMemoryAgent(circleId, messageId, entryId);   // the model may adopt this memory, correct it, or withdraw it
   return { entryId, merged: false };
 }
 
-const shiftDay = (day: string, days: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+/** The day (YYYY-MM-DD) of a moment in the family's timezone (THIKRA_TIMEZONE, else UTC). SQL times are UTC. */
+export function localDay(at: Date | string = new Date()): string {
+  const d = typeof at === 'string' ? new Date(at.includes('T') ? at : `${at.replace(' ', 'T')}Z`) : at;
+  const tz = (process.env.THIKRA_TIMEZONE ?? '').trim() || 'UTC';
+  const fmt = (zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  try { return fmt(tz); } catch { return fmt('UTC'); }
+}
+
+export const shiftDay = (day: string, days: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 /** The agent asks its question in the family chat, once per memory and at most MAX_ASKS_PER_DAY a day per family; the archive shows it either way. */
 function askInChat(circleId: number, entryId: number, title: string) {
@@ -258,8 +271,9 @@ export function confirmPending(e: Row, userId: number, eventDate: string | null,
   if (e.confirmation !== 'pending') return null;
   if (eventDate !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate) || Number.isNaN(Date.parse(eventDate)) || eventDate > today)) return 'invalid_memory';
   const date = eventDate ?? String(e.event_date);
-  run("UPDATE archive_entries SET confirmation = 'confirmed', pending_until = NULL, event_date = ?, date_source = ?, updated_at = datetime('now') WHERE id = ?",
+  run("UPDATE archive_entries SET confirmation = 'confirmed', memory_status = 'completed', pending_until = NULL, event_date = ?, date_source = ?, updated_at = datetime('now') WHERE id = ?",
     date, eventDate ? 'person' : (e.date_source ?? 'message'), e.id);
+  if (eventDate) run('UPDATE archive_entries SET date_precision = NULL, event_date_text = NULL WHERE id = ?', e.id);
   note(e.id, 'person', 'confirmed', e.event_date, date, userId);
   return null;
 }
@@ -310,7 +324,7 @@ export function mergeInto(from: Row, into: Row, userId: number) {
     linkPerson(into.id, p.person_id as number, p.role === 'primary' && !hasPrimary ? 'primary' : 'participant');
   if (!into.location && from.location) run('UPDATE archive_entries SET location = ? WHERE id = ?', from.location, into.id);
   if (into.confirmation === 'pending' && from.confirmation === 'confirmed')
-    run("UPDATE archive_entries SET confirmation = 'confirmed', pending_until = NULL, event_date = ? WHERE id = ?", from.event_date, into.id);
+    run("UPDATE archive_entries SET confirmation = 'confirmed', memory_status = 'completed', pending_until = NULL, event_date = ?, date_precision = ? WHERE id = ?", from.event_date, from.date_precision ?? null, into.id);
   run("UPDATE archive_entries SET deleted_at = datetime('now') WHERE id = ?", from.id);
   run("UPDATE archive_entries SET updated_at = datetime('now') WHERE id = ?", into.id);
   linkRelatives(into.id);
@@ -385,6 +399,7 @@ export interface MemoryDetails {
   question: 'who' | 'when' | null;
   restricted: boolean;
   access: number[];
+  tellers: number[];
 }
 
 /** People, photos and sources for a page of memories, in three queries whatever the page size. */
@@ -396,7 +411,7 @@ export function memoryDetails(ids: number[]): Map<number, MemoryDetails> {
     out.set(r.id as number, {
       people: [], photos: [], sources: 0, location: (r.location as string) ?? null, dateSource: (r.date_source as string) ?? null, edited: r.writer === 'person',
       confirmation: r.confirmation === 'pending' ? 'pending' : 'confirmed', pendingUntil: (r.pending_until as string) ?? null,
-      question: r.question === 'who' || r.question === 'when' ? r.question : null, restricted: r.restricted === 1, access: [],
+      question: r.question === 'who' || r.question === 'when' ? r.question : null, restricted: r.restricted === 1, access: [], tellers: [],
     });
   for (const r of all(`SELECT mp.entry_id, p.id, p.name, mp.role FROM memory_people mp JOIN persons p ON p.id = mp.person_id WHERE mp.entry_id IN (${marks})
                         ORDER BY CASE mp.role WHEN 'primary' THEN 0 WHEN 'participant' THEN 1 ELSE 2 END, p.name`, ...ids))
@@ -406,6 +421,9 @@ export function memoryDetails(ids: number[]): Map<number, MemoryDetails> {
     `SELECT mm.entry_id, d.id, d.kind, (SELECT t.id FROM media t WHERE t.thumb_of = d.id LIMIT 1) AS thumb
        FROM memory_media mm JOIN media d ON d.id = mm.media_id WHERE mm.entry_id IN (${marks}) ORDER BY d.id`, ...ids))
     out.get(r.entry_id as number)?.photos.push({ id: r.id as number, kind: r.kind as 'image' | 'video', thumb: (r.thumb as number) ?? null });
+  // Who told it (their messages are its sources): they always see it, so a "some members" picker leaves them out.
+  for (const r of all(`SELECT DISTINCT s.entry_id, m.user_id FROM memory_sources s JOIN messages m ON m.id = s.message_id
+                        WHERE s.entry_id IN (${marks}) AND m.user_id IS NOT NULL ORDER BY m.user_id`, ...ids)) out.get(r.entry_id as number)?.tellers.push(r.user_id as number);
   for (const r of all(`SELECT entry_id, COUNT(*) n FROM memory_sources WHERE entry_id IN (${marks}) GROUP BY entry_id`, ...ids)) {
     const d = out.get(r.entry_id as number); if (d) d.sources = Number(r.n);
   }
@@ -435,8 +453,12 @@ export function editMemory(e: Row, userId: number, b: MemoryEdit, today: string)
   if (summary !== undefined && summary !== e.summary) changes.push(['summary', 'summary', e.summary, summary]);
   if (b.eventDate !== undefined) {
     const d = typeof b.eventDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.eventDate) && !Number.isNaN(Date.parse(b.eventDate)) ? b.eventDate : null;
-    if (!d || d > today) return 'invalid_memory';
-    if (d !== e.event_date) changes.push(['event_date', 'eventDate', e.event_date, d]);
+    // A future day is refused only when it is a NEW day: a confirmed plan keeps its planned day (maybe still ahead), and saving
+    // other fields from an edit sheet that sends the date back unchanged must not fail on it.
+    if (!d || (d > today && d !== e.event_date)) return 'invalid_memory';
+    // A day picked for a memory known only to its month, year or words is a change even when it is the stored sorting day.
+    const inexact = !!e.date_precision && e.date_precision !== 'day';
+    if (d !== e.event_date || inexact) changes.push(['event_date', 'eventDate', inexact ? (e.date_precision === 'none' ? '' : String(e.event_date).slice(0, e.date_precision === 'year' ? 4 : 7)) : e.event_date, d]);
   }
   if (b.location !== undefined) {
     const loc = b.location === null ? null : str(b.location, 80) || null;
@@ -457,7 +479,7 @@ export function editMemory(e: Row, userId: number, b: MemoryEdit, today: string)
     note(e.id, 'person', field, before, after, userId);
   }
   if (changes.some(c => c[0] === 'title' || c[0] === 'summary')) run("UPDATE archive_entries SET writer = 'person' WHERE id = ?", e.id);
-  if (changes.some(c => c[0] === 'event_date')) run("UPDATE archive_entries SET date_source = 'person', question = CASE WHEN question = 'when' THEN NULL ELSE question END WHERE id = ?", e.id);
+  if (changes.some(c => c[0] === 'event_date')) run("UPDATE archive_entries SET date_source = 'person', date_precision = NULL, event_date_text = NULL, question = CASE WHEN question = 'when' THEN NULL ELSE question END WHERE id = ?", e.id);
 
   if (primary !== undefined || participants !== undefined) {
     const said = () => all("SELECT person_id, role FROM memory_people WHERE entry_id = ? AND role != 'relative' ORDER BY person_id", e.id).map(r => ({ id: r.person_id as number, role: r.role as string }));
@@ -475,97 +497,4 @@ export function editMemory(e: Row, userId: number, b: MemoryEdit, today: string)
   }
   run("UPDATE archive_entries SET updated_at = datetime('now') WHERE id = ?", e.id);
   return null;
-}
-
-// ---- the language model (only where one is configured and `memory_ai` is on) ------------------------------------------------
-
-/** A ceiling on model calls a day for memories, whatever happens (THIKRA_AI_MEMORY_DAILY, default 500). */
-let budget = { day: '', used: 0 };
-const takeBudget = () => {
-  const day = new Date().toISOString().slice(0, 10), cap = Number(process.env.THIKRA_AI_MEMORY_DAILY) || 500;
-  if (budget.day !== day) budget = { day, used: 0 };
-  if (budget.used >= cap) return false;
-  budget.used++; return true;
-};
-export const resetMemoryBudget = () => { budget = { day: '', used: 0 }; };
-
-export const MEMORY_PROMPT = `You are Tamtim's family memory agent: a careful family historian, not a conversation logger. You read messages from a family chat that simple rules think tell of one family event. Decide whether they tell of a real, meaningful event that HAS ALREADY HAPPENED. Plans, questions, greetings, hypothetical examples, guesses and casual talk are not events. Messages are in Arabic (any dialect) or English.
-Never invent anything. A field the messages do not state is null. People may only be chosen from the family list you are given, by their exact name there; never guess who someone is, and never assume a relationship.
-Answer with a JSON object only:
-{"event": true|false, "status": "confirmed"|"planned"|"hypothetical"|"unclear", "category": "birthday"|"birth"|"marriage"|"graduation"|"achievement"|"travel"|"health"|"passing"|"family_news", "title": "a short title in the messages' language, 2-7 words, e.g. Ahmed's 12th birthday", "description": "one or two sentences in the messages' language, saying only what the messages say", "date": "YYYY-MM-DD" or null, "location": "a place the messages name" or null, "primary": "the name from the family list the event is about" or null, "participants": ["other names from the family list who took part"]}
-"date" is the day the event happened, resolved against the day the message was sent ("yesterday" is the day before). If the messages do not say, use null: the day a photo was uploaded is not the day of the event.`;
-
-interface ModelMemory { event?: boolean; status?: string; category?: string; title?: string; description?: string; date?: string | null; location?: string | null; primary?: string | null; participants?: unknown }
-
-/**
- * The model's reading of a memory the rules made. A memory it says is no event (a plan, a "what if") is withdrawn,
- * unless a person asked for it or has already corrected it; otherwise it gets the model's title, description, day,
- * place and people (only people the tree holds). Anything unexpected from the model leaves the rules' memory as it is.
- */
-export async function refineMemory(entryId: number, fetchFn: typeof fetch = fetch) {
-  if (!takeBudget()) return;
-  const e = one("SELECT * FROM archive_entries WHERE id = ? AND deleted_at IS NULL AND kind = 'event'", entryId);
-  if (!e || e.writer === 'person') return;
-  const sources = all(
-    `SELECT m.id, COALESCE(NULLIF(m.body, ''), m.transcript, '') AS text, m.created_at, m.score, u.name AS author FROM memory_sources s JOIN messages m ON m.id = s.message_id
-       LEFT JOIN users u ON u.id = m.user_id WHERE s.entry_id = ? AND m.deleted_at IS NULL ORDER BY m.id LIMIT 6`, entryId);
-  if (!sources.length) return;
-  const tree = treeOf(e.circle_id);
-  const photos = Number(one('SELECT COUNT(*) n FROM memory_media WHERE entry_id = ?', entryId)!.n);
-  const turn = await callModel({
-    system: MEMORY_PROMPT, json: true, maxTokens: 500,
-    messages: [{ role: 'user', text: [
-      `Family list: ${tree.length ? tree.map(p => p.name).join(', ') : '(empty)'}`,
-      `Photos or videos shared with these messages: ${photos}`,
-      'Messages:',
-      ...sources.map(s => `- [sent ${String(s.created_at).slice(0, 10)} by ${s.author ?? 'someone'}] ${String(s.text).slice(0, 600)}`),
-    ].join('\n') }],
-  }, fetchFn);
-  const m = jsonFromText<ModelMemory>(turn.text);
-  if (typeof m?.event !== 'boolean') return;
-  const now = one("SELECT * FROM archive_entries WHERE id = ? AND deleted_at IS NULL", entryId);
-  if (!now || now.writer === 'person') return;   // a person got there while the model was thinking: their words win
-
-  if (m.event && m.status === 'planned' && flag('memory_pending') && now.source !== 'manual') {
-    // A plan, not yet an event: it waits to be confirmed like any other plan (phase 3), instead of being withdrawn.
-    if (now.confirmation !== 'pending') {
-      run("UPDATE archive_entries SET confirmation = 'pending', pending_until = ? WHERE id = ?", shiftDay(String(now.event_date), PENDING_NO_DAY_DAYS), entryId);
-      note(entryId, 'model', 'pending', null, null);
-    }
-    return;
-  }
-  if (!m.event || m.status === 'planned' || m.status === 'hypothetical') {
-    if (now.source === 'manual') return;   // a person asked for this one
-    run("UPDATE archive_entries SET deleted_at = datetime('now') WHERE id = ?", entryId);
-    note(entryId, 'model', 'withdrawn', null, m.status ?? 'not_event');
-    const sens = (one('SELECT sensitivity FROM circles WHERE id = ?', now.circle_id)?.sensitivity ?? 'medium') as Sensitivity;
-    for (const s of sources) run("UPDATE messages SET archive_status = 'skipped', reason = ? WHERE id = ?", `agent:${m.status === 'hypothetical' ? 'hypothetical' : 'planned'}:${Number(s.score ?? 0)}:${THRESHOLDS[sens]}`, s.id);
-    return;
-  }
-  if (m.status !== 'confirmed') return;   // unclear: keep what the rules wrote (asking the family is a later phase)
-
-  const set = (col: string, field: string, value: unknown) => {
-    if (value === undefined || value === now[col]) return;
-    run(`UPDATE archive_entries SET ${col} = ? WHERE id = ?`, value, entryId);
-    note(entryId, 'model', field, now[col], value);
-  };
-  const clean = (v: unknown, max: number) => typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, max) : undefined;
-  set('title', 'title', clean(m.title, 80));
-  set('summary', 'summary', clean(m.description, 500));
-  if (typeof m.category === 'string' && (MEMORY_CATEGORIES as readonly string[]).includes(m.category)) set('category', 'category', m.category);
-  const today = new Date().toISOString().slice(0, 10);
-  if (now.date_source !== 'person' && typeof m.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.date) && !Number.isNaN(Date.parse(m.date)) && m.date <= today) {
-    set('event_date', 'eventDate', m.date);
-    if (m.date !== now.event_date) run("UPDATE archive_entries SET date_source = 'model' WHERE id = ?", entryId);
-  }
-  if (!now.location) set('location', 'location', clean(m.location, 80));
-  const byName = new Map(tree.map(p => [normalize(p.name), p.id]));
-  const pick = (v: unknown) => typeof v === 'string' ? byName.get(normalize(v)) : undefined;   // a name the tree does not hold names nobody
-  const primary = pick(m.primary);
-  const hadPrimary = one("SELECT 1 FROM memory_people WHERE entry_id = ? AND role = 'primary'", entryId);
-  if (primary && !hadPrimary) { linkPerson(entryId, primary, 'primary'); note(entryId, 'model', 'primary', null, primary); }
-  for (const id of (Array.isArray(m.participants) ? m.participants : []).map(pick).filter((x): x is number => !!x)) {
-    if (!one('SELECT 1 FROM memory_people WHERE entry_id = ? AND person_id = ?', entryId, id)) { linkPerson(entryId, id, 'participant'); note(entryId, 'model', 'participant', null, id); }
-  }
-  run("UPDATE archive_entries SET writer = 'model', updated_at = datetime('now') WHERE id = ?", entryId);
 }

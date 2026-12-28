@@ -578,7 +578,7 @@
 "leave": "Çevreden ayrıl",
 "saved": "Kaydedildi",
 "cat.birth": "Doğum",
-"cat.marriage": "Düğün / nişan",
+"cat.marriage": "Düğün",
 "cat.graduation": "Mezuniyet",
 "cat.achievement": "Başarı",
 "cat.travel": "Seyahat",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Gerçekleşmediği bildirildi",
 "mem.field.expired": "Planın süresi doldu",
 "mem.field.questionSkipped": "Kimse bilmiyordu",
-"mem.field.keptPhotos": "Mesajı silindi, fotoğrafları tutuldu"
+"mem.field.keptPhotos": "Mesajı silindi, fotoğrafları tutuldu",
+"cat.engagement": "Nişan",
+"cat.pregnancy": "Hamilelik",
+"cat.career": "Kariyer dönüm noktası",
+"cat.gathering": "Aile buluşması",
+"mem.dateUnknown": "Tarih bilinmiyor",
+"mem.status.upcoming": "Yaklaşan",
+"mem.status.postponed": "Ertelendi",
+"mem.status.cancelled": "İptal edildi",
+"mem.field.status": "Durum",
+"mem.field.details": "Ayrıntılar",
+"mem.field.eventDateText": "Söylendiği gibi tarih"
 }

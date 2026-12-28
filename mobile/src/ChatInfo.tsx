@@ -3,6 +3,10 @@
 // The rules (who may change what) are the server's; only what it allows is shown.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+// Android: the window no longer shrinks for the keyboard (KeyboardProvider), so a box low on a page here (the report's note)
+// stayed behind it; this scroller lifts the box being typed in, with room for the button under it (Report). iPhone keeps its ScrollView.
+const InfoScroll = (Platform.OS === 'android' ? KeyboardAwareScrollView : ScrollView) as typeof ScrollView;
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, openBook, openFile, type Chat, type CircleDetail, type Me, type Member, type Msg } from './api';
 import { openDirect } from './e2ee';
@@ -16,7 +20,7 @@ import { Viewer, type ViewerItem } from './Viewer';
 import { exportChat } from './exportChat';
 import { LinksList, MediaAll } from './MediaAll';
 import { askConfirm, toast } from './feedback';
-import { iso, isRtl, lang, t } from './i18n';
+import { iso, isRtl, lang, num, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { openChat } from './nav';
 import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
@@ -116,7 +120,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
     <View style={{ alignItems: 'center', gap: 2, marginTop: space.sm }}>
       <Txt weight="bold" numberOfLines={2} style={{ fontSize: 25, lineHeight: 32, textAlign: 'center' }}>{d.name}</Txt>
       {direct ? !!presenceLine && <Txt style={{ fontSize: 15.5, color: p.muted }}>{presenceLine}</Txt>
-        : <Txt style={{ fontSize: 15.5, color: p.muted }}>{family ? t.infoKindCircle : t.infoKindGroup} · {d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(d.members.length))}</Txt>}
+        : <Txt style={{ fontSize: 15.5, color: p.muted }}>{family ? t.infoKindCircle : t.infoKindGroup} · {d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', num(d.members.length))}</Txt>}
     </View>
   );
   // You first, then whoever runs the place, then everyone by name.
@@ -215,7 +219,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
               <Avatar name={g.name} kind={g.kind} round size={40} photo={g.photo ? mediaSource(`/api/media/${g.photo}`) : undefined} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Txt numberOfLines={1} style={{ fontSize: 17 }}>{g.name}</Txt>
-                <Muted>{g.members === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', String(g.members))}</Muted>
+                <Muted>{g.members === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', num(g.members))}</Muted>
               </View>
             </Pressable>
           ))}
@@ -223,7 +227,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       )}
 
       {!direct && (
-        <Group title={d.members.length === 1 ? t.infoMembers : t.infoMembersCount.replace('{n}', String(d.members.length))}>
+        <Group title={d.members.length === 1 ? t.infoMembers : t.infoMembersCount.replace('{n}', num(d.members.length))}>
           {canAdd && <Row icon="plus-circle" action label={t.contacts.addHead} onPress={() => setPage('add')} />}
           {canAdd && <Row icon="link" action label={t.infoInvite} onPress={() => setPage('invite')} />}
           {people.map(m => (
@@ -325,9 +329,9 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
   return (
     <View style={{ flex: 1, backgroundColor: p.inset, overflow: 'hidden' }}>
       <Animated.View style={{ flex: 1, opacity: slide.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }), transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, isRtl ? -60 : 60] }) }] }}>
-        <ScrollView ref={scroll as never} keyboardShouldPersistTaps="handled" scrollEventThrottle={32}
+        <InfoScroll ref={scroll as never} keyboardShouldPersistTaps="handled" scrollEventThrottle={32} {...(Platform.OS === 'android' ? { bottomOffset: 84 } as object : {})}
           onScroll={onPast && page === 'home' ? e => { const past = e.nativeEvent.contentOffset.y > 190; if (past !== pastRef.current) { pastRef.current = past; onPast(past); } } : undefined}
-          contentContainerStyle={{ padding: space.lg, gap: ios ? space.xl : page === 'home' ? 0 : space.md, paddingBottom: inset.bottom + space.xxl }}>{page === 'home' ? <BandGroups>{pages.home()}</BandGroups> : pages[page]()}</ScrollView>
+          contentContainerStyle={{ padding: space.lg, gap: ios ? space.xl : page === 'home' ? 0 : space.md, paddingBottom: inset.bottom + space.xxl }}>{page === 'home' ? <BandGroups>{pages.home()}</BandGroups> : pages[page]()}</InfoScroll>
       </Animated.View>
 
       <MemberSheet member={member} detail={d} meId={me.id} onClose={() => setMember(null)}

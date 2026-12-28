@@ -80,7 +80,10 @@ function Shell() {
     // The server's own reminders (TAM-05) and status mentions (TAM-10) carry the web's address: the same screen here.
     if (typeof data.url === 'string' && data.url.startsWith('/#/reminders')) { router.push('/reminders'); return; }
     if (typeof data.url === 'string' && data.url.startsWith('/#/updates')) { router.navigate('/updates'); return; }
-    if (typeof data.circle === 'number' && data.circle > 0) router.push({ pathname: '/chat/[id]', params: { id: String(data.circle) } });
+    // A missed call's Call back button (iPhone: modules/tamtim-voip MessageActions) opens the chat and dials; Message and a
+    // plain tap just open it.
+    const callBack = lastTap?.actionIdentifier === 'callback';
+    if (typeof data.circle === 'number' && data.circle > 0) router.push({ pathname: '/chat/[id]', params: { id: String(data.circle), ...(callBack ? { open: 'callback' } : {}) } });
   }, [lastTap, ready, !!me]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Development: open the screen asked for once signed in (platform/devSignIn.ts).
   useEffect(() => { const r = ready && me ? devStartRoute() : null; if (r) setTimeout(() => router.push(r as never), 400); }, [ready, !!me]);   // eslint-disable-line react-hooks/exhaustive-deps

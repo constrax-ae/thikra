@@ -1248,7 +1248,7 @@
   }
  },
  "GET /api/circles/:id/archive": {
-  "summary": "The circle's confirmed memories, newest first, each with its family-tree people (primary, participant, or relative through the tree), its photos and videos, its place, how many messages told of it, any open question from the agent, and whether it is restricted. ?q= searches, ?person= is one person's own timeline (relatives included), ?year=YYYY, ?category= and ?photos=1 filter."
+  "summary": "The circle's confirmed memories, newest first, each with its family-tree people (primary, participant, or relative through the tree), its photos and videos, its place, how many messages told of it, any open question from the agent, and whether it is restricted; memoryStatus (upcoming | completed | postponed | cancelled), datePrecision (day | month | year | none: eventDate is then only the day it sorts by) and eventDateText (the day as it was said, when it could not be resolved). ?q= searches, ?person= is one person's own timeline (relatives included), ?year=YYYY, ?category= and ?photos=1 filter."
  },
  "PATCH /api/archive/:eid": {
   "summary": "Correct an event memory (managers, and anyone whose message told of it; see MEMORY_EDITORS in server/lib/memory.ts). Every change is kept in its history.",
@@ -1257,7 +1257,7 @@
    "summary": "string",
    "eventDate": "string: YYYY-MM-DD, not in the future",
    "location": "string | null",
-   "category": "string: birthday | birth | marriage | graduation | achievement | travel | health | passing | family_news",
+   "category": "string: birthday | birth | marriage | engagement | pregnancy | graduation | career | achievement | travel | gathering | health | passing | family_news",
    "primary": "integer | null: a person id from this family's tree",
    "participants": "integer[]: person ids from this family's tree"
   },

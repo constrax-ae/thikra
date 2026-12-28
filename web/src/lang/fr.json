@@ -578,7 +578,7 @@
 "leave": "Quitter le cercle",
 "saved": "Enregistré",
 "cat.birth": "Naissance",
-"cat.marriage": "Mariage / fiançailles",
+"cat.marriage": "Mariage",
 "cat.graduation": "Diplôme",
 "cat.achievement": "Réussite",
 "cat.travel": "Voyage",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Signalé comme n’ayant pas eu lieu",
 "mem.field.expired": "Le délai du projet est écoulé",
 "mem.field.questionSkipped": "Personne ne savait",
-"mem.field.keptPhotos": "Son message a été supprimé, ses photos conservées"
+"mem.field.keptPhotos": "Son message a été supprimé, ses photos conservées",
+"cat.engagement": "Fiançailles",
+"cat.pregnancy": "Grossesse",
+"cat.career": "Étape professionnelle",
+"cat.gathering": "Réunion de famille",
+"mem.dateUnknown": "Date inconnue",
+"mem.status.upcoming": "À venir",
+"mem.status.postponed": "Reporté",
+"mem.status.cancelled": "Annulé",
+"mem.field.status": "Statut",
+"mem.field.details": "Détails",
+"mem.field.eventDateText": "Date telle que dite"
 }

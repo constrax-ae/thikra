@@ -13,7 +13,7 @@ import { cachedChat, loadChat } from './chatCache';
 import { live } from './live';
 import { goBack, openChat, openSealed } from './nav';
 import { useMe } from './session';
-import { t } from './i18n';
+import { num, t } from './i18n';
 import { FORWARD, Icon, type IconName } from './icons';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Image as ExpoImage } from 'expo-image';
@@ -128,7 +128,7 @@ export function FamilyPage({ id }: { id: number }) {
             {canPhoto && <PhotoBadge size={34} ring={p.inset} busy={face.busy} onPress={() => { void face.pick(); }} />}
           </View>
           <Txt weight="heavy" accessibilityRole="header" numberOfLines={2} style={{ fontSize: 26, lineHeight: 32, textAlign: 'center', marginTop: space.sm }}>{name}</Txt>
-          <Muted style={{ fontSize: 15 }}>{`${t.tabFamily} · ${count === 1 ? t.oneMember : t.famMembers.replace('{n}', String(count))}`}</Muted>
+          <Muted style={{ fontSize: 15 }}>{`${t.tabFamily} · ${count === 1 ? t.oneMember : t.famMembers.replace('{n}', num(count))}`}</Muted>
         </View>
 
         {/* Quick actions, as the buttons under a name on WhatsApp's info pages. */}
@@ -304,7 +304,7 @@ export function FamilyCard({ c, onOpen }: { c: Chat; onOpen: () => void }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 32, paddingStart: 84 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt weight="bold" numberOfLines={1} style={{ fontSize: 19 }}>{c.name}</Txt>
-            <Muted numberOfLines={1} style={{ fontSize: 13 }}>{count === 1 ? t.oneMember : t.famMembers.replace('{n}', String(count))}</Muted>
+            <Muted numberOfLines={1} style={{ fontSize: 13 }}>{count === 1 ? t.oneMember : t.famMembers.replace('{n}', num(count))}</Muted>
           </View>
           <View style={{ flexDirection: 'row' }}>
             {faces.map((m, i) => (

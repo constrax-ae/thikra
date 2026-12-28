@@ -13,7 +13,6 @@ for (const k of ['THIKRA_AI_PROVIDER', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) d
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const { app } = await import('./index.ts');
-const { refineMemory, resetMemoryBudget } = await import('./lib/memory.ts');
 const { one, run } = await import('./db.ts');
 const { setFlag } = await import('./lib/ops.ts');
 
@@ -288,16 +287,3 @@ test('keeping photos after deleting the message: off by default; a person who tu
   assert.equal((await app.request(`/api/media/${after.photos[0].id}`, { headers: { cookie: f.other } })).status, 200, 'and the family can still open it');
 });
 
-test('model: a plan the rules took for an event waits to be confirmed rather than being withdrawn', async () => {
-  const f = await family();
-  await say(f.owner, f.circle, 'Sara graduated from university, congratulations to our dear Sara and the family');
-  const [m] = await archive(f.owner, f.circle);
-  process.env.THIKRA_AI_PROVIDER = 'anthropic'; process.env.ANTHROPIC_API_KEY = 'test-key';
-  resetMemoryBudget();
-  try {
-    const f2 = (async () => new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ event: true, status: 'planned' }) }] }), { status: 200 })) as typeof fetch;
-    await refineMemory(m.id, f2);
-  } finally { delete process.env.THIKRA_AI_PROVIDER; delete process.env.ANTHROPIC_API_KEY; }
-  assert.equal((await archive(f.owner, f.circle)).length, 0);
-  assert.equal((await call(f.owner, `/api/circles/${f.circle}/archive/waiting`)).json.pending.length, 1);
-});

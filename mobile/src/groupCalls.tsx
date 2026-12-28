@@ -329,10 +329,9 @@ export function GroupCallScreen() {
   const inset = useScreenInsets();
   const { width } = useWindowDimensions();
   const [area, setArea] = useState({ w: width - 32, h: 400 });
-  const [more, setMore] = useState(false);
   const [adding, setAdding] = useState(false);
   useTick(c.phase === 'in');
-  useEffect(() => { if (c.phase !== 'in') { setMore(false); setAdding(false); } }, [c.phase]);
+  useEffect(() => { if (c.phase !== 'in') setAdding(false); }, [c.phase]);
   if (c.phase === 'idle') return null;
   const toChat = () => { const ci = c.circle; if (ci) router.push({ pathname: '/chat/[id]', params: { id: String(ci) } }); };
   const sub = c.from ? t.clIsCalling.replace('{name}', c.from.name) : t.clGroupAudio;
@@ -385,17 +384,8 @@ export function GroupCallScreen() {
               ))}
             </ScrollView>
           </View>
-          {more && (
-            <View style={{ marginHorizontal: 19, marginBottom: 10, borderRadius: 20, backgroundColor: '#1f1f1f', overflow: 'hidden' }}>
-              <Pressable onPress={() => { setMore(false); minimizeGroupCall(true); toChat(); }} accessibilityRole="button"
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, height: 54, backgroundColor: pressed ? '#2a2a2a' : 'transparent' })}>
-                <Icon name="message" size={22} color="#fff" strokeWidth={1.9} />
-                <Text style={{ ...font.regular, fontSize: 17, color: '#fff' }}>{t.clMessage}</Text>
-              </Pressable>
-            </View>
-          )}
           <View pointerEvents={over ? 'none' : 'auto'} style={{ marginHorizontal: 19, borderRadius: 36, backgroundColor: '#1f1f1f', paddingVertical: 16, paddingHorizontal: 6, opacity: over ? 0.45 : 1, flexDirection: 'row' }}>
-            <RoundBtn icon="more" label={t.clMore} size={58} onPress={() => setMore(m => !m)} on={more} />
+            <RoundBtn icon="message" label={t.clMessage} size={58} onPress={() => { minimizeGroupCall(true); toChat(); }} />
             <RoundBtn icon="speaker" label={t.clSpeaker} size={58} onPress={toggleGroupSpeaker} on={c.speaker} />
             <RoundBtn icon="mic-slash" size={58} label={c.muted ? t.clUnmute : t.clMute} onPress={toggleGroupMute} on={c.muted} />
             <RoundBtn icon="call-end" label={t.clLeave} size={58} onPress={leaveGroupCall} color={RED} iconSize={32} />

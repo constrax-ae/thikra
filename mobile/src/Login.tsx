@@ -53,7 +53,6 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [newUser, setNewUser] = useState(false);
-  const [devCode, setDevCode] = useState<string>();
   const [ticket, setTicket] = useState('');
   const [pin, setPin] = useState('');
   const [resetAt, setResetAt] = useState<number | null>(null);
@@ -100,12 +99,17 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
     setBusy(true); setError('');
     try {
       // The language goes with it: the WhatsApp message is sent in it.
-      const r = await api<{ newUser: boolean; devCode?: string; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
+      const r = await api<{ newUser: boolean; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
       if (r.channel) setChannel(r.channel);
-      setNewUser(r.newUser); setDevCode(r.devCode); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
+      setNewUser(r.newUser); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
+  // One check at a time: the code boxes can report the same six digits twice (a pasted or auto-filled code does), and a
+  // second request for a code the first one has just used comes back "expired" while the first is signing in.
+  const checking = useRef(false);
   async function verify(withCode: string, withName = name) {
+    if (checking.current) return;
+    checking.current = true;
     setBusy(true); setError('');
     try {
       const r = await api<{ needPin?: boolean; ticket?: string }>('/auth/verify', { body: { phone: e164, code: withCode, name: withName.trim(), lang } });
@@ -118,7 +122,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
         await apiForm('/me/avatar', form).catch(e => console.warn('[avatar]', (e as Error)?.message));
       }
       await onDone();   // the spinner stays while the first screen is made ready
-    } catch (e) { fail(e); setCode(''); setStep('code'); } finally { setBusy(false); }
+    } catch (e) { fail(e); setCode(''); setStep('code'); } finally { checking.current = false; setBusy(false); }
   }
   /** "Is this your number?", in the phone's own dialog: a wrong number costs an SMS and a wait, so it is checked first. */
   function confirmNumber() {
@@ -259,15 +263,6 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
                     {left > 0 && <Muted style={{ fontSize: 15, fontVariant: ['tabular-nums'] }}>{mmss}</Muted>}
                   </Pressable>
                 </View>
-                {/* No SMS provider yet outside production: the server hands the code back. */}
-                {!!devCode && (
-                  <Pressable onPress={() => onCode(devCode)} accessibilityRole="button"
-                    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, height: 46, borderRadius: 12, backgroundColor: pressed ? p.pressed : p.fill })}>
-                    <Icon name="key" size={16} color={p.muted} />
-                    <Txt size="small" style={{ flex: 1 }}>{t.devCode}: <Text style={{ ...font.heavy, letterSpacing: 1.5 }}>{devCode}</Text></Txt>
-                    <Txt size="small" weight="heavy" color="green">{t.fillDev}</Txt>
-                  </Pressable>
-                )}
               </>
             )}
 

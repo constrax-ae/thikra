@@ -23,7 +23,8 @@ const toneOf = (category: string | null, kind: string): Tone => (kind === 'funny
 
 /** The year's documented events (never conflicts, only what every member may see) grouped into up to four chapters by quarter. */
 export function collect(circleId: number, year: number): ChapterFacts[] {
-  const events = archiveFor(circleId, 'member', -1).filter(e => e.kind !== 'conflict' && String(e.eventDate).startsWith(String(year)));
+  // Only what happened: a postponed or cancelled plan is not part of the year's story (older rows without a status are completed).
+  const events = archiveFor(circleId, 'member', -1).filter(e => e.kind !== 'conflict' && e.memoryStatus === 'completed' && String(e.eventDate).startsWith(String(year)));
   const media = eventMedia(circleId, events.map(e => ({ id: e.id, eventDate: e.eventDate })), 3);
   const list: StoryEvent[] = events.map(e => ({
     id: e.id, title: String(e.title), summary: String(e.summary ?? ''), category: e.category ?? null, kind: e.kind, date: String(e.eventDate), tone: toneOf(e.category ?? null, e.kind),

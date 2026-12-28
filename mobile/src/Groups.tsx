@@ -3,7 +3,10 @@
 //    and the description (add / edit).
 //  - Rules (managers): who sends messages, who edits the group info, approval for new members with the people waiting.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, View } from 'react-native';
+// The keyboard controller's: React Native's own does nothing on Android here (the app's KeyboardProvider stops the window
+// shrinking), so a long description ran on behind the keyboard.
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { Text, TextInput } from './Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -94,7 +97,7 @@ function DescriptionPage({ open, value, onChange, onCancel, onSave, busy, placeh
   const ios = Platform.OS === 'ios';
   return (
     <Modal visible={open} animationType="slide" presentationStyle={ios ? 'pageSheet' : 'fullScreen'} onRequestClose={onCancel}>
-      <KeyboardAvoidingView behavior={ios ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.inset, paddingTop: ios ? 0 : inset.top }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.inset, paddingTop: ios ? 0 : inset.top }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: space.lg }}>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Pressable onPress={onCancel} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>

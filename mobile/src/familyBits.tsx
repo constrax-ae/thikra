@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { plainText } from '../../core/format';
 import type { Chat } from './api';
-import { cardWord, t } from './i18n';
+import { cardWord, num, t } from './i18n';
 import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { Muted, Txt } from './ui';
@@ -64,7 +64,7 @@ export function Mark({ icon }: { icon: IconName }) {
 
 /** The family chat's last message in a few words. An encrypted one cannot be read here, so it says only that there is one. */
 export function lastLine(c: Chat): string {
-  if (!c.lastKind) return (c.members ?? 1) === 1 ? t.oneMember : `${c.members} ${t.members}`;
+  if (!c.lastKind) return (c.members ?? 1) === 1 ? t.oneMember : `${num(c.members ?? 1)} ${t.members}`;
   const who = c.lastFromMe ? `${t.you}: ` : c.lastAuthor ? `${c.lastAuthor}: ` : '';
   const what = c.lastKind === 'encrypted' ? t.encNewMessage : c.lastKind === 'deleted' ? t.deletedPreview : c.lastKind === 'voice' ? t.voice
     : c.lastKind === 'image' ? t.photo : c.lastKind === 'video' ? t.attachVideo : c.lastKind === 'file' ? t.attachFile : plainText(c.lastText ?? '') || cardWord(c.lastKind) || '';

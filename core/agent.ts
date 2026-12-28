@@ -1,6 +1,8 @@
 // Deterministic archive agent (report §5). Rules + weights, no LLM call.
 // An LLM can later be blended in at `scoreWithModel` (60% model / 40% engine).
 
+import { travelPlace } from './memory.ts';
+
 export type Category =
   | 'birthday' | 'birth' | 'marriage' | 'graduation' | 'achievement'
   | 'travel' | 'health' | 'passing' | 'family_news';
@@ -81,12 +83,19 @@ const raw: Record<Category, Array<[string, number]>> = {
     ['first place', 26], ['came first', 26], ['top of his class', 28], ['top of her class', 28],
     ['scholarship', 28], ['accepted into', 26], ['won the', 26],
   ],
+  // Trips, Umrah and family outings (Rakan: "tomorrow I will travel to USA" must be kept). A travel verb with a place or a
+  // day ("سأسافر إلى أمريكا بكرة", "flying to Dubai on Friday") clears the threshold; the bare word ("a trip", "the airport") does not.
   travel: [
     ['سفر', 22], ['مسافر', 22], ['مسافرة', 22], ['وصلنا', 14], ['رحلة', 20], ['عمرة', 30], ['حج', 28],
     ['مطار', 14], ['هجرة', 32], ['انتقلنا', 32],
+    ['سافر', 34], ['العمرة', 8], ['نعتمر', 30], ['اعتمر', 30], ['معتمر', 26],
+    ['نزهة', 30], ['كشتة', 30], ['تخييم', 30], ['طلعة عائلية', 34], ['رحلة عائلية', 14], ['البحر', 22], ['الشاطئ', 26], ['رحنا', 12], ['طلعنا', 12], ['مع العائلة', 12],
     ['trip', 16], ['flight', 14], ['moved to', 32], ['moving to', 32], ['relocating', 32],
-    ['umrah', 30], ['hajj', 28], ['pilgrimage', 28], ['landed in', 20], ['arrived in', 20],
-    ['travelling to', 20], ['traveling to', 20], ['the airport', 14], ['got the visa', 24],
+    ['umrah', 34], ['hajj', 28], ['pilgrimage', 28], ['landed in', 20], ['arrived in', 20],
+    ['travelling to', 34], ['traveling to', 34], ['the airport', 14], ['got the visa', 24],
+    ['travel to', 34], ['will travel', 34], ['flying to', 34], ['fly to', 30], ['flew to', 34], ['trip to', 34],
+    ['vacation', 30], ['holiday in', 30], ['holidays in', 30],
+    ['picnic', 32], ['family picnic', 6], ['family outing', 34], ['camping', 30], ['the beach', 30],
   ],
   health: [
     ['عملية', 22], ['مستشفى', 24], ['مريض', 18], ['تنويم', 24], ['شفاء', 28], ['الحمدلله على السلامة', 34],
@@ -110,6 +119,14 @@ const raw: Record<Category, Array<[string, number]>> = {
     ['family reunion', 26], ['get together', 14], ['everyone is invited', 18], ['save the date', 20],
   ],
 };
+
+// A travel verb alone ("I will travel to work by bus", "the trip to the mall") is not a family trip. Travel scores above
+// TRAVEL_WEAK_CAP, and gets the support bonuses (a day, kinship, congratulations), only with a real destination (a capitalised
+// place, an Arabic place after the verb), Umrah or Hajj, a family outing, or a family person (kinship words).
+const TRAVEL_WEAK_CAP = 28;
+const TRAVEL_STRONG = new RegExp(`\\b(umrah|hajj|pilgrimage|picnic|family outing|family trip|camping|the beach|with the family)\\b|(^|[^\\p{L}])(${
+  ['حج', 'الحج', 'عمرة', 'العمرة', 'نعتمر', 'اعتمر', 'معتمر', 'نزهة', 'كشتة', 'تخييم', 'طلعة عائلية', 'رحلة عائلية', 'البحر', 'الشاطئ', 'مع العائلة'].map(normalize).join('|')})($|[^\\p{L}])`, 'u');
+const realTrip = (raw: string, text: string) => !!travelPlace(raw) || TRAVEL_STRONG.test(text) || SUPPORT[1][0].test(text);
 
 const KEYWORDS = Object.fromEntries(
   Object.entries(raw).map(([cat, list]) => [cat, list.map(([k, w]) => [normalize(k), w] as [string, number])]),
@@ -153,6 +170,7 @@ export function assess(rawText: string, sensitivity: Sensitivity = 'medium', man
   let score = 0;
   let category: Category | null = null;
   let best = 0;
+  let weakTravel = false;
 
   for (const cat of Object.keys(KEYWORDS) as Category[]) {
     let catScore = 0;
@@ -161,12 +179,14 @@ export function assess(rawText: string, sensitivity: Sensitivity = 'medium', man
     }
     // Diminishing returns so a long keyword list can't dominate.
     catScore = Math.min(catScore, 60);
-    if (catScore > best) { best = catScore; category = cat; }
+    const weak = cat === 'travel' && catScore > 0 && !realTrip(rawText, text);
+    if (weak && catScore > TRAVEL_WEAK_CAP) { catScore = TRAVEL_WEAK_CAP; signals.push('-travel:no_destination'); }
+    if (catScore > best) { best = catScore; category = cat; weakTravel = weak; }
   }
   score += best;
 
   if (best > 0) {
-    for (const [re, w, label] of SUPPORT) if (re.test(text)) { score += w; signals.push(`+${label}`); }
+    if (!weakTravel) for (const [re, w, label] of SUPPORT) if (re.test(text)) { score += w; signals.push(`+${label}`); }
     const words = text.split(/\s+/).filter(Boolean).length;
     if (words >= 7) { score += 6; signals.push('+تفصيل'); }
     if (words >= 18) score += 4;

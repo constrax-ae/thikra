@@ -578,7 +578,7 @@
 "leave": "Kreis verlassen",
 "saved": "Gespeichert",
 "cat.birth": "Geburt",
-"cat.marriage": "Hochzeit / Verlobung",
+"cat.marriage": "Hochzeit",
 "cat.graduation": "Abschluss",
 "cat.achievement": "Erfolg",
 "cat.travel": "Reise",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Als nicht stattgefunden gemeldet",
 "mem.field.expired": "Die Zeit für den Plan ist abgelaufen",
 "mem.field.questionSkipped": "Niemand wusste es",
-"mem.field.keptPhotos": "Ihre Nachricht wurde gelöscht, die Fotos blieben erhalten"
+"mem.field.keptPhotos": "Ihre Nachricht wurde gelöscht, die Fotos blieben erhalten",
+"cat.engagement": "Verlobung",
+"cat.pregnancy": "Schwangerschaft",
+"cat.career": "Beruflicher Meilenstein",
+"cat.gathering": "Familientreffen",
+"mem.dateUnknown": "Datum unbekannt",
+"mem.status.upcoming": "Bevorstehend",
+"mem.status.postponed": "Verschoben",
+"mem.status.cancelled": "Abgesagt",
+"mem.field.status": "Status",
+"mem.field.details": "Details",
+"mem.field.eventDateText": "Datum wie genannt"
 }

@@ -28,7 +28,6 @@ export function Login({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [newUser, setNewUser] = useState(false);
-  const [devCode, setDevCode] = useState<string>();
   // How the code travels (TAM-01): 'whatsapp' once the server has its WhatsApp provider, else a text message.
   const [channel, setChannel] = useState<'whatsapp' | 'sms'>('sms');
   useEffect(() => { api<{ codeChannel?: 'whatsapp' | 'sms' }>('/app-config').then(c => { if (c.codeChannel) setChannel(c.codeChannel); }).catch(() => {}); }, []);
@@ -73,9 +72,9 @@ export function Login({ onDone }: { onDone: () => void }) {
     if (!e164) return;
     setBusy(true); setError(''); setConfirming(false);
     try {
-      const r = await api<{ newUser: boolean; devCode?: string; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
+      const r = await api<{ newUser: boolean; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
       if (r.channel) setChannel(r.channel);
-      setNewUser(r.newUser); setDevCode(r.devCode); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
+      setNewUser(r.newUser); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
     } catch (err) { fail(err); } finally { setBusy(false); }
   }
 
@@ -198,13 +197,7 @@ export function Login({ onDone }: { onDone: () => void }) {
                 </p>
               </div>
               <CodeBoxes value={code} onChange={onCodeChange} disabled={busy} invalid={!!error} label={t.code} />
-              {wa && !devCode && <p className="text-preview text-muted">{t.noWhatsapp}</p>}
-              {devCode && (
-                <p className="text-preview text-gold-dark bg-gold/10 rounded-xl px-3 py-2.5 flex items-center gap-2">
-                  <span className="flex-1">{t.devCode}: <b dir="ltr">{devCode}</b></span>
-                  <button className="underline" onClick={() => onCodeChange(devCode)}>{t.fillDev}</button>
-                </p>
-              )}
+              {wa && <p className="text-preview text-muted">{t.noWhatsapp}</p>}
               <div className="text-center text-body">
                 {left > 0
                   ? <span className="text-muted">{t.resendIn} <bdi dir="ltr">{mmss}</bdi></span>

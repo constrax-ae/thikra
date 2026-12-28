@@ -578,7 +578,7 @@
 "leave": "Lämna kretsen",
 "saved": "Sparat",
 "cat.birth": "Födelse",
-"cat.marriage": "Bröllop / förlovning",
+"cat.marriage": "Bröllop",
 "cat.graduation": "Examen",
 "cat.achievement": "Prestation",
 "cat.travel": "Resa",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Angivet som inte hänt",
 "mem.field.expired": "Tiden för planen gick ut",
 "mem.field.questionSkipped": "Ingen visste",
-"mem.field.keptPhotos": "Meddelandet raderades, fotona behölls"
+"mem.field.keptPhotos": "Meddelandet raderades, fotona behölls",
+"cat.engagement": "Förlovning",
+"cat.pregnancy": "Graviditet",
+"cat.career": "Milstolpe i karriären",
+"cat.gathering": "Familjeträff",
+"mem.dateUnknown": "Okänt datum",
+"mem.status.upcoming": "Kommande",
+"mem.status.postponed": "Uppskjutet",
+"mem.status.cancelled": "Inställt",
+"mem.field.status": "Status",
+"mem.field.details": "Detaljer",
+"mem.field.eventDateText": "Datum som det sades"
 }

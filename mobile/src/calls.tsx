@@ -524,13 +524,11 @@ export function CallScreen() {
   const inset = useScreenInsets();
   const { width } = useWindowDimensions();
   const face = Math.round(Math.min(230, width * 0.46));
-  const [more, setMore] = useState(false);
   useTick(c.phase === 'active' || (c.phase === 'incoming' && c.minimized));
-  useEffect(() => { if (c.phase === 'idle' || c.phase === 'ended') setMore(false); }, [c.phase]);
   if (c.phase === 'idle' || !c.peer) return null;
   const peer = c.peer;
   const photo = avatarSource(peer.id, peer.avatarAt);
-  const message = () => { setMore(false); if (c.phase === 'incoming') declineCall(); else minimizeCall(true); if (c.circle) router.push({ pathname: '/chat/[id]', params: { id: String(c.circle) } }); };
+  const message = () => { if (c.phase === 'incoming') declineCall(); else minimizeCall(true); if (c.circle) router.push({ pathname: '/chat/[id]', params: { id: String(c.circle) } }); };
   const remindLater = () => {
     const circle = c.circle;
     declineCall();
@@ -595,18 +593,10 @@ export function CallScreen() {
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                 <View style={{ width: face, height: face, borderRadius: face / 2, overflow: 'hidden' }}><Avatar name={peer.name} size={face} photo={photo} /></View>
               </View>
-              {more && (
-                <View style={{ marginHorizontal: 19, marginBottom: 10, borderRadius: 20, backgroundColor: '#1f1f1f', overflow: 'hidden' }}>
-                  <Pressable onPress={message} accessibilityRole="button" style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, height: 54, backgroundColor: pressed ? '#2a2a2a' : 'transparent' })}>
-                    <Icon name="message" size={22} color="#fff" strokeWidth={1.9} />
-                    <Text style={{ ...font.regular, fontSize: 17, color: '#fff' }}>{t.clMessage}</Text>
-                  </Pressable>
-                </View>
-              )}
-              {/* A voice call only (Tamtim has no video): More, Speaker, Mute and End in one bar; dimmed once it is over. */}
+              {/* A voice call only (Tamtim has no video): Message, Speaker, Mute and End in one bar; dimmed once it is over. */}
               <View pointerEvents={over ? 'none' : 'auto'} style={{ marginHorizontal: 19, borderRadius: 36, backgroundColor: '#1f1f1f', paddingVertical: 22, paddingHorizontal: 6, opacity: over ? 0.45 : 1 }}>
                 {row(<>
-                  <RoundBtn icon="more" label={t.clMore} onPress={() => setMore(m => !m)} on={more} />
+                  <RoundBtn icon="message" label={t.clMessage} onPress={message} />
                   <RoundBtn icon="speaker" label={t.clSpeaker} onPress={toggleSpeaker} on={c.speaker} />
                   <RoundBtn icon="mic-slash" label={c.muted ? t.clUnmute : t.clMute} onPress={toggleMute} on={c.muted} />
                   <RoundBtn icon="call-end" label={t.clEnd} onPress={() => hangUp()} color={RED} iconSize={32} />

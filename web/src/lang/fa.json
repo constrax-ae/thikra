@@ -578,7 +578,7 @@
 "leave": "ترک حلقه",
 "saved": "ذخیره شد",
 "cat.birth": "تولد",
-"cat.marriage": "عروسی / نامزدی",
+"cat.marriage": "عروسی",
 "cat.graduation": "فارغ‌التحصیلی",
 "cat.achievement": "موفقیت",
 "cat.travel": "سفر",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "گفته شد که رخ نداده است",
 "mem.field.expired": "مهلت برنامه تمام شد",
 "mem.field.questionSkipped": "هیچ کس نمی‌دانست",
-"mem.field.keptPhotos": "پیامش حذف شد، عکس‌هایش ماند"
+"mem.field.keptPhotos": "پیامش حذف شد، عکس‌هایش ماند",
+"cat.engagement": "نامزدی",
+"cat.pregnancy": "بارداری",
+"cat.career": "نقطه عطف شغلی",
+"cat.gathering": "دورهمی خانوادگی",
+"mem.dateUnknown": "تاریخ نامعلوم",
+"mem.status.upcoming": "پیش رو",
+"mem.status.postponed": "به تعویق افتاد",
+"mem.status.cancelled": "لغو شد",
+"mem.field.status": "وضعیت",
+"mem.field.details": "جزئیات",
+"mem.field.eventDateText": "تاریخ همان‌طور که گفته شد"
 }

@@ -578,7 +578,7 @@
 "leave": "Salir del círculo",
 "saved": "Guardado",
 "cat.birth": "Nacimiento",
-"cat.marriage": "Boda / compromiso",
+"cat.marriage": "Boda",
 "cat.graduation": "Graduación",
 "cat.achievement": "Logro",
 "cat.travel": "Viaje",
@@ -1850,5 +1850,16 @@
 "mem.field.notHappened": "Se indicó que no ocurrió",
 "mem.field.expired": "Se acabó el plazo del plan",
 "mem.field.questionSkipped": "Nadie lo sabía",
-"mem.field.keptPhotos": "Se borró su mensaje, se conservaron sus fotos"
+"mem.field.keptPhotos": "Se borró su mensaje, se conservaron sus fotos",
+"cat.engagement": "Compromiso",
+"cat.pregnancy": "Embarazo",
+"cat.career": "Hito profesional",
+"cat.gathering": "Reunión familiar",
+"mem.dateUnknown": "Fecha desconocida",
+"mem.status.upcoming": "Próximo",
+"mem.status.postponed": "Aplazado",
+"mem.status.cancelled": "Cancelado",
+"mem.field.status": "Estado",
+"mem.field.details": "Detalles",
+"mem.field.eventDateText": "Fecha tal como se dijo"
 }
