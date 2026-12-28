@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
 import { useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
-import { num, t } from './i18n';
+import { num, t, countText } from './i18n';
 import { Icon } from './icons';
 import { Avatar, PageBar, FormScroll } from './ui';
 import { cardEdge, font, radius, space, usePalette } from './theme';
@@ -120,7 +120,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
               <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: p.fill, alignItems: 'center', justifyContent: 'center' }}><Icon name="megaphone" size={20} color={p.muted} /></View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={{ ...font.heavy, fontSize: 15.5, color: p.ink }}>{l.name}</Text>
-                <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{l.count === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', num(l.count))}</Text>
+                <Text style={{ ...font.regular, fontSize: 12.5, color: p.muted }}>{l.count === 1 ? t.oneMember : countText(l.count, t.membersN)}</Text>
               </View>
               <Pressable onPress={() => { void edit(l.id); }} accessibilityRole="button" accessibilityLabel={t.editWord} hitSlop={4}
                 style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}><Icon name="pen" size={19} color={p.green} /></Pressable>

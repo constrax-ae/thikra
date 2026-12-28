@@ -258,6 +258,8 @@ const ar = {
   manual: 'يدوي', auto: 'تلقائي', pending: 'بانتظار',
   recording: 'يسجّل…', micDenied: 'تعذّر الوصول إلى الميكروفون', addCaption: 'أضف تعليقاً…', attachPhoto: 'صورة', attachVideo: 'فيديو', attachFile: 'ملف', attachGallery: 'المعرض', removePicked: 'إزالة', videoSound: 'الصوت', discardPhoto: 'تجاهل الصورة؟', discardPhotos: 'تجاهل الصور؟', attachDocument: 'مستند',
   oneMember: 'عضو واحد (أنت)', members: 'أعضاء',
+  // Counted the Arabic way: one, the dual, 3-10, then 11 and up. Read with countText(n, t.membersN).
+  membersN: ['عضو واحد', 'عضوان', '{n} أعضاء', '{n} عضواً'] as readonly string[],
   reply: 'رد', star: 'تمييز', unstar: 'إلغاء التمييز', forward: 'إعادة توجيه', edit: 'تعديل', deleteMsg: 'حذف', report: 'إبلاغ',
   edited: 'عُدّلت', replyingTo: 'رد على', replyingToMine: 'رد على رسالتك', today: 'اليوم', yesterday: 'أمس',
   memoryEyebrow: 'قصة عائلتك', memoryTitle: 'الذاكرة', memoryEmptyTitle: 'ذاكرة عائلتك تبدأ هنا',
@@ -967,6 +969,7 @@ const en: typeof ar = {
   manual: 'manual', auto: 'auto', pending: 'pending',
   recording: 'Recording…', micDenied: 'Could not reach the microphone', addCaption: 'Add a caption…', attachPhoto: 'Photo', attachVideo: 'Video', attachFile: 'File', attachGallery: 'Gallery', removePicked: 'Remove', videoSound: 'Sound', discardPhoto: 'Discard photo?', discardPhotos: 'Discard photos?', attachDocument: 'Document',
   oneMember: '1 member (you)', members: 'members',
+  membersN: ['1 member', '2 members', '{n} members', '{n} members'] as readonly string[],
   reply: 'Reply', star: 'Star', unstar: 'Remove star', forward: 'Forward', edit: 'Edit', deleteMsg: 'Delete', report: 'Report',
   edited: 'edited', replyingTo: 'Replying to', replyingToMine: 'Replying to yourself', today: 'Today', yesterday: 'Yesterday',
   memoryEyebrow: 'Your family\u2019s story', memoryTitle: 'Memory', memoryEmptyTitle: 'Your family\u2019s memory starts here',

@@ -29,7 +29,7 @@ import { typingLabel, useTyping } from './typing';
 import { RequestsSheet } from './Requests';
 import { ListsSheet, loadLists, type ChatListRow } from './Lists';
 import { plainText } from '../../core/format';
-import { isRtl, iso, locale, ltr, t, cardWord, systemText, num } from './i18n';
+import { isRtl, iso, locale, ltr, t, cardWord, systemText, num, countText } from './i18n';
 import { fmtDate } from './fmt';
 import { DateTimeSheet } from './DatePicker';
 import { openChatAt, openChatWith, openNewChat, openSettings } from './nav';
@@ -160,7 +160,7 @@ const Row = memo(function Row({ c, dp, reading, meId, typing, onOpen: openChat, 
               <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{' '}</Txt>
             ) : !c.lastKind && !(enc && dp) ? (
               // Nothing said yet: a one-to-one chat invites the first word (its "2 members" told nobody anything); a group says who is in it.
-              <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : `${num(c.members ?? 1)} ${t.members}`}</Txt>
+              <Txt color="muted" numberOfLines={1} style={{ fontSize: Math.round(15 * k), lineHeight: Math.round(20 * k) }}>{c.kind === 'direct' ? t.sayHello : (c.members ?? 1) === 1 ? t.oneMember : countText(c.members ?? 1, t.membersN)}</Txt>
             ) : (
               <>
                 {mineLast ? <View style={{ paddingTop: 2 }}><Icon name={c.lastTick === 'read' || c.lastTick === 'delivered' ? 'check-double' : 'check'} size={17} color={c.lastTick === 'read' ? p.read : p.muted} label={t.tick[c.lastTick ?? 'sent']} /></View>

@@ -20,7 +20,7 @@ import { Viewer, type ViewerItem } from './Viewer';
 import { exportChat } from './exportChat';
 import { LinksList, MediaAll } from './MediaAll';
 import { askConfirm, toast } from './feedback';
-import { iso, isRtl, lang, num, t } from './i18n';
+import { iso, isRtl, lang, num, t, countText } from './i18n';
 import { Icon, type IconName } from './icons';
 import { openChat } from './nav';
 import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
@@ -120,7 +120,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
     <View style={{ alignItems: 'center', gap: 2, marginTop: space.sm }}>
       <Txt weight="bold" numberOfLines={2} style={{ fontSize: 25, lineHeight: 32, textAlign: 'center' }}>{d.name}</Txt>
       {direct ? !!presenceLine && <Txt style={{ fontSize: 15.5, color: p.muted }}>{presenceLine}</Txt>
-        : <Txt style={{ fontSize: 15.5, color: p.muted }}>{family ? t.infoKindCircle : t.infoKindGroup} · {d.members.length === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', num(d.members.length))}</Txt>}
+        : <Txt style={{ fontSize: 15.5, color: p.muted }}>{family ? t.infoKindCircle : t.infoKindGroup} · {d.members.length === 1 ? t.oneMember : countText(d.members.length, t.membersN)}</Txt>}
     </View>
   );
   // You first, then whoever runs the place, then everyone by name.
@@ -219,7 +219,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
               <Avatar name={g.name} kind={g.kind} round size={40} photo={g.photo ? mediaSource(`/api/media/${g.photo}`) : undefined} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Txt numberOfLines={1} style={{ fontSize: 17 }}>{g.name}</Txt>
-                <Muted>{g.members === 1 ? t.oneMember : t.infoMembersCount.replace('{n}', num(g.members))}</Muted>
+                <Muted>{g.members === 1 ? t.oneMember : countText(g.members, t.membersN)}</Muted>
               </View>
             </Pressable>
           ))}
@@ -227,7 +227,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       )}
 
       {!direct && (
-        <Group title={d.members.length === 1 ? t.infoMembers : t.infoMembersCount.replace('{n}', num(d.members.length))}>
+        <Group title={d.members.length === 1 ? t.infoMembers : countText(d.members.length, t.membersN)}>
           {canAdd && <Row icon="plus-circle" action label={t.contacts.addHead} onPress={() => setPage('add')} />}
           {canAdd && <Row icon="link" action label={t.infoInvite} onPress={() => setPage('invite')} />}
           {people.map(m => (

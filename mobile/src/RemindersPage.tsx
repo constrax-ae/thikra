@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from './api';
 import { addToCalendar } from './reminderIcs';
 import { askConfirm, toast } from './feedback';
-import { isRtl, locale, t } from './i18n';
+import { isRtl, iso, locale, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { live } from './live';
 import { goBack, openChatAt } from './nav';
@@ -273,7 +273,7 @@ function ReminderRow({ r, last, overdue, onToggle, onPress, onConfirm, onDismiss
   const suggestion = r.state === 'suggested';
   const meta: Array<{ icon: IconName; text: string; danger?: boolean }> = [{ icon: 'clock', text: whenLabel(r.dueAt), danger: overdue }];
   if (r.repeat) meta.push({ icon: 'refresh', text: repeatLabel(r.repeat) });
-  if (r.circleName) meta.push({ icon: 'chats', text: t.rmd.from.replace('{name}', r.circleName) });
+  if (r.circleName) meta.push({ icon: 'chats', text: t.rmd.from.replace('{name}', iso(r.circleName)) });
   if (!r.mine) meta.push({ icon: 'group', text: t.rmd.sharedWithMe });
   else if (r.recipients.length) meta.push({ icon: 'group', text: t.rmd.sharedCount.replace('{n}', String(r.recipients.length)) });
   return (

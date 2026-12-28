@@ -22,6 +22,7 @@ import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
 import { AnimatedSplash, SplashPage } from '../src/AnimatedSplash';
 import { CallScreen } from '../src/calls';
+import { OngoingCall } from '../src/OngoingCall';
 import { GroupCallScreen } from '../src/groupCalls';
 import { SteadyInsets } from '../src/immersive';
 
@@ -119,6 +120,8 @@ function Shell() {
       <FeedbackHost />
       {/* A voice call, over everything (TAM-08). */}
       {!!me && <CallScreen />}
+      {/* Android: the pinned "Ongoing voice call" and the microphone kept off screen (nothing on iPhone). */}
+      {!!me && <OngoingCall />}
       {!!me && <GroupCallScreen />}
       {cover && <AnimatedSplash onDone={() => setCover(false)} />}
     </View>
