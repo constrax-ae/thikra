@@ -8,7 +8,7 @@ import { parseWhatsApp, type ParsedChat } from '../../core/whatsapp.ts';
 import { buildDraft } from '../../core/importer.ts';
 import { defaultAlbumTitle, planAlbum, zipResolver, type AlbumKind } from '../../core/album.ts';
 import { ApiError, api, apiForm, type CircleDetail } from './api';
-import { lang, t, ltr } from './i18n';
+import { alignStart, lang, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { openZip, type Zip } from './zip';
 import { Button, Muted, PageBar, Txt, FormScroll } from './ui';
@@ -231,7 +231,7 @@ export function ImportScreen({ circle, open, onClose, onDone }: { circle: Circle
                 <View style={{ gap: space.sm }}>
                   <Txt size="small" weight="medium">{t.impAlbumName}</Txt>
                   <TextInput value={title} onChangeText={setTitle} maxLength={80} editable={!busy} placeholderTextColor={p.muted}
-                    style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.card }} />
+                    style={[{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.card }, alignStart()]} />
                   {([['image', t.impPhotos], ['voice', t.impVoices], ['video', t.impVideos]] as const).map(([k, label]) => {
                     if (!plan.items.some(i => i.kind === k)) return null;
                     const count = plan.items.filter(i => years.has(i.year) && i.kind === k).length;

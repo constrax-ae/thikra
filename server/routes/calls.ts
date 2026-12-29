@@ -1,19 +1,25 @@
 import { app } from '../app.ts';
 import { limited } from '../lib/helpers.ts';
-import { callHistory, iceServers } from '../lib/calls.ts';
+import { callHistory } from '../lib/calls.ts';
+import { callProvider, iceFor } from '../lib/callProvider.ts';
+import { saveCallReport } from '../lib/callQuality.ts';
 import { CLIENT, leavePoll, pollEvents, pollFrame, pollVisible, toPollClients } from '../lib/call-poll.ts';
 import { membership } from '../lib/helpers.ts';
 import { publish } from '../live.ts';
 import { all, one } from '../db.ts';
 
-// ---- voice calls (trial): the list of STUN/TURN servers a call needs ---------------------------------
-// Signalling itself is on the live socket (docs/LIVE-FRAMES.md). The TURN secret never leaves the server: only a username and credential valid for an hour.
-app.get('/api/calls/ice', async c => {
+// ---- voice calls: the STUN/TURN servers a call needs (lib/callProvider.ts) ------------------------------------------------
+// Asked before every call. Cloudflare's TURN token never leaves the server: the device gets a username and password that
+// expire (THIKRA_TURN_TTL). POST /api/calls/ice-credentials is the name in the calling spec; GET /api/calls/ice is what
+// apps already in the stores ask.
+const ice = async (c: any) => {
   const u = c.get('user');
-  if (await limited(`ice:${u.id}`, 30, 10 * 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  if (await limited(`ice:${u.id}`, 30, 10 * 60_000) || await limited(`iceday:${u.id}`, 200, 24 * 3_600_000)) return c.json({ error: 'too_many_requests' }, 429);
   c.header('cache-control', 'no-store');
-  return c.json(iceServers(u.id));
-});
+  return c.json({ ...(await iceFor(u.id)), provider: callProvider() });
+};
+app.get('/api/calls/ice', ice);
+app.post('/api/calls/ice-credentials', ice);
 
 // ---- the same signalling over plain HTTP (TAM-08), for hosts that refuse WebSocket upgrades (tamtim.com) ----------------
 // `client` is a random id the device makes once per app start (8–64 of A–Z a–z 0–9 _ -). The frames are the socket's
@@ -66,5 +72,14 @@ app.get('/api/calls/history', c => {
 app.post('/api/calls/leave', async c => {
   const b = await c.req.json().catch(() => ({}));
   if (typeof b.client === 'string' && CLIENT.test(b.client)) leavePoll(c.get('user').id, b.client);
+  return c.json({ ok: true });
+});
+
+/** One device's side of a finished call: path (direct / relay), set-up time, quality, relay bytes (lib/callQuality.ts). */
+app.post('/api/calls/report', async c => {
+  const u = c.get('user');
+  if (await limited(`callreport:${u.id}`, 60, 60 * 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const b = await c.req.json().catch(() => null);
+  if (!b || typeof b !== 'object' || !saveCallReport(u.id, b as Record<string, unknown>)) return c.json({ error: 'invalid_request' }, 400);
   return c.json({ ok: true });
 });

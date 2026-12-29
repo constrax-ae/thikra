@@ -520,6 +520,7 @@
  "clRinging": "Nagri-ring..",
  "clIncoming": "May tumatawag…",
  "clConnecting": "Kumokonekta…",
+"clReconnecting": "Muling kumokonekta…",
  "clAccept": "Sagutin",
  "clDecline": "Tanggihan",
  "clEnd": "Tapusin",

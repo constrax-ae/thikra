@@ -35,7 +35,7 @@ class ActionReceiver : BroadcastReceiver() {
         }
       }
       ChatNotifier.ACTION_DECLINE -> {
-        ChatNotifier.clearCall(ctx, cid)
+        ChatNotifier.clearCall(ctx, cid, reason = "rejected")
         if (token != null) background { post(ctx, cid, "/api/push/act/decline", JSONObject().put("t", token).apply { intent.getStringExtra("call")?.toIntOrNull()?.let { put("call", it) } }) }
       }
     }

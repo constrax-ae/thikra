@@ -14,7 +14,9 @@ module.exports = function withTamtimPush(config) {
     app.service = (app.service || []).filter(s => ![EXPO, OURS].includes(s.$['android:name']));
     app.service.push({ $: { 'android:name': EXPO, 'tools:node': 'remove' } });
     app.service.push({
-      $: { 'android:name': OURS, 'android:exported': 'false' },
+      // Lint cannot follow the class into expo-notifications (it does extend Service, through ExpoFirebaseMessagingService)
+      // and stopped every release build on "must extend android.app.Service".
+      $: { 'android:name': OURS, 'android:exported': 'false', 'tools:ignore': 'Instantiatable' },
       'intent-filter': [{ action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }] }],
     });
     return cfg;

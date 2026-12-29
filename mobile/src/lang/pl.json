@@ -520,6 +520,7 @@
  "clRinging": "Dzwoni..",
  "clIncoming": "Połączenie przychodzące…",
  "clConnecting": "Łączenie…",
+"clReconnecting": "Ponowne łączenie…",
  "clAccept": "Odbierz",
  "clDecline": "Odrzuć",
  "clEnd": "Zakończ",

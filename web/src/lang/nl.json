@@ -322,6 +322,7 @@
 "calls.calling": "Bellen…",
 "calls.incoming": "belt je…",
 "calls.connecting": "Geluid verbinden…",
+"calls.reconnecting": "Opnieuw verbinden…",
 "calls.accept": "Opnemen",
 "calls.decline": "Weigeren",
 "calls.cancel": "Annuleren",
@@ -920,8 +921,8 @@
 "trigEvent": "Bij een gebeurtenis",
 "trigDeath": "Na mijn overlijden",
 "trigDateHelp": "Opent vanzelf op de datum die je kiest, eenmalig of elk jaar.",
-"trigEventHelp": "De agent leest de berichten van de kring; als hij concludeert dat de gelegenheid heeft plaatsgevonden (meer dan 3 berichten van minstens 3 leden, of van 2 leden als er maar 3 anderen over zijn) wacht hij 3 dagen en opent dan de brief. Of je opent hem zelf wanneer je wilt. De agent moet aan staan in de kring.",
-"trigDeathHelp": "De agent leest de berichten van de kring; als hij concludeert dat je bent overleden (meer dan 3 berichten van minstens 3 leden, of van 2 leden als er maar 3 anderen over zijn) wacht hij 3 dagen en opent dan de brieven, ook na maanden of jaren. Jij (als je nog leeft) of een kringbeheerder kan dit stoppen. Als de agent het nooit concludeert, opent er niets. Je familie weet dat je brieven hebt achtergelaten, maar niet wat erin staat. De agent moet aan staan in de kring.",
+"trigEventHelp": "De agent leest de berichten van de kring; als hij concludeert dat de gelegenheid heeft plaatsgevonden wacht hij 3 dagen en opent dan de brief. Of je opent hem zelf wanneer je wilt. De agent moet aan staan in de kring.",
+"trigDeathHelp": "De agent leest de berichten van de kring; als hij concludeert dat je bent overleden wacht hij 3 dagen en opent dan de brieven, ook na maanden of jaren. Jij (als je nog leeft) of een kringbeheerder kan dit stoppen. Als de agent het nooit concludeert, opent er niets. Je familie weet dat je brieven hebt achtergelaten, maar niet wat erin staat. De agent moet aan staan in de kring.",
 "occasionLabel": "Gelegenheid (de titel van de brief)",
 "occasionHint": "bijv. De bruiloft van Khalid, het diploma van Sara",
 "letterContent": "De brief",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Geannuleerd",
 "mem.field.status": "Status",
 "mem.field.details": "Details",
-"mem.field.eventDateText": "Datum zoals gezegd"
+"mem.field.eventDateText": "Datum zoals gezegd",
+"sealedConfirmations": "Hoeveel leden bevestigen het",
+"sealedConfirmationsHelp": "Ze schrijven in de chat dat het gebeurd is, daarna begint de wachttijd voordat de brief opent. Kies een aantal dat bij je kring past.",
+"errors.confirmations_exceed_members": "Meer bevestigingen dan de kring leden heeft: de brief zou nooit kunnen openen",
+"cat.retirement": "Pensioen",
+"cat.quran": "Koran uitgelezen",
+"cat.relocation": "Verhuizing",
+"inEvent": "Gebeurtenis"
 }

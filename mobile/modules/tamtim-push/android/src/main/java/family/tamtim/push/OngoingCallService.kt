@@ -23,6 +23,7 @@ class OngoingCallService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_HANG_UP) {
       // The app is running (a call is on), so the JavaScript side ends the call properly (tells the other side, logs it).
+      Log.i("TamtimPush", "Hang up pressed on the ongoing-call notice")
       onHangUp?.invoke()
       stop()
       return START_NOT_STICKY
@@ -34,8 +35,12 @@ class OngoingCallService : Service() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val n = ChatNotifier.ongoingCall(this, cid, name, since, hang)
     try {
-      val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-      ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
+      // Microphone (any sound engine the app uses: WebRTC records through the same AudioRecord) and, as a calling app,
+      // phone call. If the phone-call type is refused, the microphone alone still keeps the sound going.
+      val mic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+      val phone = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0
+      try { ServiceCompat.startForeground(this, NOTIFICATION_ID, n, mic or phone) }
+      catch (e: Exception) { ServiceCompat.startForeground(this, NOTIFICATION_ID, n, mic) }
     } catch (e: Exception) {
       // Not allowed now (Android 14 refuses a microphone service started from the background): the call goes on as before.
       Log.w("TamtimPush", "ongoing call service not started", e)
@@ -50,7 +55,7 @@ class OngoingCallService : Service() {
   }
 
   /** The app was swiped away mid-call: nothing is left to hold the call, so the notification goes with it. */
-  override fun onTaskRemoved(rootIntent: Intent?) { onHangUp?.invoke(); stop() }
+  override fun onTaskRemoved(rootIntent: Intent?) { Log.i("TamtimPush", "app swiped away during a call"); onHangUp?.invoke(); stop() }
 
   companion object {
     private const val NOTIFICATION_ID = 1003

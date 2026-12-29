@@ -80,3 +80,58 @@ export function endKey(reason: string): string {
     default: return 'ended';
   }
 }
+
+/**
+ * The voice settings for Opus (Voice Calling Migration V2.1): mono, in-band forward error correction (a lost packet is
+ * rebuilt from the next), DTX (nearly nothing is sent while nobody speaks) and a bitrate cap made for speech; the codec
+ * still adapts below it on a weak network. Written into the opus a=fmtp line of a description we make, before it is set and
+ * sent: the other side then sends that way too. A description without opus is left as it is.
+ */
+/**
+ * The microphone, with a time limit: a browser or system that never answers (a stuck device, a prompt that was hidden)
+ * would otherwise leave the call on "Connecting the sound…" for ever. A minute while the person is being asked, 10 s
+ * when permission was already given. A stream that comes after the limit is stopped at once.
+ */
+export async function micWithin(constraints: MediaStreamConstraints, asking: boolean): Promise<MediaStream> {
+  const ms = asking ? 60_000 : 10_000;
+  let late = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const got = navigator.mediaDevices.getUserMedia(constraints).then(s => { if (late) { s.getTracks().forEach(x => x.stop()); } return s; });
+  const limit = new Promise<never>((_, no) => { timer = setTimeout(() => { late = true; no(Object.assign(new Error('the microphone did not answer'), { name: 'TimeoutError' })); }, ms); });
+  try { return await Promise.race([got, limit]); } finally { clearTimeout(timer); }
+}
+
+export function voiceSdp(sdp: string): string {
+  const pt = /^a=rtpmap:(\d+) opus\/48000/im.exec(sdp)?.[1];
+  if (!pt) return sdp;
+  const want: Record<string, string> = { useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: '32000' };
+  const line = new RegExp(`^a=fmtp:${pt} (.*)$`, 'm');
+  const m = line.exec(sdp);
+  const eol = sdp.includes('\r\n') ? '\r\n' : '\n';
+  if (!m) return sdp.replace(new RegExp(`^(a=rtpmap:${pt} opus/48000[^\\r\\n]*)`, 'm'), `$1${eol}a=fmtp:${pt} ${Object.entries(want).map(([k, v]) => `${k}=${v}`).join(';')}`);
+  const params = new Map(m[1].trim().split(';').filter(Boolean).map(p => { const i = p.indexOf('='); return [p.slice(0, i).trim(), p.slice(i + 1).trim()] as [string, string]; }));
+  for (const [k, v] of Object.entries(want)) params.set(k, v);
+  return sdp.replace(line, `a=fmtp:${pt} ${[...params].map(([k, v]) => `${k}=${v}`).join(';')}`);
+}
+
+export interface CallPath { path: 'direct' | 'relay' | 'none'; proto?: 'udp' | 'tcp' | 'tls'; relayBytes: number; rttMs: number | null; jitterMs: number | null; lossPct: number | null }
+/** How the call's media goes right now, from getStats(): straight between the devices or through the TURN relay (and how). */
+export function readPath(report: Iterable<any>): CallPath {
+  const all = [...report];
+  const byId = new Map(all.map(r => [r.id, r]));
+  const transport = all.find(r => r.type === 'transport' && r.selectedCandidatePairId);
+  const pair = (transport && byId.get(transport.selectedCandidatePairId)) ?? all.find(r => r.type === 'candidate-pair' && (r.selected || r.nominated) && r.state === 'succeeded');
+  let lost = 0, got = 0, jitter: number | null = null;
+  for (const r of all) if (r.type === 'inbound-rtp' && r.kind === 'audio') { lost += r.packetsLost ?? 0; got += r.packetsReceived ?? 0; if (typeof r.jitter === 'number') jitter = r.jitter; }
+  const lossPct = lost + got > 0 ? Math.round((lost / (lost + got)) * 1000) / 10 : null;
+  if (!pair) return { path: 'none', relayBytes: 0, rttMs: null, jitterMs: jitter === null ? null : Math.round(jitter * 1000), lossPct };
+  const local = byId.get(pair.localCandidateId), remote = byId.get(pair.remoteCandidateId);
+  const relayed = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+  const rp = String(local?.relayProtocol ?? '').toLowerCase();
+  const proto = relayed ? (rp === 'tls' ? 'tls' : rp === 'tcp' ? 'tcp' : rp === 'udp' ? 'udp' : undefined) : undefined;
+  return {
+    path: relayed ? 'relay' : 'direct', ...(proto ? { proto } : {}),
+    relayBytes: relayed ? (pair.bytesSent ?? 0) + (pair.bytesReceived ?? 0) : 0,
+    rttMs: typeof pair.currentRoundTripTime === 'number' ? Math.round(pair.currentRoundTripTime * 1000) : null,
+    jitterMs: jitter === null ? null : Math.round(jitter * 1000), lossPct,
+  };
+}

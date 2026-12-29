@@ -14,7 +14,7 @@ import { flag } from './ops.ts';
 import { isEncrypted } from './e2ee.ts';
 import { isManager, systemMessage } from './helpers.ts';
 
-export const MEMORY_CATEGORIES: readonly MemoryCategory[] = ['birthday', 'birth', 'marriage', 'graduation', 'achievement', 'travel', 'health', 'passing', 'family_news', 'engagement', 'pregnancy', 'career', 'gathering'];
+export const MEMORY_CATEGORIES: readonly MemoryCategory[] = ['birthday', 'birth', 'marriage', 'graduation', 'achievement', 'travel', 'health', 'passing', 'family_news', 'engagement', 'pregnancy', 'career', 'gathering', 'retirement', 'relocation', 'quran'];
 /** Photos sent by the same person this close to their telling of an event belong to it ("here are the pictures"). */
 const MEDIA_WINDOW_MIN = 30;
 
@@ -73,9 +73,26 @@ const keepableMedia = (messageId: number) => all(
   `SELECT d.id FROM media d JOIN messages m ON m.id = d.message_id
     WHERE d.message_id = ? AND d.kind IN ('image','video') AND d.thumb_of IS NULL AND m.view_once = 0 AND m.deleted_at IS NULL`, messageId).map(r => r.id as number);
 
+/** How many photos and videos the agent keeps with one memory by itself (Naser's family-agent handover, owner decision):
+ *  a big day (wedding, engagement, birth, graduation) keeps more. Photos a person adds by hand are not limited. */
+export const MEDIA_CAPS = { standard: { image: 6, video: 2 }, major: { image: 20, video: 5 } } as const;
+const MAJOR_EVENTS = new Set(['marriage', 'engagement', 'birth', 'graduation']);
+export const capsOf = (category: string | null | undefined) => MEDIA_CAPS[category && MAJOR_EVENTS.has(category) ? 'major' : 'standard'];
+
+/** A message becomes a source of the memory, and its photos and videos join it, up to the memory's limit. */
 function attachMessage(entryId: number, messageId: number) {
   run('INSERT OR IGNORE INTO memory_sources (entry_id, message_id) VALUES (?, ?)', entryId, messageId);
-  for (const id of keepableMedia(messageId)) run('INSERT OR IGNORE INTO memory_media (entry_id, media_id) VALUES (?, ?)', entryId, id);
+  const ids = keepableMedia(messageId);
+  if (!ids.length) return;
+  const cap = capsOf(one('SELECT category FROM archive_entries WHERE id = ?', entryId)?.category as string | null);
+  const have: Record<string, number> = { image: 0, video: 0 };
+  for (const r of all('SELECT d.kind, COUNT(*) AS n FROM memory_media mm JOIN media d ON d.id = mm.media_id WHERE mm.entry_id = ? GROUP BY d.kind', entryId)) have[r.kind as string] = r.n as number;
+  const marks = ids.map(() => '?').join(',');
+  for (const f of all(`SELECT id, kind FROM media WHERE id IN (${marks}) ORDER BY id`, ...ids)) {
+    const k = f.kind as 'image' | 'video';
+    if (have[k] >= cap[k]) continue;
+    if (run('INSERT OR IGNORE INTO memory_media (entry_id, media_id) VALUES (?, ?)', entryId, f.id).changes) have[k]++;
+  }
 }
 
 /** Photos the same person sent just before telling of the event, not yet part of any memory: "(photos)… we celebrated yesterday". */

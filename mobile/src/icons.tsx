@@ -20,7 +20,7 @@ export type IconName =
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
   | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
   | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'chevron-up' | 'message'
-  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors' | 'text';
+  | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors' | 'text' | 'card';
 
 const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   // Calls (TAM-08), drawn as Apple's phone.fill, phone.down.fill, speaker.wave.2.fill, mic.fill and mic.slash.fill that
@@ -74,6 +74,7 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   you: <><Circle cx="12" cy="8" r="4" /><Path d="M4.5 20.5c1.2-3.6 4-5.5 7.5-5.5s6.3 1.9 7.5 5.5" /></>,
   star: <Path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />,
   key: <><Circle cx="8" cy="15" r="4" /><Path d="m11 12 8.5-8.5M16 7l2.5 2.5M14 9l2 2" /></>,
+  card: <><Rect x="2.5" y="5" width="19" height="14" rx="2.5" /><Path d="M2.5 10h19" /><Path d="M6 15h4" /></>,
   lock: <><Rect x="5" y="10.5" width="14" height="10" rx="2" /><Path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></>,
   palette: <><Path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z" /><Circle cx="7.5" cy="11.5" r="1" /><Circle cx="10.5" cy="7.5" r="1" /><Circle cx="15" cy="8" r="1" /></>,
   bell: <><Path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z" /><Path d="M10 21h4" /></>,

@@ -6,7 +6,7 @@ import { TextInput } from './Text';
 import { api, ApiError, type Chat } from './api';
 import { askConfirm } from './feedback';
 import { Icon } from './icons';
-import { iso, t } from './i18n';
+import { alignStart, iso, t } from './i18n';
 import { font, radius, space, usePalette } from './theme';
 import { Button, Muted, Sheet, Txt } from './ui';
 
@@ -42,7 +42,7 @@ export function ListsSheet({ open, lists, chats, onChange, onClose }: {
       <View style={{ gap: space.md, paddingBottom: space.sm }}>
         <Muted>{t.lists.note}</Muted>
         <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-          <TextInput style={input} value={name} onChangeText={setName} maxLength={40} placeholder={t.lists.newName} placeholderTextColor={p.muted}
+          <TextInput style={[input, alignStart()]} value={name} onChangeText={setName} maxLength={40} placeholder={t.lists.newName} placeholderTextColor={p.muted}
             accessibilityLabel={t.lists.newName} returnKeyType="done" onSubmitEditing={create} />
           <Button label={t.lists.create} onPress={create} disabled={busy || !name.trim()} style={{ minWidth: 96 }} />
         </View>
@@ -54,7 +54,7 @@ export function ListsSheet({ open, lists, chats, onChange, onClose }: {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.xs }}>
                 {renaming?.id === list.id ? (
                   <View style={{ flex: 1, flexDirection: 'row', gap: space.sm, alignItems: 'center', paddingVertical: space.xs }}>
-                    <TextInput style={input} autoFocus value={renaming.value} maxLength={40} accessibilityLabel={t.lists.rename}
+                    <TextInput style={[input, alignStart()]} autoFocus value={renaming.value} maxLength={40} accessibilityLabel={t.lists.rename}
                       onChangeText={v => setRenaming({ id: list.id, value: v })} />
                     <Button label={t.priv.done} disabled={busy || !renaming.value.trim()} style={{ minWidth: 72 }}
                       onPress={() => { const next = renaming.value.trim(); if (next) void run(async () => { await api(`/lists/${list.id}`, { method: 'PATCH', body: { name: next } }); setRenaming(null); }); }} />

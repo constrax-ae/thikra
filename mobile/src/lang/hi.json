@@ -520,6 +520,7 @@
  "clRinging": "घंटी बज रही है..",
  "clIncoming": "इनकमिंग कॉल…",
  "clConnecting": "कनेक्ट हो रहा है…",
+"clReconnecting": "फिर से कनेक्ट हो रहा है…",
  "clAccept": "उठाएँ",
  "clDecline": "काटें",
  "clEnd": "समाप्त करें",

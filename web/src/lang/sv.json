@@ -322,6 +322,7 @@
 "calls.calling": "Ringer…",
 "calls.incoming": "ringer dig…",
 "calls.connecting": "Ansluter ljudet…",
+"calls.reconnecting": "Återansluter…",
 "calls.accept": "Svara",
 "calls.decline": "Avvisa",
 "calls.cancel": "Avbryt",
@@ -920,8 +921,8 @@
 "trigEvent": "Vid en händelse",
 "trigDeath": "Efter min död",
 "trigDateHelp": "Öppnas av sig självt det datum du väljer, en gång eller varje år.",
-"trigEventHelp": "Agenten läser kretsens meddelanden; när den drar slutsatsen att tillfället har inträffat (fler än 3 meddelanden från minst 3 medlemmar, eller 2 medlemmar när det bara finns 3 andra kvar) väntar den 3 dagar och sedan öppnas brevet. Eller så öppnar du det när du vill. Agenten måste vara på i kretsen.",
-"trigDeathHelp": "Agenten läser kretsens meddelanden; när den drar slutsatsen att du har gått bort (fler än 3 meddelanden från minst 3 medlemmar, eller 2 medlemmar när det bara finns 3 andra kvar) väntar den 3 dagar och sedan öppnas breven, även månader eller år senare. Du (om du lever) eller en kretsansvarig kan stoppa det. Om agenten aldrig drar den slutsatsen öppnas ingenting. Din familj får veta att du lämnat brev, inte vad de säger. Agenten måste vara på i kretsen.",
+"trigEventHelp": "Agenten läser kretsens meddelanden; när den drar slutsatsen att tillfället har inträffat väntar den 3 dagar och sedan öppnas brevet. Eller så öppnar du det när du vill. Agenten måste vara på i kretsen.",
+"trigDeathHelp": "Agenten läser kretsens meddelanden; när den drar slutsatsen att du har gått bort väntar den 3 dagar och sedan öppnas breven, även månader eller år senare. Du (om du lever) eller en kretsansvarig kan stoppa det. Om agenten aldrig drar den slutsatsen öppnas ingenting. Din familj får veta att du lämnat brev, inte vad de säger. Agenten måste vara på i kretsen.",
 "occasionLabel": "Tillfälle (brevets rubrik)",
 "occasionHint": "t.ex. Khalids bröllop, Saras examen",
 "letterContent": "Brevet",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Inställt",
 "mem.field.status": "Status",
 "mem.field.details": "Detaljer",
-"mem.field.eventDateText": "Datum som det sades"
+"mem.field.eventDateText": "Datum som det sades",
+"sealedConfirmations": "Hur många medlemmar bekräftar det",
+"sealedConfirmationsHelp": "De skriver i chatten att det har hänt, sedan börjar väntetiden innan brevet öppnas. Välj ett antal som passar din krets.",
+"errors.confirmations_exceed_members": "Fler bekräftelser än medlemmar: brevet skulle aldrig kunna öppnas",
+"cat.retirement": "Pension",
+"cat.quran": "Koranen avslutad",
+"cat.relocation": "Flytt",
+"inEvent": "Händelse"
 }

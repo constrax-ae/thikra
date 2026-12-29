@@ -24,7 +24,7 @@ import { Text, TextInput } from './Text';
 import { api, apiForm, avatarSource, sessionHeaders, type Chat } from './api';
 import { API_URL } from './config';
 import { toast } from './feedback';
-import { iso, t } from './i18n';
+import { alignStart, iso, t } from './i18n';
 import { FORWARD, Icon, type IconName } from './icons';
 import { Avatar, Muted, Sheet, Txt } from './ui';
 import { NATIVE_DRIVER, font, space, usePalette } from './theme';
@@ -132,7 +132,7 @@ export function PeoplePicker({ title, chosen, onCancel, onDone }: { title: strin
       <View style={{ marginHorizontal: space.lg, marginVertical: space.sm, height: 38, borderRadius: 10, backgroundColor: p.fill, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 }}>
         <Icon name="search" size={16} color={p.muted} />
         <TextInput value={q} onChangeText={setQ} placeholder={t.stSearch} placeholderTextColor={p.muted} accessibilityLabel={t.stSearch}
-          style={{ flex: 1, height: 38, paddingVertical: 0, color: p.ink, fontSize: 16 }} />
+          style={[{ flex: 1, height: 38, paddingVertical: 0, color: p.ink, fontSize: 16 }, alignStart()]} />
       </View>
       {people === null ? <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} /> : (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: inset.bottom + space.xl }}>

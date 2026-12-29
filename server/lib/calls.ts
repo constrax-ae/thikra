@@ -3,12 +3,12 @@
 // times the ringing out, and writes one line in the chat. Call state lives in memory on THIS node: a call that is not finished when the process
 // restarts is simply lost (both pages see their socket drop and hang up).
 import { photoSql } from './audience.ts';
-import { createHmac } from 'node:crypto';
 import { all, one, run } from '../db.ts';
 import { isFrozen, limited, membership, systemMessage } from './helpers.ts';
 import { suspension } from './admin.ts';
 import { maintenanceNow } from './announce.ts';
 import { count } from '../metrics.ts';
+import { rememberCall } from './callQuality.ts';
 import { pushToUser } from '../push.ts';
 import { isVisible } from '../live.ts';
 import { moreWords } from './texts.ts';
@@ -20,6 +20,8 @@ interface Call {
   state: 'ringing' | 'active'; answeredAt?: number; timer?: ReturnType<typeof setTimeout>;
   held: unknown[];              // the caller's candidates that came before the answer
   sent: { caller: number; callee: number };
+  /** When the recent ICE restart frames were relayed (call_reoffer / call_reanswer / call_restart): at most 20 a minute. */
+  restarts: number[];
   /** Rung by VoIP push (their app was closed): the incoming call waits here for their phone to connect. */
   pushed?: boolean; incoming?: unknown; ringEnds?: number;
   /** No device of the callee is there yet (WhatsApp's "Calling…"): the call waits, and rings the moment one connects. */
@@ -173,6 +175,24 @@ export async function callFrame(userId: number, sink: Sink, f: any): Promise<voi
       }
       return deliver(c.callerSink, { t: 'call_ice', call: c.id, candidate: cand });
     }
+    // Reconnecting an answered call (network changed, ICE failed): the caller sends a new offer made with an ICE restart
+    // (call_reoffer), the callee answers it (call_reanswer); the callee asks for one with call_restart. Only the two
+    // devices that hold the call, only while it is going on. Candidates may start again from zero.
+    case 'call_reoffer': case 'call_reanswer': case 'call_restart': {
+      const c = id ? calls.get(id) : undefined;
+      if (!c || c.state !== 'active' || (userId !== c.caller && userId !== c.callee)) return;
+      const side = userId === c.caller ? 'caller' : 'callee';
+      if (sink !== (side === 'caller' ? c.callerSink : c.calleeSink)) return;
+      if (f.t !== 'call_restart' && (typeof f.sdp !== 'string' || !f.sdp || f.sdp.length > MAX_SDP)) return;
+      const now = Date.now();
+      c.restarts = c.restarts.filter(t => now - t < 60_000);
+      if (c.restarts.length >= 20) return;   // a loop, not a network (a long call may reconnect many times, just not in one minute)
+      c.restarts.push(now);
+      if (f.t !== 'call_restart') c.sent = { caller: 0, callee: 0 };
+      count(f.t);
+      const to = side === 'caller' ? c.calleeSink : c.callerSink;
+      return deliver(to!, f.t === 'call_restart' ? { t: 'call_restart', call: c.id } : { t: f.t, call: c.id, sdp: f.sdp });
+    }
     case 'call_end': {
       const c = id ? calls.get(id) : undefined;
       if (!c || (userId !== c.caller && userId !== c.callee)) return;
@@ -208,7 +228,8 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   // for a phone that is off or offline, so that alone never meant it rang.)
   const waiting = !ringing.some(s => isLive(s));
   if (inCall.has(other) || groupBusy(other)) return missed('busy');
-  const c: Call = { id, circle, caller: userId, callee: other, callerSink: sink, state: 'ringing', held: [], sent: { caller: 0, callee: 0 } };
+  const c: Call = { id, circle, caller: userId, callee: other, callerSink: sink, state: 'ringing', held: [], sent: { caller: 0, callee: 0 }, restarts: [] };
+  rememberCall(id, [userId, other]);
   calls.set(id, c); inCall.set(userId, c); inCall.set(other, c);
   const ms = ringMs();
   c.timer = setTimeout(() => end(c, 'timeout'), ms); c.timer.unref?.();
@@ -232,19 +253,8 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   }
 }
 
-/** STUN, and TURN with short-lived credentials when configured (the standard TURN REST scheme, as coturn's `use-auth-secret`). */
-export function iceServers(userId: number): { iceServers: Array<{ urls: string[]; username?: string; credential?: string }>; ttl: number; turn: boolean } {
-  const list = (s: string | undefined) => (s ?? '').split(',').map(x => x.trim()).filter(Boolean);
-  const stun = list(process.env.THIKRA_STUN_URLS);
-  const out: Array<{ urls: string[]; username?: string; credential?: string }> = [{ urls: stun.length ? stun : ['stun:stun.cloudflare.com:3478'] }];
-  const turnUrls = list(process.env.THIKRA_TURN_URLS), secret = process.env.THIKRA_TURN_SECRET?.trim();
-  const ttl = Math.max(60, Number(process.env.THIKRA_TURN_TTL) || 3600);
-  if (turnUrls.length && secret) {
-    const username = `${Math.floor(Date.now() / 1000) + ttl}:${userId}`;
-    out.push({ urls: turnUrls, username, credential: createHmac('sha1', secret).update(username).digest('base64') });
-  }
-  return { iceServers: out, ttl, turn: out.length > 1 };
-}
+/** STUN, and TURN with short-lived credentials when configured: lib/callProvider.ts (Cloudflare TURN, or a self-hosted relay). */
+export { staticIce as iceServers } from './callProvider.ts';
 
 /** SQLite's "2026-12-21 10:00:00" (UTC) as ISO with its Z, so no app reads it as local time. */
 const utcIso = (v: unknown) => `${String(v).replace(' ', 'T')}Z`;

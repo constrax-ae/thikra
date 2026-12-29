@@ -520,6 +520,7 @@
  "clRinging": "در حال زنگ خوردن..",
  "clIncoming": "تماس ورودی…",
  "clConnecting": "در حال اتصال…",
+"clReconnecting": "در حال اتصال دوباره…",
  "clAccept": "پاسخ",
  "clDecline": "رد",
  "clEnd": "پایان",

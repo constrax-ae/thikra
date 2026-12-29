@@ -72,12 +72,16 @@ export function lastLine(c: Chat): string {
 }
 
 
-/** Today's time, a weekday this week, else the date, as the chat list writes it. */
+/** Today's time, Yesterday, a weekday this week, else the date: the same words the chat list writes. */
 export function whenShort(iso: string): string {
   const d = new Date(String(iso).includes('T') ? iso : String(iso).replace(' ', 'T') + 'Z');
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return fmtDate(d, { hour: 'numeric', minute: '2-digit' });
-  if (now.getTime() - d.getTime() < 6 * 864e5) return fmtDate(d, { weekday: 'long' });
+  if (Number.isNaN(d.getTime())) return '';
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 864e5);   // whole calendar days, not hours: 11pm last night is yesterday
+  if (diff <= 0) return fmtDate(d, { hour: 'numeric', minute: '2-digit' });
+  if (diff === 1) return t.yesterday;
+  if (diff < 7) return fmtDate(d, { weekday: 'long' });
   return fmtDate(d, { day: 'numeric', month: 'numeric', year: 'numeric' });
 }
 

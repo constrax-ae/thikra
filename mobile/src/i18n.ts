@@ -282,7 +282,7 @@ const ar = {
     actor: { agent: 'الوكيل', model: 'الذكاء الاصطناعي' } as Record<string, string>,
     field: { status: 'الحالة', details: 'التفاصيل', eventDateText: 'التاريخ كما قيل', title: 'العنوان', summary: 'الوصف', eventDate: 'التاريخ', location: 'المكان', category: 'النوع', people: 'الأشخاص', merged: 'دُمجت رسالة أخرى عن الحدث نفسه', media: 'أُضيفت صور', withdrawn: 'سُحبت: لم تكن حدثاً وقع', primary: 'صاحب المناسبة', participant: 'شارك أيضاً', mediaAdded: 'أُضيفت صورة', mediaRemoved: 'أُخرجت صورة', mergedFrom: 'دُمجت فيها ذكرى', mergedInto: 'دُمجت في ذكرى أخرى', access: 'تغيّر من يراها', confirmed: 'أُكّد أنها حدثت', pending: 'خطة بانتظار التأكيد', notHappened: 'قيل إنها لم تحدث', expired: 'انتهت مهلة الخطة', questionSkipped: 'لم يُعرف صاحب المناسبة', keptPhotos: 'حُذفت رسالتها وبقيت صورها' } as Record<string, string>,
   },
-  cat: { birthday: 'عيد ميلاد', birth: 'ميلاد', marriage: 'زواج', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'سفر', health: 'صحة', passing: 'وفاة', family_news: 'خبر عائلي', other: 'أخرى', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع عائلي' } as Record<string, string>,
+  cat: { birthday: 'عيد ميلاد', birth: 'ميلاد', marriage: 'زواج', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'سفر', health: 'صحة', passing: 'وفاة', family_news: 'خبر عائلي', other: 'أخرى', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع عائلي', retirement: 'تقاعد', quran: 'ختم القرآن', relocation: 'انتقال إلى بيت جديد' } as Record<string, string>,
   pinPrompt: 'أدخل رمزك السري ذا الستة أرقام', pinWrong: 'الرمز السري غير صحيح', pinLocked: 'محاولات كثيرة. حاول بعد قليل.', pinExpired: 'انتهت مهلة الرمز. ابدأ من جديد.', pinForgot: 'نسيت الرمز السري؟', pinForgotDone: 'يُزال رمزك السري في {d} (بعد 7 أيام حماية لحسابك)، ثم تدخل بالرمز المرسل فقط.',
   supportWrite: 'اكتب لفريق تمتم', supportSubject: 'الموضوع', supportBody: 'اشرح لنا ما حدث', supportSend: 'إرسال', supportReply: 'اكتب رداً', supportSent: 'وصلت رسالتك، وسنردّ هنا.', supportTeam: 'فريق تمتم', supportTooMany: 'لديك ثلاثة طلبات مفتوحة، انتظر الرد عليها.', supportStatus: { open: 'مفتوح', answered: 'تم الرد', closed: 'مغلق' } as Record<string, string>,
   account: 'الحساب', cancel: 'إلغاء', deleteTitle: 'حذف حسابي', deleteWarn: 'سيُحذف حسابك نهائياً. ستبقى رسائلك في دوائر العائلة لأهلها دون ربطها بك. لا يمكن التراجع.', deleteConfirm: 'احذف نهائياً', deleteOwns: 'أنت مالك دائرة. انقل ملكيتها أو احذفها من التطبيق على الويب أولاً.', deleteNote: 'حذف الحساب ينهي جلساتك فوراً.',
@@ -343,6 +343,8 @@ const ar = {
   plansSafe1: 'لا يُحذف شيء أبداً',
   plansSafe2: 'ألغوا متى شئتم',
   plansSafe3: 'بيانات بطاقتكم لا تمرّ على خادمنا', storSafeApple: 'الدفع آمن عبر حساب Apple الخاص بكم',
+  sealedConfirmations: 'كم عضوًا يؤكدون الحدث', sealedConfirmationsHelp: 'يكتبون في المحادثة أنه وقع، ثم يبدأ الانتظار قبل أن تُفتح الرسالة. اختر عددًا يناسب دائرتك.', galleryEvent: 'مناسبة',
+  payOrCard: 'أو ادفع بالبطاقة', payMethods: 'طرق الدفع', payNoCards: 'لا توجد بطاقات محفوظة', payNoCardsBody: 'أضف بطاقة لدفع باقة العائلة.', payAddCard: 'إضافة بطاقة', paySaveCard: 'حفظ البطاقة', payCardAdded: 'تمت إضافة البطاقة', paySetDefault: 'تعيين كافتراضية', payRemoveCard: 'حذف البطاقة', payRemoveAsk: 'حذف هذه البطاقة؟', payRemoveBody: 'يمكنك إضافتها مرة أخرى في أي وقت.', payDefault: 'افتراضية', payExpires: 'تنتهي {date}', payChooseCard: 'اختر بطاقة', payWithCard: 'ادفع بالبطاقة', payFailed: 'لم تتم عملية الدفع. تحقق من البطاقة أو جرّب بطاقة أخرى.', paySecure: 'تُحفظ البطاقات بأمان لدى Stripe، ولا يرى تمتم رقم البطاقة.', payCardFailed: 'تعذّر حفظ البطاقة. تحقق من البيانات وحاول مرة أخرى.', payCardRemoved: 'تم حذف البطاقة', payTerms: 'تتجدد الباقة تلقائياً وتُخصم من البطاقة الافتراضية حتى تلغيها.',
   storNoPayments: 'الدفع الإلكتروني لم يُفعَّل بعد: يصل طلبكم إلى الفريق الذي يفعّل الباقة يدوياً.', storSubscribe: 'اشترك', storTopPlan: 'عائلتك على أكبر باقة.', storManage: 'إدارة الاشتراك', storRestore: 'استعادة المشتريات', storRestored: 'استُعيدت الباقة', storNothingRestore: 'لا يوجد اشتراك لاستعادته على حساب Apple هذا', storPending: 'بانتظار الموافقة. تُفعَّل الباقة حين تتم الموافقة على الشراء.', storBuyFailed: 'تعذّر تفعيل الباقة. حاول مرة أخرى أو اضغط «استعادة المشتريات».', storBought: 'تم تفعيل الباقة', storAppleTerms: 'يُدفع المبلغ من حساب Apple الخاص بك. يتجدد الاشتراك تلقائياً ما لم يُلغَ قبل نهاية الفترة بـ 24 ساعة على الأقل، ويمكنك إدارته أو إلغاؤه من إعدادات حساب Apple.', storTerms: 'شروط الاستخدام', storPrivacy: 'سياسة الخصوصية', storManagedWeb: 'باقة هذه العائلة مدفوعة عبر موقع تمتم، ويمكن إدارتها من هناك.',
   memberSince: 'عضو منذ {d}',
   profilePhoto: 'صورة الملف الشخصي',
@@ -498,7 +500,7 @@ const ar = {
   attachCamera: 'الكاميرا',
   cameraOffTitle: 'الكاميرا مغلقة',
   cameraOffBody: 'لالتقاط صورة أو فيديو، اسمح لتمتم باستخدام الكاميرا من الإعدادات.',
-  clVoiceCall: 'مكالمة تمتم الصوتية', clCalling: 'جارٍ الاتصال…', clRinging: 'يرن…', clIncoming: 'مكالمة واردة…', clConnecting: 'جارٍ التوصيل…',
+  clVoiceCall: 'مكالمة تمتم الصوتية', clCalling: 'جارٍ الاتصال…', clRinging: 'يرن…', clIncoming: 'مكالمة واردة…', clConnecting: 'جارٍ التوصيل…', clReconnecting: 'جارٍ إعادة التوصيل…',
   clAccept: 'رد', clDecline: 'رفض', clEnd: 'إنهاء', clMute: 'كتم', clUnmute: 'إلغاء الكتم', clSpeaker: 'مكبر الصوت', clEnded: 'انتهت المكالمة',
   clBusy: 'في مكالمة أخرى', clNoAnswer: 'لا يوجد رد', clOffline: 'غير متاح', clDeclined: 'مرفوضة', clFailed: 'تعذّر الاتصال',
   clRemindMe: 'ذكّرني', clMessage: 'رسالة', clCallAgain: 'اتصال مرة أخرى', clCancel: 'إلغاء', clMinimize: 'العودة إلى التطبيق', clReturn: 'العودة إلى المكالمة',
@@ -632,7 +634,7 @@ const ar = {
   archivedBadge: 'وُثّق', agentCardTitle: 'موثّق العائلة',
   sys: {
       you: 'أنت', youObject: 'أنت', oldLocked: '{n} رسائل أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedOne: 'رسالة أقدم كانت مشفّرة تمامًا ولا يمكن عرضها على هذا الجهاز', oldLockedTwo: 'رسالتان أقدم كانتا مشفّرتين تمامًا ولا يمكن عرضهما على هذا الجهاز',
-    photoChanged: '{name} غيّر صورة المجموعة', photoRemoved: '{name} حذف صورة المجموعة', descChanged: '{name} غيّر وصف المجموعة', nameChanged: '{name} غيّر اسم المجموعة إلى «{to}»', sendAdmins: '{name} جعل الإرسال للمشرفين فقط', sendAll: '{name} سمح لكل الأعضاء بالإرسال', disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callNoAnswer: 'مكالمة صوتية · لم يتم الرد', callMissedMe: 'مكالمة صوتية فائتة', callDeclinedOut: 'مكالمة صوتية · مرفوضة', callDeclinedIn: 'رفضتَ مكالمة صوتية', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية، {dur}', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
+    photoChanged: '{name} غيّر صورة المجموعة', photoRemoved: '{name} حذف صورة المجموعة', descChanged: '{name} غيّر وصف المجموعة', nameChanged: '{name} غيّر اسم المجموعة إلى «{to}»', sendAdmins: '{name} جعل الإرسال للمشرفين فقط', sendAll: '{name} سمح لكل الأعضاء بالإرسال', disappearOn: '{name} فعّل الرسائل المؤقتة: تُحذف الرسائل الجديدة بعد {dur}', disappearOff: '{name} أوقف الرسائل المؤقتة', callMissed: 'مكالمة صوتية فائتة من {name}', callNoAnswer: 'مكالمة صوتية · لم يتم الرد', callMissedMe: 'مكالمة صوتية فائتة', callDeclinedOut: 'مكالمة صوتية · مرفوضة', callDeclinedIn: 'رفضتَ مكالمة صوتية', callDeclined: 'رفض {name} المكالمة الصوتية', callEnded: 'مكالمة صوتية · {dur}', dur86400: '24 ساعة', dur604800: '7 أيام', dur7776000: '90 يومًا',
       groupToCircle: '{name} حوّل المجموعة إلى دائرة', joined: '{name} انضم', added: '{name} أضاف {who}',
       agentOn: 'فعّل {name} حافظ الذكريات. من الآن تُحفظ لحظات العائلة المهمة التي تُشارَك هنا في الأرشيف.', agentOff: 'أوقف {name} حافظ الذكريات مؤقتاً. لم تعد الرسائل الجديدة تُحفظ في الأرشيف.',
       deathOpened: 'رحم الله {who}. فُتحت رسائله المختومة وحُفظت في أرشيف العائلة.',
@@ -656,7 +658,7 @@ const ar = {
       invalid_person: 'بيانات الشخص غير صحيحة (التواريخ بصيغة YYYY-MM-DD)', invalid_memory: 'تحقق من الحقول: العنوان والوصف لا يكونان فارغين، والتاريخ لا يكون في المستقبل', unknown_person: 'هذا الشخص ليس في سجل العائلة', family_loop: 'لا يمكن أن يكون الشخص من أجداد نفسه', not_pending: 'هذه ليست خطة بانتظار التأكيد',
       attachment_too_large: 'الملف كبير (الحد 64 ميغابايت، والصورة 16)', invalid_attachment: 'هذا النوع من الملفات غير مسموح',
       user_not_found: 'هذا الرقم غير مسجّل في تمتم', not_a_circle: 'هذا ليس دائرة', nobody_chosen: 'اختر شخصاً واحداً على الأقل', too_many_numbers: 'أرقام أكثر من اللازم في طلب واحد', chat_full: 'هذه المحادثة بلغت الحد الأقصى للأعضاء (256)',
-      name_required: 'اكتب اسمك لإنشاء الحساب', too_many_requests: 'محاولات كثيرة، حاول لاحقاً', too_many_open: 'لديك ثلاثة طلبات مفتوحة، انتظر الرد عليها', invalid_invite: 'رمز الدعوة غير صحيح',
+      name_required: 'اكتب اسمك لإنشاء الحساب', too_many_requests: 'محاولات كثيرة، حاول لاحقاً', card_declined: 'رفض البنك البطاقة. جرّب بطاقة أخرى.', confirmations_exceed_members: 'عدد المؤكِّدين أكبر من أعضاء الدائرة، فلن تُفتح الرسالة أبدًا.', too_many_open: 'لديك ثلاثة طلبات مفتوحة، انتظر الرد عليها', invalid_invite: 'رمز الدعوة غير صحيح',
       forbidden: 'ليست لديك صلاحية', owns_circles: 'لا يمكن حذف الحساب وأنت مالك دائرة', generic: 'حدث خطأ، حاول مرة أخرى',
       no_text: 'لا يوجد نص لتوثيقه بعد', delete_window_closed: 'انتهت مهلة الحذف للجميع (يومان للعضو، أسبوع لمشرف الدائرة). يمكنك الحذف لديك فقط.',
       confirm_mismatch: 'الاسم غير مطابق، لم يُحذف شيء.', network: 'تعذّر الوصول إلى الخادم. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.',
@@ -992,7 +994,7 @@ const en: typeof ar = {
     actor: { agent: 'Agent', model: 'AI' } as Record<string, string>,
     field: { status: 'Status', details: 'Details', eventDateText: 'Date as said', title: 'Title', summary: 'Description', eventDate: 'Date', location: 'Place', category: 'Kind', people: 'People', merged: 'Another message about the same event was merged in', media: 'Photos added', withdrawn: 'Withdrawn: it was not something that happened', primary: 'Whose event', participant: 'Also there', mediaAdded: 'A photo was added', mediaRemoved: 'A photo was taken out', mergedFrom: 'A memory was merged in', mergedInto: 'Merged into another memory', access: 'Who sees it changed', confirmed: 'Confirmed as happened', pending: 'A plan waiting to be confirmed', notHappened: 'Said not to have happened', expired: 'The plan ran out of time', questionSkipped: 'Nobody knew whose event it was', keptPhotos: 'Its message was deleted, its photos kept' } as Record<string, string>,
   },
-  cat: { birthday: 'Birthday', birth: 'Birth', marriage: 'Wedding', graduation: 'Graduation', achievement: 'Achievement', travel: 'Travel', health: 'Health', passing: 'Passing', family_news: 'Family news', other: 'Other', engagement: 'Engagement', pregnancy: 'Pregnancy', career: 'Career milestone', gathering: 'Family gathering' } as Record<string, string>,
+  cat: { birthday: 'Birthday', birth: 'Birth', marriage: 'Wedding', graduation: 'Graduation', achievement: 'Achievement', travel: 'Travel', health: 'Health', passing: 'Passing', family_news: 'Family news', other: 'Other', engagement: 'Engagement', pregnancy: 'Pregnancy', career: 'Career milestone', gathering: 'Family gathering', retirement: 'Retirement', quran: 'Quran completed', relocation: 'Moving house' } as Record<string, string>,
   pinPrompt: 'Enter your 6-digit PIN', pinWrong: 'The PIN is not right', pinLocked: 'Too many attempts. Try again in a little while.', pinExpired: 'The code expired. Start again.', pinForgot: 'Forgot your PIN?', pinForgotDone: 'Your PIN is removed on {d} (a 7-day wait that protects your account), then the SMS code alone signs you in.',
   supportWrite: 'Write to the Tamtim team', supportSubject: 'Subject', supportBody: 'Tell us what happened', supportSend: 'Send', supportReply: 'Write a reply', supportSent: 'Your message arrived, and we will answer here.', supportTeam: 'Tamtim team', supportTooMany: 'You have three open cases; wait for an answer.', supportStatus: { open: 'Open', answered: 'Answered', closed: 'Closed' } as Record<string, string>,
   account: 'Account', cancel: 'Cancel', deleteTitle: 'Delete my account', deleteWarn: 'Your account will be deleted for good. Your messages stay in your family circles for the family, no longer tied to you. This cannot be undone.', deleteConfirm: 'Delete for good', deleteOwns: 'You own a circle. Transfer or delete it from the web app first.', deleteNote: 'Deleting your account ends your sessions at once.',
@@ -1052,6 +1054,8 @@ const en: typeof ar = {
   plansSafe1: 'Nothing is ever deleted',
   plansSafe2: 'Cancel any time',
   plansSafe3: 'Card details never reach our server', storSafeApple: 'Paid securely through your Apple ID',
+  sealedConfirmations: 'How many members confirm it', sealedConfirmationsHelp: 'They write in the chat that it happened, then the waiting period starts before the letter opens. Choose a number that suits your circle.', galleryEvent: 'Event',
+  payOrCard: 'Or pay with card', payMethods: 'Payment methods', payNoCards: 'No payment methods saved', payNoCardsBody: 'Add a card to pay for your family plan.', payAddCard: 'Add Card', paySaveCard: 'Save Card', payCardAdded: 'Card added', paySetDefault: 'Set as Default', payRemoveCard: 'Remove Card', payRemoveAsk: 'Remove this card?', payRemoveBody: 'You can add it again at any time.', payDefault: 'Default', payExpires: 'Expires {date}', payChooseCard: 'Choose a card', payWithCard: 'Pay with card', payFailed: 'The payment did not go through. Check the card or try another one.', paySecure: 'Cards are saved securely with Stripe. Tamtim never sees the card number.', payCardFailed: 'The card could not be saved. Check the details and try again.', payCardRemoved: 'Card removed', payTerms: 'The plan renews automatically and is charged to the default card until you cancel.',
   storNoPayments: 'Online payment is not switched on yet: your request goes to the team, who turn the plan on by hand.', storSubscribe: 'Subscribe', storTopPlan: 'Your family has the largest plan.', storManage: 'Manage subscription', storRestore: 'Restore purchases', storRestored: 'Plan restored', storNothingRestore: 'No subscription to restore on this Apple ID', storPending: 'Waiting for approval. The plan turns on once the purchase is approved.', storBuyFailed: 'The plan could not be turned on. Try again, or tap Restore purchases.', storBought: 'Plan turned on', storAppleTerms: 'Payment is charged to your Apple ID. The subscription renews automatically unless it is cancelled at least 24 hours before the end of the period. Manage or cancel it in your Apple ID settings.', storTerms: 'Terms of use', storPrivacy: 'Privacy policy', storManagedWeb: 'This family\'s plan is paid on the Tamtim website; manage it there.',
   memberSince: 'Member since {d}',
   profilePhoto: 'Profile photo',
@@ -1207,7 +1211,7 @@ const en: typeof ar = {
   attachCamera: 'Camera',
   cameraOffTitle: 'Camera is off',
   cameraOffBody: 'To take a photo or video, allow Tamtim to use the camera in Settings.',
-  clVoiceCall: 'Tamtim voice call', clCalling: 'Calling…', clRinging: 'Ringing..', clIncoming: 'Incoming call…', clConnecting: 'Connecting…',
+  clVoiceCall: 'Tamtim voice call', clCalling: 'Calling…', clRinging: 'Ringing..', clIncoming: 'Incoming call…', clConnecting: 'Connecting…', clReconnecting: 'Reconnecting…',
   clAccept: 'Accept', clDecline: 'Decline', clEnd: 'End', clMute: 'Mute', clUnmute: 'Unmute', clSpeaker: 'Speaker', clEnded: 'Call ended',
   clBusy: 'On another call', clNoAnswer: 'No answer', clOffline: 'Unavailable', clDeclined: 'Declined', clFailed: 'Call failed',
   clRemindMe: 'Remind Me', clMessage: 'Message', clCallAgain: 'Call Again', clCancel: 'Cancel', clMinimize: 'Back to the app', clReturn: 'Return to call',
@@ -1340,7 +1344,7 @@ const en: typeof ar = {
   archivedBadge: 'Archived', agentCardTitle: 'Family documenter',
   sys: {
       you: 'You', youObject: 'you', oldLocked: '{n} older messages were end-to-end encrypted and can\'t be shown on this device', oldLockedOne: 'An older message was end-to-end encrypted and can\'t be shown on this device',
-    photoChanged: '{name} changed the group photo', photoRemoved: '{name} removed the group photo', descChanged: '{name} changed the group description', nameChanged: '{name} changed the group name to "{to}"', sendAdmins: '{name} allowed only admins to send messages', sendAll: '{name} allowed all members to send messages', disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callNoAnswer: 'Voice call · No answer', callMissedMe: 'Missed voice call', callDeclinedOut: 'Voice call · Declined', callDeclinedIn: 'You declined a voice call', callDeclined: '{name} declined the voice call', callEnded: 'Voice call, {dur}', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
+    photoChanged: '{name} changed the group photo', photoRemoved: '{name} removed the group photo', descChanged: '{name} changed the group description', nameChanged: '{name} changed the group name to "{to}"', sendAdmins: '{name} allowed only admins to send messages', sendAll: '{name} allowed all members to send messages', disappearOn: '{name} turned on disappearing messages: new messages are deleted after {dur}', disappearOff: '{name} turned off disappearing messages', callMissed: 'Missed voice call from {name}', callNoAnswer: 'Voice call · No answer', callMissedMe: 'Missed voice call', callDeclinedOut: 'Voice call · Declined', callDeclinedIn: 'You declined a voice call', callDeclined: '{name} declined the voice call', callEnded: 'Voice call · {dur}', dur86400: '24 hours', dur604800: '7 days', dur7776000: '90 days',
       groupToCircle: '{name} turned the group into a family circle', joined: '{name} joined', added: '{name} added {who}',
       agentOn: '{name} turned on the Memory keeper. From now on, the family\u2019s important moments shared here are saved to the archive.', agentOff: '{name} paused the Memory keeper. New messages are no longer saved to the archive.',
       deathOpened: 'May {who} rest in peace. Their sealed messages were opened and kept in the family archive.',
@@ -1364,7 +1368,7 @@ const en: typeof ar = {
       invalid_person: 'Invalid person details (dates as YYYY-MM-DD)', invalid_memory: 'Check the fields: the title and description cannot be empty, and the date cannot be in the future', unknown_person: 'That person is not in the family record', family_loop: 'A person cannot be their own ancestor', not_pending: 'This is not a plan waiting to be confirmed',
       attachment_too_large: 'File too large (64 MB, images 16 MB)', invalid_attachment: 'This kind of file is not allowed',
       user_not_found: 'This number is not registered on Tamtim', not_a_circle: 'This is not a circle', nobody_chosen: 'Choose at least one person', too_many_numbers: 'Too many numbers in one request', chat_full: 'This chat has reached its limit of 256 members',
-      name_required: 'Enter your name to create an account', too_many_requests: 'Too many attempts, try later', too_many_open: 'You already have three open cases; wait for an answer', invalid_invite: 'Invalid invite code',
+      name_required: 'Enter your name to create an account', too_many_requests: 'Too many attempts, try later', card_declined: 'The bank declined the card. Try another one.', confirmations_exceed_members: 'More confirmations than the circle has members: the letter could never open.', too_many_open: 'You already have three open cases; wait for an answer', invalid_invite: 'Invalid invite code',
       forbidden: 'Not allowed', owns_circles: 'You own circles, so the account cannot be deleted', generic: 'Something went wrong, try again',
       no_text: 'There is no text to archive yet', delete_window_closed: 'The time to delete for everyone has passed (two days for a member, a week for a circle manager). You can still delete it for yourself.',
       confirm_mismatch: 'The name does not match. Nothing was deleted.', network: 'Could not reach the server. Check your internet connection and try again.',
@@ -1519,6 +1523,9 @@ export let lang: Lang = 'en';
 export let t: typeof ar = en;
 export let isArabic = false;
 export let isRtl = false;
+/** A typing box starts on the reading side. iOS only does this by itself when the PHONE's own language is right-to-left,
+ *  so Arabic chosen inside the app on an English phone left the hint on the far side from its icon. */
+export const alignStart = () => ({ textAlign: isRtl ? 'right' : 'left' } as const);
 export let machine = false;
 export const locale = () => intlLocale(lang);
 
@@ -1586,6 +1593,9 @@ export function systemText(body: string, meId?: number): string {
       const mine = a.caller === meId;
       return k === 'callMissed' ? (mine ? t.sys.callNoAnswer : t.sys.callMissedMe) : (mine ? t.sys.callDeclinedOut : t.sys.callDeclinedIn);
     }
+    // A group call's one line for the whole chat: how long it lasted, or that nobody joined (the list line was blank without this).
+    if (k === 'groupCallEnded') return `${t.clGroupTitle} · ${clock(Number(a.secs) || 0)}`;
+    if (k === 'groupCallMissed') return meId !== undefined && a.caller === meId ? `${t.clGroupTitle} · ${t.clNoteNoAnswer}` : t.clGroupMissedTitle;
     // One and two have their own forms where the language needs them (#32: "1 events"; Arabic also says حدثين).
     const tpl = (a.n === 1 && t.sys[`${k}One`]) || (a.n === 2 && t.sys[`${k}Two`]) || t.sys[k];
     if (!tpl) return '';

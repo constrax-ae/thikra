@@ -29,6 +29,7 @@ export function SealedPage({ meId, onBack, docked }: { meId: number; onBack: () 
   const [members, setMembers] = useState<CircleDetail['members']>([]);
   const [env, setEnv] = useState<Envelopes | null>(null);
   const [trigger, setTrigger] = useState<Trigger>('date');
+  const [confirmations, setConfirmations] = useState(2);   // how many members must confirm in the chat that it happened (event and after-death letters)
   const [to, setTo] = useState<number | ''>('');
   const [dates, setDates] = useState<string[]>(['']);
   const [occasion, setOccasion] = useState('');
@@ -89,6 +90,7 @@ export function SealedPage({ meId, onBack, docked }: { meId: number; onBack: () 
       const fd = new FormData();
       if (file) { fd.append('file', new File([file.blob], file.name, { type: file.blob.type })); if (file.ms) fd.append('duration', String(file.ms)); }
       fd.append('body', body); fd.append('trigger', trigger); if (occasion) fd.append('occasion', occasion);
+      if (trigger !== 'date' && members.length > 0) fd.append('confirmations', String(Math.min(confirmations, members.length, 5)));
       if (trigger === 'date') { fd.append('dates', JSON.stringify(dates.map(d => new Date(d).toISOString()))); if (yearly && dates.length === 1) fd.append('yearly', 'true'); if (to !== '') fd.append('recipientId', String(to)); }
       await api(`/circles/${circle}/sealed`, { form: fd });
       setBody(''); setDates(['']); setOccasion(''); setYearly(false); setFile(null); setMsg(t.sealedDone); load(); loadEnv(circle);
@@ -150,6 +152,14 @@ export function SealedPage({ meId, onBack, docked }: { meId: number; onBack: () 
           ))}
         </div>
         <p className="text-preview text-muted">{trigger === 'date' ? t.trigDateHelp : trigger === 'event' ? t.trigEventHelp : t.trigDeathHelp}</p>
+        {trigger !== 'date' && members.length > 0 && (
+          <label className="block text-body font-medium">{t.sealedConfirmations}
+            <select className="field mt-1" data-testid="sealed-confirmations" value={Math.min(confirmations, members.length, 5)} onChange={e => setConfirmations(Number(e.target.value))}>
+              {Array.from({ length: Math.min(5, members.length) }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <span className="block text-preview text-muted font-normal mt-1">{t.sealedConfirmationsHelp}</span>
+          </label>
+        )}
         <label className="block text-body font-medium">{t.occasionLabel}{trigger === 'event' ? ' *' : ''}
           <input className="field mt-1" maxLength={80} value={occasion} placeholder={t.occasionHint} onChange={e => setOccasion(e.target.value)} />
         </label>

@@ -4,7 +4,7 @@ import { audit, requireAdmin } from '../lib/admin.ts';
 import { circleAccess, isManager, limited } from '../lib/helpers.ts';
 import { PLAN_IDS, plans, quotaOf, savePlan, setSubscription, subscription, usage, type PlanId } from '../billing.ts';
 import { usageTop } from '../lib/rollups.ts';
-import { paymentsOn, stripeMode } from '../lib/stripe.ts';
+import { paymentsOn, publishableKey, stripeMode } from '../lib/stripe.ts';
 
 // Storage plans: what a family sees (sizes, prices, "ask for more space") and what the owner edits (sizes, prices, grants, requests).
 // Payments are not connected: a request goes to the owner, who grants space by hand until a payment provider is wired (it will write `subscriptions`).
@@ -13,7 +13,7 @@ const isPlan = (v: unknown): v is PlanId => typeof v === 'string' && (PLAN_IDS a
 const GB = 1024 ** 3;
 const listPlans = () => PLAN_IDS.map(id => ({ id, ...plans()[id] }));
 
-app.get('/api/plans', c => c.json({ plans: listPlans(), paymentsLive: paymentsOn(), paymentsMode: paymentsOn() ? stripeMode() : null }));
+app.get('/api/plans', c => c.json({ plans: listPlans(), paymentsLive: paymentsOn(), paymentsMode: paymentsOn() ? stripeMode() : null, embedded: paymentsOn() && !!publishableKey() }));
 
 app.post('/api/circles/:id/storage-request', async c => {
   const a = circleAccess(c);

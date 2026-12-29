@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { attachLaterMedia } from '../lib/memory.ts';
+import { VISIBLE_SQL, attachLaterMedia, visibleArgs } from '../lib/memory.ts';
 import { BLOCKED_NAME, cleanName, sniff, sniffText, type Sniffed } from '../sniff.ts';
 import { MAX_FILES, MAX_IMAGE, MAX_OTHER, MAX_THUMB, serveMedia } from '../lib/attachments.ts';
 import { afterMessage, blockedInDirect, isFile } from '../lib/moments.ts';
@@ -117,18 +117,23 @@ app.get('/api/media/:id', async c => {
   if (no) return c.json({ error: no.error }, no.status);
   return serveMedia(c, m);
 });
-// The circle's media gallery: every attachment still visible to you, newest first.
+// The circle's media gallery: every attachment still visible to you, newest first. A photo kept with a memory you may see
+// carries that memory (entryId, entryTitle), so the gallery can open the event from the photo, as the event opens its photos.
 app.get('/api/circles/:id/media', c => {
   const a = circleAccess(c);
   if (!a) return c.json({ error: 'not_found' }, 404);
   const kind = ['image', 'video', 'file'].includes(c.req.query('kind') ?? '') ? c.req.query('kind') : null;
+  const memoryOf = (col: string) => `(SELECT e.${col} FROM memory_media mm JOIN archive_entries e ON e.id = mm.entry_id
+      WHERE mm.media_id = m.id AND e.deleted_at IS NULL AND e.declined = 0 AND ${VISIBLE_SQL} ORDER BY e.id LIMIT 1)`;
+  const vis = visibleArgs(a.role, a.user.id);
   return c.json(all(
     `SELECT m.id, m.kind, m.mime, m.name, m.size, m.width AS w, m.height AS h, m.message_id AS messageId, msg.seq, msg.created_at AS createdAt,
-            (SELECT t.id FROM media t WHERE t.thumb_of = m.id) AS thumb, u.name AS author
+            (SELECT t.id FROM media t WHERE t.thumb_of = m.id) AS thumb, u.name AS author,
+            ${memoryOf('id')} AS entryId, ${memoryOf('title')} AS entryTitle
        FROM media m JOIN messages msg ON msg.id = m.message_id LEFT JOIN users u ON u.id = m.uploader_id
       WHERE m.circle_id = ? AND m.kind IN ('image','video','file') ${kind ? 'AND m.kind = ?' : ''} AND msg.deleted_at IS NULL AND msg.view_once = 0
         AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = msg.id AND h.user_id = ?)
-      ORDER BY m.id DESC LIMIT 300`, ...(kind ? [a.circleId, kind, a.user.id] : [a.circleId, a.user.id])));
+      ORDER BY m.id DESC LIMIT 300`, ...vis, ...vis, ...(kind ? [a.circleId, kind, a.user.id] : [a.circleId, a.user.id])));
 });
 // A voice note's audio. Served in parts when asked (Range), which is what lets a player jump to any moment of it.
 app.get('/api/messages/:mid/audio', async c => {

@@ -47,7 +47,7 @@ import { mentionQuery, mentionedIds, pickMention } from '../../core/mentions';
 import { plainText } from '../../core/format';
 import { Storage } from 'expo-sqlite/kv-store';
 import { ChatSecuritySheet, NoticeLine, useNotices } from './Security';
-import { cardWord, iso, systemText, t, locale, ltr, lang, isRtl, num, countText } from './i18n';
+import { alignStart, cardWord, iso, systemText, t, locale, ltr, lang, isRtl, num, countText } from './i18n';
 import { usePresence } from './presence';
 import { lastSeenText } from '../../core/lastseen';
 import { Icon } from './icons';
@@ -321,6 +321,8 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
   const [tab, setTab] = useState<Tab>(chat.openInvite || chat.openInfo ? 'settings' : chat.openArchive ? 'archive' : 'chat');
   useEffect(() => setInfoPast(false), [tab, page]);
   const list = useRef<FlatList<Msg>>(null);
+  // A gallery photo's "Event" badge: the memory the archive opens on.
+  const [focusMemory, setFocusMemory] = useState<number | null>(null);
   const sending = useRef(false);
   const lastId = useRef(0);
   const tapAt = useRef<{ y: number; at: number } | null>(null);
@@ -945,9 +947,9 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         <ChatInfo chat={chat} detail={detail} me={me} page={page} setPage={setPage} onPast={ios ? undefined : setInfoPast} reload={() => { void loadDetail(); }} presenceLine={presenceLine} blocked={blocked} onBlock={other ? toggleBlock : undefined}
           onLock={lock => { if (!lock) void setLocked(false); else lockFlow.start(true); }} onChat={() => setTab('chat')} onSearch={() => { setTab('chat'); setSearching(true); }}
           onSecurity={() => setSecurity(true)} onStarred={() => { setTab('chat'); setStarredOnly(true); setSearching(true); }} onCleared={() => { setTab('chat'); void reload(); toast(t.priv.clearHistory); }}
-          onLeft={onBack} onOpenArchive={() => setTab('archive')} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} msgs={msgs} />
+          onLeft={onBack} onOpenArchive={() => setTab('archive')} onOpenMemory={id => { setFocusMemory(id); setTab('archive'); }} onSealed={onSealed ? () => onSealed(chat.id) : undefined} encMedia={chat.encrypted ? encMedia : undefined} msgs={msgs} />
       ) : tab === 'archive' ? (
-        <Archive chat={chat} detail={detail} />
+        <Archive chat={chat} detail={detail} focus={focusMemory} onFocusDone={() => setFocusMemory(null)} />
       ) : (
         <>
           {searching && !finding && (
@@ -955,7 +957,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
               <View style={s.searchBox}>
                 <Icon name="search" size={18} color={p.muted} />
                 <TextInput autoFocus={!starredOnly} value={query} onChangeText={v => { setQuery(v); if (v) setStarredOnly(false); }} placeholder={t.searchInChat} placeholderTextColor={p.muted}
-                  style={{ flex: 1, fontSize: 15, ...font.regular, color: p.ink, paddingVertical: 8 }} returnKeyType="search" />
+                  style={[{ flex: 1, fontSize: 15, ...font.regular, color: p.ink, paddingVertical: 8 }, alignStart()]} returnKeyType="search" />
               </View>
               {/* The web's "Starred" view: every message you starred in this chat. */}
               <Pressable onPress={() => { setStarredOnly(v => !v); setQuery(''); }} accessibilityRole="button" accessibilityState={{ selected: starredOnly }}

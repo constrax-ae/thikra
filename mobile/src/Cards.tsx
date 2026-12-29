@@ -17,7 +17,7 @@ import { api, ApiError, mediaSource } from './api';
 import { Storage } from 'expo-sqlite/kv-store';
 import { toast } from './feedback';
 import { openWeb } from './browser';
-import { ltr, t } from './i18n';
+import { alignStart, ltr, t } from './i18n';
 import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { BACKGROUNDS } from './statusColors';
@@ -356,7 +356,7 @@ export function ContactSheet({ open, onClose, onSend }: { open: boolean; onClose
       <View style={{ gap: space.sm, paddingBottom: space.sm }}>
         <BigButton ghost icon="phone" label={t.pickFromPhone} onPress={() => { void pick(); }} />
         <Text style={{ ...font.medium, fontSize: 13, color: p.muted, textAlign: 'center', marginVertical: 2 }}>{t.orTypeIt}</Text>
-        <TextInput value={name} onChangeText={setName} maxLength={100} placeholder={t.contactName} placeholderTextColor={p.muted} accessibilityLabel={t.contactName} style={field} />
+        <TextInput value={name} onChangeText={setName} maxLength={100} placeholder={t.contactName} placeholderTextColor={p.muted} accessibilityLabel={t.contactName} style={[field, alignStart()]} />
         {phones.map((ph, i) => (
           <TextInput key={i} value={ph} onChangeText={v => setPhones(l => l.map((x, j) => (j === i ? v : x)))} maxLength={30} keyboardType="phone-pad"
             placeholder={t.contactPhone} placeholderTextColor={p.muted} accessibilityLabel={t.contactPhone} style={[field, { writingDirection: 'ltr', textAlign: 'left' }]} />

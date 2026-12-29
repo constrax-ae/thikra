@@ -322,6 +322,7 @@
 "calls.calling": "正在呼叫…",
 "calls.incoming": "正在呼叫你…",
 "calls.connecting": "正在接通声音…",
+"calls.reconnecting": "正在重新连接…",
 "calls.accept": "接听",
 "calls.decline": "拒绝",
 "calls.cancel": "取消",
@@ -920,8 +921,8 @@
 "trigEvent": "在某件大事发生时",
 "trigDeath": "在我去世之后",
 "trigDateHelp": "在你选定的日期自动拆开，一次或每年一次。",
-"trigEventHelp": "助手会读取家庭圈的消息；当它判断这个场合已经发生时（至少 3 位成员发了超过 3 条消息；若只剩 3 位其他成员，则 2 位成员即可），它会等待 3 天，然后拆开。你也可以随时自己拆开。家庭圈里的助手必须是开启的。",
-"trigDeathHelp": "助手会读取家庭圈的消息；当它判断你已经去世时（至少 3 位成员发了超过 3 条消息；若只剩 3 位其他成员，则 2 位成员即可），它会等待 3 天，然后拆开，哪怕是在几个月甚至几年之后。你（如果还在世）或家庭圈管理员可以叫停。如果助手始终没有作出判断，就不会拆开任何信。你的家人会知道你留下了信，但不知道信里写了什么。家庭圈里的助手必须是开启的。",
+"trigEventHelp": "助手会读取家庭圈的消息；当它判断这个场合已经发生时，它会等待 3 天，然后拆开。你也可以随时自己拆开。家庭圈里的助手必须是开启的。",
+"trigDeathHelp": "助手会读取家庭圈的消息；当它判断你已经去世时，它会等待 3 天，然后拆开，哪怕是在几个月甚至几年之后。你（如果还在世）或家庭圈管理员可以叫停。如果助手始终没有作出判断，就不会拆开任何信。你的家人会知道你留下了信，但不知道信里写了什么。家庭圈里的助手必须是开启的。",
 "occasionLabel": "场合（信的标题）",
 "occasionHint": "例如：小明的婚礼、小红的毕业典礼",
 "letterContent": "信的内容",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "已取消",
 "mem.field.status": "状态",
 "mem.field.details": "详情",
-"mem.field.eventDateText": "所说的日期"
+"mem.field.eventDateText": "所说的日期",
+"sealedConfirmations": "需要多少位成员确认",
+"sealedConfirmationsHelp": "他们在聊天中写下事情已发生，之后开始等待期，信才会打开。请选择适合你圈子的人数。",
+"errors.confirmations_exceed_members": "确认人数超过圈子成员数：这封信永远无法打开",
+"cat.retirement": "退休",
+"cat.quran": "诵读完《古兰经》",
+"cat.relocation": "搬家",
+"inEvent": "事件"
 }

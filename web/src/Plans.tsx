@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError } from './api';
 import { intlLocale, useI18n } from './i18n';
 import { Icon } from './icons';
+import { PayWindow } from './PayWindow';
 
 // The page where a family decides to pay. It is a PAGE, not a dialog: choosing how much of your family's memory to
 // keep deserves the whole screen and a moment's thought, and a modal that covers the photos behind it argues against
@@ -36,10 +37,13 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
   // A family that already pays changes its own subscription and is charged at once, with no Stripe page between: so it says yes here first.
   const [asking, setAsking] = useState('');
   const [done, setDone] = useState('');
+  const [embedded, setEmbedded] = useState(false);
+  // Stripe's form open in a window over this page (embedded checkout): which plan, and the session it pays.
+  const [win, setWin] = useState<{ plan: string; clientSecret: string; publishableKey: string } | null>(null);
 
   useEffect(() => {
-    api<{ plans: PlanOption[]; paymentsLive: boolean; paymentsMode: 'test' | 'live' | null }>('/plans')
-      .then(r => { setPlans(r.plans); setLive(r.paymentsLive ? r.paymentsMode : null); }).catch(() => {});
+    api<{ plans: PlanOption[]; paymentsLive: boolean; paymentsMode: 'test' | 'live' | null; embedded?: boolean }>('/plans')
+      .then(r => { setPlans(r.plans); setLive(r.paymentsLive ? r.paymentsMode : null); setEmbedded(!!r.embedded); }).catch(() => {});
     api<BillingSummary>(`/circles/${circleId}/billing`).then(setBill).catch(() => {});
   }, [circleId]);
 
@@ -48,11 +52,17 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
     if (paying && asking !== plan) { setErr(''); setDone(''); setAsking(plan); return; }
     setErr(''); setBusy(plan); setAsking('');
     try {
-      const r = await api<{ url?: string; changed?: boolean }>(`/circles/${circleId}/checkout`, { body: { plan, interval } });
+      const r = await api<{ url?: string; changed?: boolean; clientSecret?: string; publishableKey?: string }>(`/circles/${circleId}/checkout`, { body: { plan, interval, embedded } });
+      if (r.clientSecret && r.publishableKey) { setWin({ plan, clientSecret: r.clientSecret, publishableKey: r.publishableKey }); setBusy(''); return; }
       if (r.url) { window.location.href = r.url; return; }
       setBill(await api<BillingSummary>(`/circles/${circleId}/billing`)); setDone(t.payChanged.replace('{plan}', t.plans[plan])); setBusy('');
     }
     catch (e) { setErr(t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.errors.generic); setBusy(''); }
+  }
+  /** Paid in the window: Stripe tells the server a moment later (the webhook), so look again a few times. */
+  function paidInWindow() {
+    setWin(null); setDone(t.payPaidThanks);
+    for (const ms of [1500, 4000, 9000, 15000]) setTimeout(() => api<BillingSummary>(`/circles/${circleId}/billing`).then(setBill).catch(() => {}), ms);
   }
   async function manage() {
     setErr('');
@@ -220,6 +230,7 @@ export function Plans({ circleId, onBack, docked }: { circleId: number; onBack: 
 
       {err && <p role="alert" className="mt-4 text-body text-danger">{err}</p>}
       {done && <p role="status" className="mt-4 text-body text-green">{done}</p>}
+      {win && <PayWindow publishableKey={win.publishableKey} clientSecret={win.clientSecret} title={`${t.payPay}: ${t.plans[win.plan]}`} onPaid={paidInWindow} onClose={() => setWin(null)} />}
 
       {/* what every plan gives, said once rather than repeated in each plan as if it were a difference */}
       <h3 className="mt-8 mb-3 text-preview font-medium text-muted">{t.plansIncluded}</h3>

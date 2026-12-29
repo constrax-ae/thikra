@@ -520,6 +520,7 @@
  "clRinging": "Gaat over..",
  "clIncoming": "Inkomende oproep…",
  "clConnecting": "Verbinden…",
+"clReconnecting": "Opnieuw verbinden…",
  "clAccept": "Accepteren",
  "clDecline": "Weigeren",
  "clEnd": "Ophangen",

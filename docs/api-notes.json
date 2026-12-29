@@ -1419,5 +1419,170 @@
    "forbidden",
    "not_found"
   ]
+ },
+ "GET /api/calls/ice": {
+  "summary": "STUN/TURN servers for one call (lib/callProvider.ts): Cloudflare TURN credentials made for this request (they expire after THIKRA_TURN_TTL), or STUN only. The Cloudflare token never reaches the device.",
+  "response": {
+   "iceServers": "array of {urls: string[], username?, credential?}: pass straight to RTCPeerConnection",
+   "ttl": "number: seconds the credentials last",
+   "turn": "boolean: a relay is included",
+   "relayOnly": "boolean",
+   "iceTransportPolicy": "string: 'relay' when relay-only mode is on (hides IP addresses)",
+   "provider": "string: webrtc | agora"
+  },
+  "errors": [
+   "too_many_requests"
+  ]
+ },
+ "POST /api/calls/ice-credentials": {
+  "summary": "The same as GET /api/calls/ice (the name in the calling spec).",
+  "response": {
+   "iceServers": "array of {urls: string[], username?, credential?}: pass straight to RTCPeerConnection",
+   "ttl": "number: seconds the credentials last",
+   "turn": "boolean: a relay is included",
+   "relayOnly": "boolean",
+   "iceTransportPolicy": "string: 'relay' when relay-only mode is on (hides IP addresses)",
+   "provider": "string: webrtc | agora"
+  },
+  "errors": [
+   "too_many_requests"
+  ]
+ },
+ "POST /api/calls/report": {
+  "summary": "One device's side of a finished call, from WebRTC getStats(), for the Ops page's call totals. No audio, no IP addresses.",
+  "request": {
+   "call": "string: call id",
+   "group": "boolean",
+   "platform": "string: web | ios | android",
+   "path": "string: direct | relay | agora | none",
+   "proto": "string: udp | tcp | tls (the relay's transport)",
+   "outcome": "string: ok | failed | dropped",
+   "setupMs": "number: from answer to sound",
+   "secs": "number",
+   "rttMs": "number",
+   "jitterMs": "number",
+   "lossPct": "number",
+   "relayBytes": "number: bytes through the relay",
+   "reconnects": "number",
+   "reconnectsOk": "number"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "invalid_request",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/groupcalls/:id/signal": {
+  "summary": "Mesh group calls (peer to peer): a set-up message to one other person in the call; it arrives as gcall_sig {call, from, sig}. Whoever joined later offers.",
+  "request": {
+   "to": "number: user id in the call",
+   "sig": "object: {kind: offer|answer, sdp} | {kind: ice, candidate} | {kind: restart}"
+  },
+  "response": {
+   "ok": "boolean"
+  },
+  "errors": [
+   "not_found",
+   "not_mesh",
+   "not_in_call",
+   "invalid_request",
+   "too_many_requests"
+  ]
+ },
+ "GET /api/circles/:id/pay-cards": {
+  "summary": "Saved cards for the family's plan (kept by Stripe): whether cards are offered, the publishable key the app's card form needs, and the cards. Any member may ask; cards are listed for managers only. `on` is false until STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY are both set in the same mode.",
+  "response": {
+   "on": "boolean",
+   "mode": "string: test | live",
+   "publishableKey": "string",
+   "cards": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+  },
+  "errors": [
+   "not_found",
+   "payment_provider_error"
+  ]
+ },
+ "POST /api/circles/:id/pay-cards/setup": {
+  "summary": "Start adding a card: the secret Stripe's card form in the app saves the card with. The card number goes straight to Stripe, never to this server. Managers only.",
+  "response": {
+   "clientSecret": "string"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "payments_off",
+   "payment_provider_error",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/circles/:id/pay-cards/:pm/default": {
+  "summary": "Make a saved card the one renewals are charged to. Managers only; the card must belong to this family.",
+  "response": {
+   "cards": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "payments_off",
+   "payment_provider_error",
+   "invalid_value"
+  ]
+ },
+ "DELETE /api/circles/:id/pay-cards/:pm": {
+  "summary": "Remove a saved card. Managers only; the card must belong to this family.",
+  "response": {
+   "cards": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "payments_off",
+   "payment_provider_error",
+   "invalid_value"
+  ]
+ },
+ "POST /api/circles/:id/pay-cards/subscribe": {
+  "summary": "Pay a plan with a saved card. The amount never comes from the app. A family that already pays is moved on its existing subscription (`changed`). Otherwise a subscription starts and the app confirms its first payment with `clientSecret`, then calls /pay-cards/confirm.",
+  "request": {
+   "plan": "string: family | heritage",
+   "interval": "string: month | year",
+   "card": "string: payment-method id (left out with wallet)",
+   "wallet": "boolean: true to pay with Apple Pay or Google Pay on the phone; no card is named"
+  },
+  "response": {
+   "changed": "boolean, when the plan changed at once",
+   "plan": "string",
+   "subscription": "string: Stripe subscription id, when a payment must be confirmed",
+   "clientSecret": "string"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "payments_off",
+   "payment_provider_error",
+   "invalid_value",
+   "already_subscribed",
+   "card_declined",
+   "too_many_requests"
+  ]
+ },
+ "POST /api/circles/:id/pay-cards/confirm": {
+  "summary": "After the app confirmed the payment: asks Stripe whether the subscription is paid and changes the family's plan if it is. `pending` while Stripe has not marked it active yet.",
+  "request": {
+   "subscription": "string: Stripe subscription id"
+  },
+  "response": {
+   "plan": "string, when paid",
+   "pending": "boolean"
+  },
+  "errors": [
+   "not_found",
+   "forbidden",
+   "payments_off",
+   "payment_provider_error",
+   "invalid_value"
+  ]
  }
 }

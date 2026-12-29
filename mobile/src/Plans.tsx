@@ -9,6 +9,7 @@ import { Button, FadeIn, IconButton, Muted, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 import { buyPlan, productId, restorePlans, storeAvailable, storePrices } from './appStore';
 import { toast } from './feedback';
+import { AddCardSheet, CardPickerSheet, PaymentMethodsScreen, WalletButton, cardsAvailable, payWithCard, payWithWallet, useCards } from './PayCards';
 
 // The plans page, the phone's version of web/src/Plans.tsx: the promise, where the family is now, the
 // choice, what every plan includes, and the three worries someone has at this moment. Each block fades in
@@ -73,7 +74,35 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
     try { const n = await restorePlans(circleId); toast(n ? t.storRestored : t.storNothingRestore); if (n) await loadBill(); }
     finally { setRestoring(false); }
   }
-  const buying = store && !paidOnWeb;
+  // Saved cards (PayCards.tsx): when the server offers them, a manager pays with a card kept with Stripe, on any phone.
+  const cardPay = cardsAvailable() && manager;
+  const { on: cardsOn, cards, reload: reloadCards, wallet, test, country } = useCards(circleId, open && cardPay);
+  const byCard = cardPay && cardsOn;
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [methods, setMethods] = useState(false);
+  async function payWallet() {
+    const plan = plans.find(x => x.id === chosen);
+    if (!chosen || !plan) return;
+    setErr(''); setBusy(true);
+    try {
+      const r = await payWithWallet(circleId, chosen, interval, { currency: plan.currency, country, test });
+      if (r === 'paid') { toast(t.storBought); await loadBill(); setChosen(null); }
+      else if (r === 'pending') setErr(t.storPending);
+    } catch (e) { setErr((e instanceof ApiError ? t.errors[e.code] : undefined) ?? t.payFailed); }
+    finally { setBusy(false); }
+  }
+  async function payCard(card: string) {
+    if (!chosen) return;
+    setErr(''); setBusy(true);
+    try {
+      const r = await payWithCard(circleId, chosen, interval, card);
+      if (r === 'paid') { setPicking(false); toast(t.storBought); await loadBill(); setChosen(null); }
+      else if (r === 'pending') { setPicking(false); setErr(t.storPending); }
+    } catch (e) { setPicking(false); setErr((e instanceof ApiError ? t.errors[e.code] : undefined) ?? t.payFailed); }
+    finally { setBusy(false); }
+  }
+  const buying = store && !paidOnWeb && !byCard;
   const canGrow = !!bill && plans.some(x => x.id !== 'free' && x.quotaBytes > bill.quotaBytes);
 
   // The step up from where the family is: the one most take, chosen for them to start with.
@@ -239,7 +268,29 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
             {/* One action, always at the thumb: request the plan chosen above. */}
             <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: Math.max(inset.bottom, space.md), gap: 8,
               backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
-              {buying ? (
+              {byCard ? (
+                <>
+                  {canGrow && wallet && !!pick && (
+                    <>
+                      <WalletButton disabled={busy} onPress={() => { void payWallet(); }} />
+                      <Muted style={{ fontSize: 12, textAlign: 'center' }}>{t.payOrCard}</Muted>
+                    </>
+                  )}
+                  {canGrow ? (
+                    <Button label={pick ? `${t.payWithCard} · ${t.plans[pick.id] ?? pick.id}` : t.payWithCard} icon="card" kind={wallet && pick ? 'soft' : undefined} busy={busy && !picking} disabled={!pick || busy} onPress={() => { setErr(''); if (cards.length) setPicking(true); else setAdding(true); }} style={{ height: 52 }} />
+                  ) : (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 16, backgroundColor: p.greenSoft }}>
+                      <Icon name="check" size={18} color={p.green} />
+                      <Txt weight="medium" color="green">{t.storTopPlan}</Txt>
+                    </View>
+                  )}
+                  <View style={{ flexDirection: 'row', justifyContent: 'center' }}>
+                    <Pressable onPress={() => setMethods(true)} accessibilityRole="button" hitSlop={8} style={{ paddingVertical: 4 }}>
+                      <Txt size="small" weight="medium" color="green">{t.payMethods}</Txt>
+                    </Pressable>
+                  </View>
+                </>
+              ) : buying ? (
                 <>
                   {canGrow ? (
                     <Button label={pick ? `${t.storSubscribe} · ${t.plans[pick.id] ?? pick.id}` : t.storSubscribe} icon="star" busy={busy} disabled={!pick || busy || restoring} onPress={() => { void subscribe(); }} style={{ height: 52 }} />
@@ -283,8 +334,17 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                     <Pressable onPress={() => { void Linking.openURL('https://tamtim.com/privacy'); }} accessibilityRole="link" hitSlop={6}><Txt size="small" color="green" style={{ fontSize: 11 }}>{t.storPrivacy}</Txt></Pressable>
                   </View>
                 </View>
-              ) : !(store && paidOnWeb) && <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>}
+              ) : byCard ? <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.payTerms}</Muted>
+              : !(store && paidOnWeb) && <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>}
             </View>
+          </>
+        )}
+        {byCard && (
+          <>
+            <CardPickerSheet open={picking} cards={cards} busy={busy} payLabel={pick ? `${t.payWithCard} · ${t.plans[pick.id] ?? pick.id}` : t.payWithCard}
+              onClose={() => setPicking(false)} onPay={id => { void payCard(id); }} onAdd={() => { setPicking(false); setAdding(true); }} />
+            <AddCardSheet circleId={circleId} open={adding} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void reloadCards().then(list => { if (list.length) setPicking(true); }); }} />
+            <PaymentMethodsScreen circleId={circleId} open={methods} onClose={() => { setMethods(false); void reloadCards(); }} />
           </>
         )}
       </View>

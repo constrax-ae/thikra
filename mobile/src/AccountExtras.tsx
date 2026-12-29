@@ -8,7 +8,7 @@ import { ActivityIndicator, Linking, Pressable, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import { api, ApiError, type Me } from './api';
 import { askConfirm, toast } from './feedback';
-import { t, locale } from './i18n';
+import { alignStart, t, locale } from './i18n';
 import { disablePush, enablePush, pushStatus, type PushState } from './push';
 import { Card, Group, Muted, Row, Skeleton, ToggleRow, Txt } from './ui';
 import { font, space, usePalette } from './theme';
@@ -43,7 +43,7 @@ export function AboutCard({ me, onChanged }: { me: Me; onChanged: () => void }) 
     <Card style={{ gap: space.sm }}>
       <Txt weight="medium">{t.aboutLabel}</Txt>
       <Muted>{t.aboutHint}</Muted>
-      <TextInput value={text} onChangeText={setText} maxLength={140} placeholder={t.aboutPlaceholder} placeholderTextColor={p.muted} accessibilityLabel={t.aboutLabel} style={fieldStyle(p)} />
+      <TextInput value={text} onChangeText={setText} maxLength={140} placeholder={t.aboutPlaceholder} placeholderTextColor={p.muted} accessibilityLabel={t.aboutLabel} style={[fieldStyle(p), alignStart()]} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={{ ...font.regular, fontSize: 12, color: p.muted }}>{text.length}/140</Text>
         <SmallButton label={t.save} onPress={() => { void save(); }} disabled={!changed} busy={busy} />

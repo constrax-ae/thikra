@@ -322,6 +322,7 @@
 "calls.calling": "Llamando…",
 "calls.incoming": "te está llamando…",
 "calls.connecting": "Conectando el sonido…",
+"calls.reconnecting": "Reconectando…",
 "calls.accept": "Contestar",
 "calls.decline": "Rechazar",
 "calls.cancel": "Cancelar",
@@ -920,8 +921,8 @@
 "trigEvent": "En un acontecimiento",
 "trigDeath": "Después de mi muerte",
 "trigDateHelp": "Se abre sola en la fecha que elijas, una vez o cada año.",
-"trigEventHelp": "El agente lee los mensajes del círculo; cuando concluye que la ocasión ocurrió (más de 3 mensajes de al menos 3 miembros, o 2 miembros cuando solo quedan 3 más) espera 3 días y entonces se abre. O la abres tú cuando quieras. El agente debe estar activado en el círculo.",
-"trigDeathHelp": "El agente lee los mensajes del círculo; cuando concluye que has fallecido (más de 3 mensajes de al menos 3 miembros, o 2 miembros cuando solo quedan 3 más) espera 3 días y entonces se abre, incluso meses o años después. Tú (si estás vivo) o un administrador del círculo pueden detenerlo. Si el agente nunca llega a esa conclusión, no se abre nada. Tu familia sabrá que dejaste cartas, pero no lo que dicen. El agente debe estar activado en el círculo.",
+"trigEventHelp": "El agente lee los mensajes del círculo; cuando concluye que la ocasión ocurrió espera 3 días y entonces se abre. O la abres tú cuando quieras. El agente debe estar activado en el círculo.",
+"trigDeathHelp": "El agente lee los mensajes del círculo; cuando concluye que has fallecido espera 3 días y entonces se abre, incluso meses o años después. Tú (si estás vivo) o un administrador del círculo pueden detenerlo. Si el agente nunca llega a esa conclusión, no se abre nada. Tu familia sabrá que dejaste cartas, pero no lo que dicen. El agente debe estar activado en el círculo.",
 "occasionLabel": "Ocasión (el título de la carta)",
 "occasionHint": "p. ej. La boda de Khalid, la graduación de Sara",
 "letterContent": "La carta",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Cancelado",
 "mem.field.status": "Estado",
 "mem.field.details": "Detalles",
-"mem.field.eventDateText": "Fecha tal como se dijo"
+"mem.field.eventDateText": "Fecha tal como se dijo",
+"sealedConfirmations": "Cuántos miembros lo confirman",
+"sealedConfirmationsHelp": "Escriben en el chat que ocurrió y luego empieza la espera antes de que se abra la carta. Elige un número adecuado para tu círculo.",
+"errors.confirmations_exceed_members": "Más confirmaciones que miembros: la carta nunca podría abrirse",
+"cat.retirement": "Jubilación",
+"cat.quran": "Corán completado",
+"cat.relocation": "Mudanza",
+"inEvent": "Evento"
 }

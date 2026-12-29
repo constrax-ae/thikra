@@ -45,8 +45,11 @@ app.use('*', async (c, next) => {
 // this Arabic-first app rendering in whatever the device happened to have.
 const FRAME_ANCESTORS = process.env.THIKRA_FRAME_ANCESTORS?.trim() || "'none'";
 const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
-  "img-src 'self' data: blob:", "media-src 'self' blob:", "connect-src 'self' ws: wss: https://*.agora.io https://*.sd-rtn.com", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
+  "default-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'",
+  // Stripe's payment window (embedded checkout): its script, its frames and its API, and nothing else of theirs. The card is typed
+  // inside Stripe's frame, so this page never sees it.
+  "script-src 'self' https://js.stripe.com", "frame-src https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://hooks.stripe.com",
+  "img-src 'self' data: blob: https://*.stripe.com", "media-src 'self' blob:", "connect-src 'self' ws: wss: https://*.agora.io https://*.sd-rtn.com https://api.stripe.com https://checkout.stripe.com", "object-src 'none'", "base-uri 'self'", "form-action 'self'",
   `frame-ancestors ${FRAME_ANCESTORS}`,
 ].join('; ');
 app.use('*', async (c, next) => {

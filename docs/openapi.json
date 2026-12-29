@@ -8858,11 +8858,40 @@
     "tags": [
      "calls"
     ],
-    "summary": "GET /api/calls/ice",
+    "summary": "STUN/TURN servers for one call (lib/callProvider.ts): Cloudflare TURN credentials made for this request (they expire after THIKRA_TURN_TTL), or STUN only. The Cloudflare token never reaches the device.",
     "parameters": [],
     "responses": {
      "200": {
-      "description": "OK"
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "iceServers": {
+           "type": "array",
+           "description": "array of {urls: string[], username?, credential?}: pass straight to RTCPeerConnection"
+          },
+          "ttl": {
+           "description": "number: seconds the credentials last"
+          },
+          "turn": {
+           "description": "boolean: a relay is included"
+          },
+          "relayOnly": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "iceTransportPolicy": {
+           "description": "string: 'relay' when relay-only mode is on (hides IP addresses)"
+          },
+          "provider": {
+           "description": "string: webrtc | agora"
+          }
+         }
+        }
+       }
+      }
      },
      "401": {
       "description": "Not signed in",
@@ -8873,6 +8902,96 @@
          "properties": {
           "error": {
            "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/calls/ice-credentials": {
+   "post": {
+    "tags": [
+     "calls"
+    ],
+    "summary": "The same as GET /api/calls/ice (the name in the calling spec).",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "iceServers": {
+           "type": "array",
+           "description": "array of {urls: string[], username?, credential?}: pass straight to RTCPeerConnection"
+          },
+          "ttl": {
+           "description": "number: seconds the credentials last"
+          },
+          "turn": {
+           "description": "boolean: a relay is included"
+          },
+          "relayOnly": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "iceTransportPolicy": {
+           "description": "string: 'relay' when relay-only mode is on (hides IP addresses)"
+          },
+          "provider": {
+           "description": "string: webrtc | agora"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
           }
          }
         }
@@ -9018,6 +9137,125 @@
          "properties": {
           "error": {
            "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/calls/report": {
+   "post": {
+    "tags": [
+     "calls"
+    ],
+    "summary": "One device's side of a finished call, from WebRTC getStats(), for the Ops page's call totals. No audio, no IP addresses.",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "call": {
+          "description": "string: call id"
+         },
+         "group": {
+          "type": "boolean",
+          "description": "boolean"
+         },
+         "platform": {
+          "description": "string: web | ios | android"
+         },
+         "path": {
+          "description": "string: direct | relay | agora | none"
+         },
+         "proto": {
+          "description": "string: udp | tcp | tls (the relay's transport)"
+         },
+         "outcome": {
+          "description": "string: ok | failed | dropped"
+         },
+         "setupMs": {
+          "description": "number: from answer to sound"
+         },
+         "secs": {
+          "type": "number",
+          "description": "number"
+         },
+         "rttMs": {
+          "type": "number",
+          "description": "number"
+         },
+         "jitterMs": {
+          "type": "number",
+          "description": "number"
+         },
+         "lossPct": {
+          "type": "number",
+          "description": "number"
+         },
+         "relayBytes": {
+          "description": "number: bytes through the relay"
+         },
+         "reconnects": {
+          "type": "number",
+          "description": "number"
+         },
+         "reconnectsOk": {
+          "type": "number",
+          "description": "number"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: invalid_request, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
           }
          }
         }
@@ -9371,6 +9609,91 @@
          "properties": {
           "error": {
            "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/groupcalls/{id}/signal": {
+   "post": {
+    "tags": [
+     "groupcalls"
+    ],
+    "summary": "Mesh group calls (peer to peer): a set-up message to one other person in the call; it arrives as gcall_sig {call, from, sig}. Whoever joined later offers.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "to": {
+          "description": "number: user id in the call"
+         },
+         "sig": {
+          "description": "object: {kind: offer|answer, sdp} | {kind: ice, candidate} | {kind: restart}"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, not_mesh, not_in_call, invalid_request, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
           }
          }
         }
@@ -13372,6 +13695,484 @@
          "properties": {
           "error": {
            "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards": {
+   "get": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Saved cards for the family's plan (kept by Stripe): whether cards are offered, the publishable key the app's card form needs, and the cards. Any member may ask; cards are listed for managers only. `on` is false until STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY are both set in the same mode.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "on": {
+           "type": "boolean",
+           "description": "boolean"
+          },
+          "mode": {
+           "description": "string: test | live"
+          },
+          "publishableKey": {
+           "type": "string",
+           "description": "string"
+          },
+          "cards": {
+           "description": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, payment_provider_error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards/setup": {
+   "post": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Start adding a card: the secret Stripe's card form in the app saves the card with. The card number goes straight to Stripe, never to this server. Managers only.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "clientSecret": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, payments_off, payment_provider_error, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards/{pm}/default": {
+   "post": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Make a saved card the one renewals are charged to. Managers only; the card must belong to this family.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "pm",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "cards": {
+           "description": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, payments_off, payment_provider_error, invalid_value",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards/{pm}": {
+   "delete": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Remove a saved card. Managers only; the card must belong to this family.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "pm",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "cards": {
+           "description": "array: saved cards, each {id (Stripe payment-method id), brand, last4, expMonth, expYear, isDefault}"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, payments_off, payment_provider_error, invalid_value",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards/subscribe": {
+   "post": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "Pay a plan with a saved card. The amount never comes from the app. A family that already pays is moved on its existing subscription (`changed`). Otherwise a subscription starts and the app confirms its first payment with `clientSecret`, then calls /pay-cards/confirm.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "plan": {
+          "description": "string: family | heritage"
+         },
+         "interval": {
+          "description": "string: month | year"
+         },
+         "card": {
+          "description": "string: payment-method id (left out with wallet)"
+         },
+         "wallet": {
+          "description": "boolean: true to pay with Apple Pay or Google Pay on the phone; no card is named"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "changed": {
+           "description": "boolean, when the plan changed at once"
+          },
+          "plan": {
+           "type": "string",
+           "description": "string"
+          },
+          "subscription": {
+           "description": "string: Stripe subscription id, when a payment must be confirmed"
+          },
+          "clientSecret": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, payments_off, payment_provider_error, invalid_value, already_subscribed, card_declined, too_many_requests",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/circles/{id}/pay-cards/confirm": {
+   "post": {
+    "tags": [
+     "circles"
+    ],
+    "summary": "After the app confirmed the payment: asks Stripe whether the subscription is paid and changes the family's plan if it is. `pending` while Stripe has not marked it active yet.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "subscription": {
+          "description": "string: Stripe subscription id"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "plan": {
+           "description": "string, when paid"
+          },
+          "pending": {
+           "type": "boolean",
+           "description": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Error. `error` is one of: not_found, forbidden, payments_off, payment_provider_error, invalid_value",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "type": "string",
+           "description": "string"
           }
          }
         }

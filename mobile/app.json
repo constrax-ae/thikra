@@ -126,7 +126,13 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-iap",
-      "./plugins/withNotificationService"
+      "./plugins/withNotificationService",
+      [
+        "@stripe/stripe-react-native",
+        {
+          "enableGooglePay": true
+        }
+      ]
     ],
     "scheme": "tamtim",
     "backgroundColor": "#ffffff",

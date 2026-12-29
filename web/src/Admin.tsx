@@ -899,6 +899,9 @@ interface OpsInfo {
   costs: { hostingUSD: number; smsEachUSD: number; budgetUSD: number; smsMonth: number; smsCost: number; storageCost: number; aiCalls: number; aiCost: number; total: number; percentOfBudget: number | null };
   appConfig: { minVersion: string; latestVersion: string; messageAr: string; messageEn: string; iosUrl: string; androidUrl: string };
   restore: { pending: { id: string; at: string } | null; last: { at: string | null; id: string | null; error: string | null } };
+  calls?: { days: number; provider: 'webrtc' | 'agora'; calls: number; minutes: number; successPct: number | null; failed: number; dropped: number; directPct: number | null; relayPct: number | null;
+    relayByProto: { udp: number; tcp: number; tls: number }; setupP95Ms: number | null; rttMs: number | null; jitterMs: number | null; lossPct: number | null;
+    reconnects: number; reconnectPct: number | null; relayGB: number; turnUSD: number; agoraUSD: number; savedUSD: number };
 }
 interface BackupRow { id: string; createdAt: string; counts: { users: number; messages: number }; files: number }
 
@@ -951,6 +954,27 @@ function OpsTab() {
           {row(t.opDb, true, p.database.megabytes === null ? '—' : `${p.database.megabytes} MB`)}
         </ul>
       </div>
+
+      {o.calls && (() => {
+        const k = o.calls, v = (n: number | null, unit = '') => (n === null ? '—' : `${n}${unit}`);
+        return (
+          <div className="card p-3 space-y-2" data-testid="ops-calls">
+            <h3 className="font-bold text-green">{t.opCalls}</h3>
+            <p className="text-preview text-muted">{t.opCallsNote.replace('{days}', String(k.days))} · {k.provider === 'webrtc' ? t.opCallsWebrtc : t.opCallsAgora}</p>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-body" dir="ltr">
+              <li>{t.opCallsCount}: <b>{k.calls}</b> · {k.minutes} min</li>
+              <li>{t.opCallsOk}: <b>{v(k.successPct, '%')}</b> · {t.opCallsDropped}: {k.dropped}</li>
+              <li>{t.opCallsDirect}: <b>{v(k.directPct, '%')}</b></li>
+              <li>{t.opCallsRelay}: <b>{v(k.relayPct, '%')}</b> (UDP {k.relayByProto.udp} · TCP {k.relayByProto.tcp} · TLS {k.relayByProto.tls})</li>
+              <li>{t.opCallsSetup}: <b>{v(k.setupP95Ms === null ? null : Math.round(k.setupP95Ms / 100) / 10, ' s')}</b></li>
+              <li>RTT {v(k.rttMs, ' ms')} · jitter {v(k.jitterMs, ' ms')} · loss {v(k.lossPct, '%')}</li>
+              <li>{t.opCallsReconnect}: {k.reconnects} ({v(k.reconnectPct, '%')})</li>
+              <li>TURN: {k.relayGB} GB · <b>${k.turnUSD}</b></li>
+            </ul>
+            <p className="text-body">{t.opCallsAgoraWould}: <b dir="ltr">${k.agoraUSD}</b> · {t.opCallsSaved}: <b dir="ltr" className="text-green">${k.savedUSD}</b></p>
+          </div>
+        );
+      })()}
 
       <div className="card p-3 space-y-2">
         <h3 className="font-bold text-green">{t.opCosts}</h3>

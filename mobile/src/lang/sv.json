@@ -520,6 +520,7 @@
  "clRinging": "Det ringer..",
  "clIncoming": "Inkommande samtal…",
  "clConnecting": "Ansluter…",
+"clReconnecting": "Återansluter…",
  "clAccept": "Svara",
  "clDecline": "Avvisa",
  "clEnd": "Avsluta",

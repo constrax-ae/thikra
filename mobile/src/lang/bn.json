@@ -520,6 +520,7 @@
  "clRinging": "রিং হচ্ছে..",
  "clIncoming": "ইনকামিং কল…",
  "clConnecting": "কানেক্ট হচ্ছে…",
+"clReconnecting": "আবার কানেক্ট হচ্ছে…",
  "clAccept": "ধরুন",
  "clDecline": "কেটে দিন",
  "clEnd": "শেষ করুন",

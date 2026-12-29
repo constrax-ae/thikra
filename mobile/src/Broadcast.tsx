@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, ApiError } from './api';
 import { useE2ee } from './e2ee';
 import { askConfirm } from './feedback';
-import { num, t, countText } from './i18n';
+import { alignStart, num, t, countText } from './i18n';
 import { Icon } from './icons';
 import { Avatar, PageBar, FormScroll } from './ui';
 import { cardEdge, font, radius, space, usePalette } from './theme';
@@ -139,7 +139,7 @@ export function BroadcastLists({ open, onClose }: { open: boolean; onClose: () =
 
       {view.kind === 'edit' && (
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
-          <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.priv.broadcastName} placeholderTextColor={p.muted} accessibilityLabel={t.priv.broadcastName} style={[field, { minHeight: 50 }]} />
+          <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.priv.broadcastName} placeholderTextColor={p.muted} accessibilityLabel={t.priv.broadcastName} style={[[field, { minHeight: 50 }], alignStart()]} />
           <Text style={{ ...font.regular, fontSize: 14, color: p.muted, marginTop: space.sm, paddingHorizontal: space.xs }}>{t.priv.broadcastPeople}{pick.length ? ` · ${pick.length}` : ''}</Text>
           {people.length === 0 && <Text style={{ ...font.regular, fontSize: 14, color: p.muted }}>{t.priv.broadcastNoOne}</Text>}
           <View style={{ borderRadius: 14, backgroundColor: p.card, overflow: 'hidden', ...cardEdge(p) }}>

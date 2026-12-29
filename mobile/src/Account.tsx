@@ -20,7 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { hasCamera } from './Attach';
 import { FORWARD, Icon } from './icons';
 import { API_URL } from './config';
-import { isRtl, LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
+import { alignStart, isRtl, LANG_INFO, lang, locale, t, useLang, ltr } from './i18n';
 import { LangSheet } from './Language';
 import { CodeBoxes } from './CodeBoxes';
 import { setPref, usePrefs, type TextSize, type ThemePref } from './prefs';
@@ -164,7 +164,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
           <Row icon="help" label={t.rowHelp} sub={droid ? t.setSub.help : undefined} onPress={() => setPage('help')} />
           <Row icon="heart" label={t.rowInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
         </Group>
-        <Muted style={{ textAlign: 'center', fontSize: 12.5, marginTop: droid ? space.xl : 0 }}>{t.aboutApp}</Muted>
+        <Muted style={{ textAlign: 'center', fontSize: 12.5, marginTop: droid ? space.xl : 0, writingDirection: isRtl ? 'rtl' : 'ltr' }}>{t.aboutApp}</Muted>
       </>
     )],
     profile: [t.profilePhoto, () => <Profile me={me} onChanged={onChanged} onAbout={() => setPage('about')} />],
@@ -343,9 +343,10 @@ function Support() {
   const input = { borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, paddingVertical: 12, fontSize: 16, ...font.regular, color: p.ink, backgroundColor: p.fill };
   return (
     <View style={{ gap: space.md, paddingBottom: space.sm }}>
-      <Muted>{t.aboutApp}</Muted>
+      {/* The line opens with the Latin word Tamtim, which would otherwise make Urdu and Persian read it left to right. */}
+      <Muted style={{ writingDirection: isRtl ? 'rtl' : 'ltr' }}>{t.aboutApp}</Muted>
       <Txt weight="medium">{t.supportWrite}</Txt>
-      <TextInput style={input} value={subject} onChangeText={setSubject} placeholder={t.supportSubject} maxLength={80} placeholderTextColor={p.muted} />
+      <TextInput style={[input, alignStart()]} value={subject} onChangeText={setSubject} placeholder={t.supportSubject} maxLength={80} placeholderTextColor={p.muted} />
       <TextInput style={[input, { minHeight: 100, textAlignVertical: 'top' }]} value={body} onChangeText={setBody} placeholder={t.supportBody} multiline maxLength={2000} placeholderTextColor={p.muted} />
       <Button label={t.supportSend} icon="send" onPress={send} busy={busy} disabled={!subject.trim() || !body.trim()} />
       {!!msg && <Txt size="small" color="green">{msg}</Txt>}
@@ -364,7 +365,7 @@ function Support() {
           {/* Answer the team on the same case, as on the web. */}
           {k.status !== 'closed' && (
             <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-              <TextInput style={[input, { flex: 1, paddingVertical: 10 }]} value={reply[k.id] ?? ''} onChangeText={v => setReply(x => ({ ...x, [k.id]: v }))}
+              <TextInput style={[[input, { flex: 1, paddingVertical: 10 }], alignStart()]} value={reply[k.id] ?? ''} onChangeText={v => setReply(x => ({ ...x, [k.id]: v }))}
                 placeholder={t.supportReply} placeholderTextColor={p.muted} maxLength={2000} />
               <Button label={t.send} onPress={() => { void answer(k.id); }} disabled={!(reply[k.id] ?? '').trim()} style={{ minWidth: 84 }} />
             </View>
@@ -547,7 +548,7 @@ function Profile({ me, onChanged, onAbout }: { me: Me; onChanged: () => void; on
       <Sheet open={nameOpen} onClose={() => setNameOpen(false)} title={t.editName}>
         <View style={{ gap: space.md, paddingBottom: space.sm }}>
           <TextInput value={name} onChangeText={setName} maxLength={60} autoFocus placeholder={t.name} placeholderTextColor={p.muted}
-            style={{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, ...font.regular, color: p.ink, backgroundColor: p.fill }} />
+            style={[{ height: 50, borderWidth: 1, borderColor: p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 17, ...font.regular, color: p.ink, backgroundColor: p.fill }, alignStart()]} />
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button label={t.cancel} kind="ghost" onPress={() => { setName(me.name); setNameOpen(false); }} style={{ flex: 1 }} />
             <Button label={t.saveName} onPress={() => { void saveName(); }} disabled={!name.trim()} style={{ flex: 1 }} />

@@ -1,10 +1,12 @@
+import { bodyLimit } from 'hono/body-limit';
 import { app } from '../app.ts';
 import { limited } from '../lib/helpers.ts';
-import { activeIn, beat, declineGroupCall, joinGroupCall, leaveGroupCall, renewPass, ringMore, startGroupCall, CALL_ID } from '../lib/groupCalls.ts';
+import { activeIn, beat, declineGroupCall, joinGroupCall, leaveGroupCall, relaySignal, renewPass, ringMore, startGroupCall, CALL_ID } from '../lib/groupCalls.ts';
 
 // ---- group voice calls (TAM-09): lib/groupCalls.ts -----------------------------------------------------------------------
 // Ringing and "who is in the call" come on the call events channel (GET /api/calls/events: gcall_ring, gcall_stop,
-// gcall_state, gcall_end). Start and join answer with the call, the audio key and an Agora pass; the voice goes over Agora.
+// gcall_state, gcall_end, and gcall_sig in mesh calls). Start and join answer with the call, its mode ('mesh': peer to peer,
+// set up through /signal; 'agora': the old path, with an Agora pass) and the audio key.
 type Out = { error: string; status: number } | Record<string, unknown>;
 const reply = (c: any, out: Out | null) => {
   c.header('cache-control', 'no-store');
@@ -50,4 +52,13 @@ app.get('/api/groupcalls/:id/agora', async c => {
   const u = c.get('user');
   if (await limited(`agora:${u.id}`, 60, 10 * 60_000)) return c.json({ error: 'too_many_requests' }, 429);
   return reply(c, renewPass(u.id, idOf(c)));
+});
+/** Mesh calls: a set-up message to one other person in the call. Body {to, sig}. */
+app.post('/api/groupcalls/:id/signal', bodyLimit({ maxSize: 72 * 1024, onError: c => c.json({ error: 'invalid_request' }, 413) }), async c => {
+  const u = c.get('user');
+  if (await limited(`gcallsig:${u.id}`, 900, 60_000)) return c.json({ error: 'too_many_requests' }, 429);   // ICE candidates come in bursts, per person
+  const b = await c.req.json().catch(() => ({}));
+  // Per person written to as well, so one participant cannot fill another's queue of waiting events.
+  if (Number.isInteger(b.to) && await limited(`gcallsig:${u.id}:${b.to}`, 300, 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  return reply(c, relaySignal(u.id, idOf(c), b.to, b.sig));
 });

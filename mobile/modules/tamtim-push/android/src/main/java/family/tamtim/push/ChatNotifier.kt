@@ -103,8 +103,12 @@ object ChatNotifier {
       enableVibration(true)
     })
     m.createNotificationChannel(NotificationChannel("missed_calls", w.missedCalls, NotificationManager.IMPORTANCE_DEFAULT))
-    // The call in progress: quiet (no sound, no pop-up), pinned while the call lasts, as WhatsApp's "Ongoing voice call".
-    m.createNotificationChannel(NotificationChannel("ongoing_calls", w.ongoingCalls, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+    // The call in progress: pinned at the top of the shade while the call lasts, as WhatsApp's "Ongoing voice call", but
+    // without a sound or buzz of its own. Normal importance: a low one put it in the collapsed "silent" section (ColorOS).
+    m.deleteNotificationChannel("ongoing_calls")
+    m.createNotificationChannel(NotificationChannel("call_progress", w.ongoingCalls, NotificationManager.IMPORTANCE_DEFAULT).apply {
+      setSound(null, null); enableVibration(false); setShowBadge(false)
+    })
   }
 
   /** WhatsApp's "Ongoing voice call": the caller's name, a running clock once connected, Hang up, and a tap back into the
@@ -113,8 +117,8 @@ object ChatNotifier {
     channels(ctx)
     val w = words(ctx)
     val person = Person.Builder().setName(name).setKey("call-$cid").setIcon(IconCompat.createWithBitmap(letter(name))).build()
-    val b = NotificationCompat.Builder(ctx, "ongoing_calls").setSmallIcon(smallIcon(ctx)).setColor(GREEN)
-      .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+    val b = NotificationCompat.Builder(ctx, "call_progress").setSmallIcon(smallIcon(ctx)).setColor(GREEN)
+      .setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true)
       .setContentTitle(name).setContentText(if (since > 0) w.ongoing else w.calling)
       .setContentIntent(openApp(ctx, cid))
       .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
@@ -288,13 +292,24 @@ object ChatNotifier {
         b.addAction(NotificationCompat.Action.Builder(IconCompat.createWithResource(ctx, smallIcon(ctx)), w.message, openChat(ctx, cid, null, 2_000_000)).build())
       }
     }
-    clearCall(ctx, cid)   // the ring is over
+    clearCall(ctx, cid, reason = "missed")   // the ring is over
     // Its own slot: "call_ended" clears the ringing notification only, never the missed-call notice (WhatsApp keeps it).
     post(ctx, "missed-$cid", CALL_ID, b)
   }
 
   /** A ringing call while the app is closed: full screen on a locked phone, Answer and Decline (CallStyle on Android 12+). */
+  /** A call rings: handed to Android's Telecom (Bluetooth, car, phone calls on hold), which then asks for the ring notice
+   *  (TamtimCallService). Without Telecom (Android 7, or refused) the notice is shown straight away, as before. */
   private fun incomingCall(ctx: Context, cid: Int, d: Map<String, String>) {
+    val ring = android.os.Bundle().apply { d.forEach { (k, v) -> putString(k, v) } }
+    if (!CallSystem.incoming(ctx, cid, d["senderName"] ?: d["title"] ?: "Tamtim", ring)) ringNotice(ctx, cid, d)
+  }
+
+  /** Answer on the ring: the app opens on the chat and answers. */
+  fun answerIntent(ctx: Context, cid: Int): PendingIntent = openChat(ctx, cid, "call")
+
+  /** The full-screen ring, WhatsApp's: name, photo, Answer and Decline. */
+  fun ringNotice(ctx: Context, cid: Int, d: Map<String, String>) {
     val w = words(ctx)
     val name = d["senderName"] ?: d["title"] ?: "Tamtim"
     val key = d["senderId"]?.let { "u$it" } ?: "n$name"
@@ -336,7 +351,11 @@ object ChatNotifier {
     return true
   }
 
-  fun clearCall(ctx: Context, cid: Int) = nm(ctx).cancel("call-$cid", CALL_ID)
+  /** The ring notice goes; with endCall the call Telecom holds for it ends too (declined, missed, or over elsewhere). */
+  fun clearCall(ctx: Context, cid: Int, endCall: Boolean = true, reason: String = "remote") {
+    nm(ctx).cancel("call-$cid", CALL_ID)
+    if (endCall) CallSystem.end(cid, reason)
+  }
 
   // ---- pieces ----------------------------------------------------------------------------------------------------------
 

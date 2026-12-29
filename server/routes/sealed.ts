@@ -71,15 +71,25 @@ app.post('/api/circles/:id/sealed', async c => {
     if (ci.kind !== 'circle' || !ci.agent_active) return c.json({ error: 'agent_required' }, 409);
   }
 
+  // How many different members must confirm in the chat that it happened (event and after-death letters). Left out: the automatic rule.
+  let confirmations: number | null = null;
+  if (trigger !== 'date' && b.confirmations !== undefined && b.confirmations !== null && b.confirmations !== '') {
+    const n = Number(b.confirmations);
+    if (!Number.isInteger(n) || n < 1 || n > 5) return c.json({ error: 'invalid_value' }, 400);
+    const others = one('SELECT COUNT(*) AS n FROM circle_members WHERE circle_id = ? AND user_id != ?', a.circleId, a.user.id)!.n as number;
+    if (n > others) return c.json({ error: 'confirmations_exceed_members', max: others }, 400);   // it could never open
+    confirmations = n;
+  }
+
   let recipient: number | null = null;
   if (b.recipientId !== undefined && b.recipientId !== null && b.recipientId !== '') {
     recipient = Number(b.recipientId);
     if (trigger !== 'date' || !Number.isInteger(recipient) || recipient === a.user.id || !membership(a.circleId, recipient)) return c.json({ error: 'not_found' }, 404);
   }
   const ids = unlocks.map(unlockAt => Number(run(
-    `INSERT INTO sealed_messages (circle_id, author_id, recipient_id, trigger, occasion, kind, body, blob_hash, mime, name, duration_ms, unlock_at, yearly)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    a.circleId, a.user.id, recipient, trigger, occasion, kind, body, media?.hash ?? null, media?.mime ?? null, media?.name ?? null, media?.durationMs ?? null, unlockAt, yearly && unlocks.length === 1 ? 1 : 0).lastInsertRowid));
+    `INSERT INTO sealed_messages (circle_id, author_id, recipient_id, trigger, occasion, kind, body, blob_hash, mime, name, duration_ms, unlock_at, yearly, confirmations)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    a.circleId, a.user.id, recipient, trigger, occasion, kind, body, media?.hash ?? null, media?.mime ?? null, media?.name ?? null, media?.durationMs ?? null, unlockAt, yearly && unlocks.length === 1 ? 1 : 0, confirmations).lastInsertRowid));
   return c.json({ id: ids[0], ids }, 201);
 });
 // Your own sealed messages in this circle (only you can read them before they open).

@@ -120,22 +120,40 @@ export function collectSealedEvidence(circleId: number, messageId: number, userI
   for (const [scope, ref] of touched) evaluateSealedEvidence(circleId, scope, ref);
 }
 /** How much evidence stands for this person's death / this occasion, and what the rules require for this circle. */
+/** What one letter needs before the agent starts its waiting period: the number its writer chose (that many different members,
+ *  each saying it in the chat), else the earlier automatic rule. */
+function needOf(confirmations: number | null | undefined, others: number) {
+  return confirmations ? { messages: confirmations, members: confirmations } : { messages: MIN_MESSAGES, members: requiredMembers(others) };
+}
+const sealedLetters = (circleId: number, scope: 'death' | 'event', ref: number) => (scope === 'death'
+  ? all("SELECT id, confirmations FROM sealed_messages WHERE circle_id = ? AND author_id = ? AND trigger = 'death' AND status = 'sealed' AND recipient_id IS NULL", circleId, ref)
+  : all("SELECT id, confirmations FROM sealed_messages WHERE id = ? AND status = 'sealed'", ref)) as Array<{ id: number; confirmations: number | null }>;
+const subjectOf = (scope: 'death' | 'event', ref: number) => scope === 'death' ? ref : (one('SELECT author_id FROM sealed_messages WHERE id = ?', ref)?.author_id as number | undefined) ?? 0;
+const othersIn = (circleId: number, subject: number) => one('SELECT COUNT(*) AS n FROM circle_members WHERE circle_id = ? AND user_id != ?', circleId, subject)!.n as number;
+
+/** How much evidence stands for this person's death / this occasion, and what the rules require (the lowest requirement
+ *  among the letters still sealed: each letter can have its own number). */
 export function evidenceFor(circleId: number, scope: 'death' | 'event', ref: number) {
-  const subject = scope === 'death' ? ref : (one('SELECT author_id FROM sealed_messages WHERE id = ?', ref)?.author_id as number | undefined) ?? 0;
+  const subject = subjectOf(scope, ref);
   const rows = all(
     `SELECT e.member_id FROM sealed_evidence e JOIN messages m ON m.id = e.message_id
       WHERE e.scope = ? AND e.ref_id = ? AND e.circle_id = ? AND m.deleted_at IS NULL AND m.created_at >= datetime('now', '-${EVIDENCE_WINDOW_DAYS} days') AND e.member_id != ?`, scope, ref, circleId, subject);
-  const others = one('SELECT COUNT(*) AS n FROM circle_members WHERE circle_id = ? AND user_id != ?', circleId, subject)!.n as number;
-  return { messages: rows.length, members: new Set(rows.map(r => r.member_id)).size, needMessages: MIN_MESSAGES, needMembers: requiredMembers(others) };
+  const others = othersIn(circleId, subject);
+  const need = sealedLetters(circleId, scope, ref).map(l => needOf(l.confirmations, others)).sort((x, y) => x.members - y.members)[0] ?? needOf(null, others);
+  return { messages: rows.length, members: new Set(rows.map(r => r.member_id)).size, needMessages: need.messages, needMembers: need.members };
 }
 function evaluateSealedEvidence(circleId: number, scope: 'death' | 'event', ref: number) {
   const ev = evidenceFor(circleId, scope, ref);
-  if (ev.messages < ev.needMessages || ev.members < ev.needMembers) return;
+  const others = othersIn(circleId, subjectOf(scope, ref));
   const hours = Math.max(0, Math.floor(DEATH_WAIT_HOURS));
-  const r = scope === 'death'
-    ? run(`UPDATE sealed_messages SET status = 'waiting', release_at = datetime('now', '+${hours} hours') WHERE circle_id = ? AND author_id = ? AND trigger = 'death' AND status = 'sealed' AND recipient_id IS NULL`, circleId, ref)
-    : run(`UPDATE sealed_messages SET status = 'waiting', release_at = datetime('now', '+${hours} hours') WHERE id = ? AND status = 'sealed'`, ref);
-  if (!Number(r.changes)) return;
+  let started = 0;
+  // Each letter has its own requirement: the ones whose number is reached start their waiting period, the others wait for more.
+  for (const l of sealedLetters(circleId, scope, ref)) {
+    const need = needOf(l.confirmations, others);
+    if (ev.messages < need.messages || ev.members < need.members) continue;
+    started += Number(run(`UPDATE sealed_messages SET status = 'waiting', release_at = datetime('now', '+${hours} hours') WHERE id = ? AND status = 'sealed'`, l.id).changes);
+  }
+  if (!started) return;
   const wait = hours % 24 === 0 ? { n: hours / 24, u: 'd' } : { n: hours, u: 'h' };
   if (scope === 'death') {
     const who = one('SELECT name FROM users WHERE id = ?', ref)?.name ?? '';

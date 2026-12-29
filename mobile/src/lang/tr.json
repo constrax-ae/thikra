@@ -520,6 +520,7 @@
  "clRinging": "Çalıyor..",
  "clIncoming": "Gelen arama…",
  "clConnecting": "Bağlanıyor…",
+"clReconnecting": "Yeniden bağlanıyor…",
  "clAccept": "Kabul et",
  "clDecline": "Reddet",
  "clEnd": "Bitir",

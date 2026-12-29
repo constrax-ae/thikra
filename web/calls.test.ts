@@ -154,3 +154,54 @@ test('signal: "on screen" and "typing" go over the call channel for a page witho
   assert.deepEqual(JSON.parse(String(f!.init?.body)), { client, frame: { t: 'typing', circle: 5, on: true, kind: 'text' } });
   s.stop();
 });
+
+import { voiceSdp, readPath } from './src/calls.ts';
+test('voiceSdp: opus gets mono, FEC, DTX and a speech bitrate; other params stay; no opus, no change', () => {
+  const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=0\r\na=rtpmap:0 PCMU/8000\r\n';
+  const out = voiceSdp(sdp);
+  assert.match(out, /a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000\r\n/);
+  assert.equal(out.split('a=fmtp:111').length, 2, 'one fmtp line');
+  const bare = 'v=0\r\na=rtpmap:109 opus/48000/2\r\n';
+  assert.match(voiceSdp(bare), /a=rtpmap:109 opus\/48000\/2\r\na=fmtp:109 useinbandfec=1;usedtx=1/);
+  const none = 'v=0\r\na=rtpmap:0 PCMU/8000\r\n';
+  assert.equal(voiceSdp(none), none);
+});
+test('readPath: direct or through the relay (and its transport), with relay bytes, from getStats', () => {
+  const direct = readPath([
+    { id: 'T', type: 'transport', selectedCandidatePairId: 'P' },
+    { id: 'P', type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R', currentRoundTripTime: 0.08, bytesSent: 1000, bytesReceived: 2000 },
+    { id: 'L', type: 'local-candidate', candidateType: 'srflx' }, { id: 'R', type: 'remote-candidate', candidateType: 'host' },
+    { id: 'I', type: 'inbound-rtp', kind: 'audio', packetsLost: 1, packetsReceived: 99, jitter: 0.012 },
+  ]);
+  assert.deepEqual(direct, { path: 'direct', relayBytes: 0, rttMs: 80, jitterMs: 12, lossPct: 1 });
+  const relay = readPath([
+    { id: 'P', type: 'candidate-pair', selected: true, state: 'succeeded', localCandidateId: 'L', remoteCandidateId: 'R', bytesSent: 500, bytesReceived: 700 },
+    { id: 'L', type: 'local-candidate', candidateType: 'relay', relayProtocol: 'tls' }, { id: 'R', type: 'remote-candidate', candidateType: 'srflx' },
+  ]);
+  assert.equal(relay.path, 'relay'); assert.equal(relay.proto, 'tls'); assert.equal(relay.relayBytes, 1200);
+  assert.equal(readPath([]).path, 'none');
+});
+
+test('the microphone has a time limit: a browser that never answers ends the wait, and a late stream is stopped', async t => {
+  const { micWithin } = await import('./src/calls.ts');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let resolve!: (s: any) => void, stopped = 0;
+  const nav = globalThis.navigator as any;
+  const old = nav?.mediaDevices;
+  Object.defineProperty(globalThis, 'navigator', { value: { mediaDevices: { getUserMedia: () => new Promise(r => { resolve = r; }) } }, configurable: true });
+  try {
+    const p = micWithin({ audio: true }, false);
+    t.mock.timers.tick(10_000);
+    await assert.rejects(p, (e: any) => e.name === 'TimeoutError');
+    resolve({ getTracks: () => [{ stop: () => { stopped++; } }] });
+    await new Promise(r => setImmediate(r));
+    assert.equal(stopped, 1, 'the stream that came too late is stopped, so the microphone light goes off');
+    const asked = micWithin({ audio: true }, true);
+    t.mock.timers.tick(10_000);
+    const fine = { getTracks: () => [] };
+    resolve(fine);
+    assert.equal(await asked, fine, 'while the person is being asked, 10 s is not the limit');
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: old ? { ...nav, mediaDevices: old } : nav, configurable: true });
+  }
+});

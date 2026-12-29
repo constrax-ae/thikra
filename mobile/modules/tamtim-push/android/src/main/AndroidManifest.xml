@@ -3,9 +3,16 @@
   <!-- A call in progress keeps the microphone when the app leaves the screen (OngoingCallService). -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Tamtim calls as the system's own calls (TamtimCallService): Bluetooth, car, hold for a phone call. -->
+  <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
   <application>
     <!-- Reply and Mark as read from a notification, without opening the app (as WhatsApp does). -->
     <receiver android:name="family.tamtim.push.ActionReceiver" android:exported="false" />
-    <service android:name="family.tamtim.push.OngoingCallService" android:exported="false" android:foregroundServiceType="microphone" />
+    <service android:name="family.tamtim.push.OngoingCallService" android:exported="false" android:foregroundServiceType="microphone|phoneCall" />
+    <service android:name="family.tamtim.push.TamtimCallService" android:exported="true"
+      android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+      <intent-filter><action android:name="android.telecom.ConnectionService" /></intent-filter>
+    </service>
   </application>
 </manifest>

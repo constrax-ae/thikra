@@ -1,6 +1,13 @@
-// Group voice calls (TAM-09). Voice only, always over Agora: everyone in the call joins one Agora channel named after
-// the call id, with a token from lib/agora.ts. There is no peer-to-peer fallback (a mesh of browsers does not scale),
-// so a group call needs the Agora keys on the server.
+// Group voice calls (TAM-09). Voice only. Two ways, fixed when the call starts (lib/callProvider.ts):
+//   mesh   (calls on WebRTC + Cloudflare TURN): every two people in the call have their own peer-to-peer connection, so
+//          there is no media server and no per-minute cost. Each phone sends its voice once per other person, so a call
+//          holds at most THIKRA_GCALL_MESH_MAX people (default 5). The connections are set up through this server:
+//          POST /api/groupcalls/:id/signal {to, sig} reaches the other person as gcall_sig {call, from, sig}, where sig is
+//          {kind: 'offer'|'answer', sdp} or {kind: 'ice', candidate} or {kind: 'restart'}. Whoever joined later makes the
+//          offer to each person already in the call (by joinedAt in gcall_state; the same instant: the higher user id),
+//          so two people never offer to each other at once.
+//   agora  (the old path, while Agora is still the provider): everyone joins one Agora channel named after the call id,
+//          with a token from lib/agora.ts.
 //
 // This file keeps who is in each call, rings the group's members, and writes the call into the chat when it ends.
 // The ringing goes through the same devices as one-to-one calls (calls.ts toUser: the socket or the HTTP long poll):
@@ -16,12 +23,16 @@ import { photoSql } from './audience.ts';
 import { isFrozen, systemMessage } from './helpers.ts';
 import { suspension } from './admin.ts';
 import { maintenanceNow } from './announce.ts';
-import { agoraConfigured, agoraPass } from './agora.ts';
+import { agoraPass } from './agora.ts';
+import { agoraForCalls } from './callProvider.ts';
 import { canPushRing, inDirectCall, pushRing, reachable, setGroupBusy, setOnAttach, toUser } from './calls.ts';
 import { count } from '../metrics.ts';
+import { rememberCall } from './callQuality.ts';
 
 /** At most this many people in one call at once (WhatsApp's limit for voice). */
 export const MAX_IN_CALL = 32;
+/** A peer-to-peer call: each phone sends its voice to every other person, so it stays small. */
+export const meshMax = () => Math.min(8, Math.max(2, Number(process.env.THIKRA_GCALL_MESH_MAX) || 5));
 const ringMs = () => Math.max(100, Number(process.env.THIKRA_CALL_RING_MS) || 45_000);
 const staleMs = () => Math.max(100, Number(process.env.THIKRA_GCALL_STALE_MS) || 35_000);
 export const CALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
@@ -29,6 +40,8 @@ export const CALL_ID = /^[A-Za-z0-9_-]{8,64}$/;
 interface Person { at: number; seen: number; muted: boolean }
 interface GCall {
   id: string; circle: number; starter: number; startedAt: number;
+  /** How the voice goes, fixed for the whole call (see the top of this file). */
+  mode: 'mesh' | 'agora';
   /** The audio key (32 hex), handed to each person who joins; Agora encrypts the voice with it. */
   key: string;
   joined: Map<number, Person>;
@@ -68,9 +81,11 @@ export function stateOf(c: GCall, viewer: number) {
     id: c.id, circle: c.circle, title: titleOf(c.circle), ...lookOf(c.circle), starter: c.starter, startedAt: new Date(c.startedAt).toISOString(),
     participants: ids.map(id => ({ id, name: (byId.get(id)?.name as string) ?? '', avatarAt: (byId.get(id)?.avatarAt as string | null) ?? null, muted: c.joined.get(id)!.muted, joinedAt: new Date(c.joined.get(id)!.at).toISOString() })),
     ringing: [...c.ringing.keys()],
-    max: MAX_IN_CALL,
+    max: maxOf(c),
+    mode: c.mode,
   };
 }
+const maxOf = (c: GCall) => (c.mode === 'mesh' ? meshMax() : MAX_IN_CALL);
 const tellAll = (c: GCall) => { for (const u of c.joined.keys()) toUser(u, { t: 'gcall_state', call: stateOf(c, u) }); };
 
 // Rings stopped for someone rung by push: told to their phone when it wakes and connects, so CallKit stops ringing
@@ -182,7 +197,8 @@ function enter(c: GCall, u: number) {
   inGroup.set(u, c);
   const e = c.everyone.get(u) ?? { secs: 0, joined: false, declined: false };
   e.joined = true; e.declined = false; c.everyone.set(u, e);
-  return { call: stateOf(c, u), key: c.key, agora: agoraPass(c.id, u) };
+  rememberCall(c.id, [u]);
+  return { call: stateOf(c, u), key: c.key, mode: c.mode, agora: c.mode === 'agora' ? agoraPass(c.id, u) : null };
 }
 
 /** Start a call in a group or family chat, or join the one already going on there. */
@@ -191,14 +207,13 @@ export function startGroupCall(u: number, circle: number, id: string) {
   const kind = kindOf(circle);
   if (!kind || !membership(circle, u)) return fail('not_found', 404);
   if (kind === 'direct') return fail('not_a_group');
-  if (!agoraConfigured()) return fail('agora_off', 503);
   if (maintenanceNow()) return fail('maintenance', 503);
   if (isFrozen(circle)) return fail('frozen');
   const going = byCircle.get(circle);
   if (going) return joinGroupCall(u, going.id);
   if (inGroup.has(u) || inDirectCall(u)) return fail('in_call');
   if (calls.has(id)) return fail('invalid_request', 400);
-  const c: GCall = { id, circle, starter: u, startedAt: Date.now(), key: randomBytes(16).toString('hex'), joined: new Map(), ringing: new Map(), everyone: new Map(), rings: new Map(), pushed: new Set() };
+  const c: GCall = { id, circle, starter: u, mode: agoraForCalls() ? 'agora' : 'mesh', startedAt: Date.now(), key: randomBytes(16).toString('hex'), joined: new Map(), ringing: new Map(), everyone: new Map(), rings: new Map(), pushed: new Set() };
   calls.set(id, c); byCircle.set(circle, c);
   const out = enter(c, u);
   ring(c, u, membersOf(circle).filter(x => x !== u));
@@ -212,9 +227,9 @@ export function startGroupCall(u: number, circle: number, id: string) {
 export function joinGroupCall(u: number, id: string) {
   const c = calls.get(id);
   if (!c || !membership(c.circle, u)) return fail('not_found', 404);
-  if (c.joined.has(u)) { c.joined.get(u)!.seen = Date.now(); return { call: stateOf(c, u), key: c.key, agora: agoraPass(c.id, u) }; }
+  if (c.joined.has(u)) { c.joined.get(u)!.seen = Date.now(); return { call: stateOf(c, u), key: c.key, mode: c.mode, agora: c.mode === 'agora' ? agoraPass(c.id, u) : null }; }
   if (inGroup.has(u) || inDirectCall(u)) return fail('in_call');
-  if (c.joined.size >= MAX_IN_CALL) return fail('call_full');
+  if (c.joined.size >= maxOf(c)) return fail('call_full');
   if (isFrozen(c.circle)) return fail('frozen');
   const out = enter(c, u);
   tellAll(c);
@@ -243,7 +258,7 @@ export function ringMore(u: number, id: string, users: unknown) {
   if (!c || !c.joined.has(u)) return fail('not_found', 404);
   if (!Array.isArray(users) || users.length > 64 || !users.every(x => Number.isInteger(x))) return fail('invalid_request', 400);
   const members = new Set(membersOf(c.circle));
-  const room = MAX_IN_CALL - c.joined.size - c.ringing.size;
+  const room = maxOf(c) - c.joined.size - c.ringing.size;
   const rung = ring(c, u, (users as number[]).filter(x => members.has(x) && x !== u).slice(0, Math.max(0, room)));
   clearTimeout(c.lonely);
   tellAll(c);
@@ -270,8 +285,22 @@ export function activeIn(u: number, circle: number) {
 /** A fresh Agora token for someone in the call (they ask before theirs runs out). */
 export function renewPass(u: number, id: string) {
   const c = calls.get(id);
-  if (!c || !c.joined.has(u)) return null;
+  if (!c || !c.joined.has(u) || c.mode !== 'agora') return null;
   return agoraPass(c.id, u);
+}
+
+const SIG_KINDS = new Set(['offer', 'answer', 'ice', 'restart']);
+/** Mesh calls: one person's set-up message (offer, answer, ICE candidate, restart) to another person in the same call. */
+export function relaySignal(u: number, id: string, to: unknown, sig: unknown) {
+  const c = calls.get(id);
+  if (!c || !c.joined.has(u)) return fail('not_found', 404);
+  if (c.mode !== 'mesh') return fail('not_mesh');
+  if (typeof to !== 'number' || !c.joined.has(to) || to === u) return fail('not_in_call', 404);
+  if (!sig || typeof sig !== 'object' || !SIG_KINDS.has(String((sig as { kind?: unknown }).kind))) return fail('invalid_request', 400);
+  if (JSON.stringify(sig).length > 64_000) return fail('invalid_request', 400);
+  c.joined.get(u)!.seen = Date.now();
+  toUser(to, { t: 'gcall_sig', call: c.id, from: u, sig });
+  return { ok: true };
 }
 
 /** Take out the people whose device stopped saying it is there (closed tab, lost network). Run every few seconds. */

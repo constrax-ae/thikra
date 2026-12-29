@@ -25,7 +25,7 @@ import { API_URL } from './config';
 import { live } from './live';
 import { toast } from './feedback';
 import { canTrim, trimVideo } from './videoTrim';
-import { iso, isRtl, locale, t } from './i18n';
+import { alignStart, iso, isRtl, locale, t } from './i18n';
 import { fmtDate } from './fmt';
 import { Icon, type IconName } from './icons';
 import { useSession } from './session';
@@ -198,7 +198,7 @@ export function Updates() {
                   <Icon name="arrow-back" size={23} color={p.ink} />
                 </Pressable>
                 <TextInput autoFocus value={query} onChangeText={setQuery} placeholder={t.stSearch} placeholderTextColor={p.muted} returnKeyType="search"
-                  accessibilityLabel={t.stSearch} style={{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }} />
+                  accessibilityLabel={t.stSearch} style={[{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }, alignStart()]} />
                 {!!query && (
                   <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={6}
                     style={{ width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }}>
@@ -1014,7 +1014,7 @@ function ReplyBar({ status, ownerId, ownerName, meId, liked: likedAtFirst, botto
             onFocus={() => { setFocused(true); onFocus(); }} onBlur={() => { setFocused(false); if (!sending.current) onBlur(); }} returnKeyType="send"
             onSubmitEditing={() => { void send(text); }} selectionColor="#ffffff"
             // Sized by its line height and centred by the pill (48 high, items centred): cursor and "Reply…" on one middle line.
-            style={{ flex: 1, paddingVertical: 0, color: '#fff', fontSize: 17, lineHeight: 22, ...font.regular }} />
+            style={[{ flex: 1, paddingVertical: 0, color: '#fff', fontSize: 17, lineHeight: 22, ...font.regular }, alignStart()]} />
           {/* The reactions live inside the box, and step aside while it is being typed in. */}
           {!focused && !typing && QUICK.map(e => (
             <Pressable key={e} onPress={() => react(e)} disabled={busy} accessibilityRole="button" accessibilityLabel={e} hitSlop={3}

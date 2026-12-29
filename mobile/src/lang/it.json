@@ -520,6 +520,7 @@
  "clRinging": "Sta squillando…",
  "clIncoming": "Chiamata in arrivo…",
  "clConnecting": "Connessione…",
+"clReconnecting": "Riconnessione…",
  "clAccept": "Accetta",
  "clDecline": "Rifiuta",
  "clEnd": "Termina",

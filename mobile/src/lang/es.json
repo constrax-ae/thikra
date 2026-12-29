@@ -520,6 +520,7 @@
  "clRinging": "Sonando…",
  "clIncoming": "Llamada entrante…",
  "clConnecting": "Conectando…",
+"clReconnecting": "Reconectando…",
  "clAccept": "Aceptar",
  "clDecline": "Rechazar",
  "clEnd": "Finalizar",

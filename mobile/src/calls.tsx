@@ -26,6 +26,7 @@ import { CallDoodle } from './Wallpaper';
 import { Voip } from '../modules/tamtim-voip';
 import { AudioModule } from 'expo-audio';
 import { agoraIn, agoraOn, joinAgora, newAgoraKey, withAgora, type AgoraSession } from './agoraCall';
+import { fetchIce, keepIceFresh, measure, newMeter, openMic, pcConfig, reportCall, voiceSdp, type IceConfig } from './rtc';
 import { groupBusy, groupKitAnswer, groupKitEnd, isGroupKitCall, noteGroupKitCall, onGroupEvent } from './groupCalls';
 
 // ---- the native parts, if this build has them ------------------------------------------------------------------------
@@ -48,8 +49,9 @@ interface CallState {
   /** Over without being answered, on my side: Cancel / Call again, as WhatsApp asks. */ redial: boolean;
   /** Ringing on CallKit's screen (the app was woken by a VoIP push): CallKit shows it, not our banner. */ viaCallKit: boolean;
   /** How long the call lasted, once it is over (ms; null if it never connected). */ lasted?: number | null;
+  /** The network changed or dropped under the call: a new path is being found ("Reconnecting…"). */ reconnecting: boolean;
 }
-const IDLE: CallState = { phase: 'idle', call: null, circle: null, peer: null, since: null, muted: false, speaker: false, note: null, outgoing: false, minimized: false, redial: false, viaCallKit: false };
+const IDLE: CallState = { phase: 'idle', call: null, circle: null, peer: null, since: null, muted: false, speaker: false, note: null, outgoing: false, minimized: false, redial: false, viaCallKit: false, reconnecting: false };
 let state: CallState = IDLE;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<CallState>) => { state = { ...state, ...patch }; listeners.forEach(l => l()); };
@@ -160,15 +162,82 @@ function preJoin(call: string, key: string, listen: boolean) {
   early = { call, sess: joinAgora(call, key, agoraHandlers(call), {}, { listen }).catch(e => { if (__DEV__) console.log('[call] early Agora join failed', e); return null; }) };
 }
 /** The servers for the direct connection, asked for as the call starts or rings, not after the answer. */
-type Ice = { iceServers: Array<{ urls: string[]; username?: string; credential?: string }> } | null;
+type Ice = IceConfig | null;
 let icePre: Promise<Ice> | null = null;
-const ice = () => (icePre ??= api<NonNullable<Ice>>('/calls/ice').catch(() => null));
+const ice = () => (icePre ??= fetchIce());
+/** The server still sends calls through Agora (it says which with the servers). Once it does not, no Agora channel is joined at all. */
+const agoraWanted = async () => (await agoraOn()) && (await ice())?.provider !== 'webrtc';
+/** This call's numbers for the report sent at its end (rtc.ts), and what keeps them and the relay's credentials current. */
+let meter = newMeter();
+let iceTtl: number | undefined;
+let sampleTimer: ReturnType<typeof setInterval> | undefined;
+let stopFresh: (() => void) | undefined;
+/** The call was up and its path could not be found again. */
+let lost = false;
 /** The caller offered Agora without opening WebRTC's microphone: the audio sender waits for a track if the answer says no. */
 let audioSender: { replaceTrack(t: unknown): Promise<void> } | null = null;
 let guardTimer: ReturnType<typeof setTimeout> | undefined;
 /** The call is up (voice is flowing): the timer starts. */
 function connected() {
-  if (state.phase === 'connecting' || state.phase === 'ringing') { incall?.stopRingtone(); clearTimeout(guardTimer); set({ phase: 'active', since: Date.now() }); }
+  if (state.phase === 'connecting' || state.phase === 'ringing') {
+    incall?.stopRingtone(); clearTimeout(guardTimer); set({ phase: 'active', since: Date.now() });
+    if (!meter.connectedAt) meter.connectedAt = Date.now();
+    if (!viaAgora) {
+      void measure(meter, pc);
+      clearInterval(sampleTimer); sampleTimer = setInterval(() => { void measure(meter, pc); }, 5000);
+      stopFresh?.(); stopFresh = keepIceFresh(() => (pc ? [pc] : []), iceTtl);
+    }
+  }
+}
+
+// ---- the network changed under the call: find a new path (ICE restart) -------------------------------------------------
+// The caller makes the new offer (call_reoffer) and the other side answers it (call_reanswer); the side that was called
+// asks for one (call_restart). Up to 3 tries in 20 s, with "Reconnecting…" on the screen; then the call is given up.
+let rc: { tries: number; retry?: ReturnType<typeof setTimeout>; giveUp?: ReturnType<typeof setTimeout> } | null = null;
+let softTimer: ReturnType<typeof setTimeout> | undefined;
+const pathUp = (p: { iceConnectionState: string }) => p.iceConnectionState === 'connected' || p.iceConnectionState === 'completed';
+function reconnected() {
+  if (!rc) return;
+  clearTimeout(rc.retry); clearTimeout(rc.giveUp); rc = null;
+  meter.reconnectsOk++;
+  if (__DEV__) console.log('[call] reconnected');
+  set({ reconnecting: false });
+}
+function stopReconnect() { clearTimeout(softTimer); if (rc) { clearTimeout(rc.retry); clearTimeout(rc.giveUp); rc = null; } }
+function beginReconnect(call: string) {
+  if (rc || viaAgora || state.call !== call || state.phase !== 'active') return;
+  meter.reconnects++;
+  rc = { tries: 0 };
+  if (__DEV__) console.log('[call] reconnecting');
+  set({ reconnecting: true });
+  rc.giveUp = setTimeout(() => { if (rc && state.call === call) { lost = true; hangUp('failed'); } }, 20_000);
+  void tryRestart(call);
+}
+async function tryRestart(call: string) {
+  const p = pc;
+  if (!rc || !p || state.call !== call || rc.tries >= 3) return;   // after the third try the 20 s limit ends it
+  rc.tries++;
+  clearTimeout(rc.retry);
+  rc.retry = setTimeout(() => { void tryRestart(call); }, 6000);
+  if (!state.outgoing) { void sendFrame({ t: 'call_restart', call }); return; }
+  try {
+    (p as any).restartIce?.();
+    const offer = await p.createOffer({ iceRestart: true });
+    const sdp = voiceSdp(offer.sdp);
+    await p.setLocalDescription({ type: 'offer', sdp } as never);
+    if (pc === p && rc) await sendFrame({ t: 'call_reoffer', call, sdp });
+  } catch { /* closed meanwhile, or the next try */ }
+}
+function watchPath(p: InstanceType<RN['RTCPeerConnection']>, call: string) {
+  if (viaAgora || pc !== p || state.call !== call) return;
+  if (pathUp(p)) { clearTimeout(softTimer); reconnected(); return; }
+  if (state.phase !== 'active') return;
+  if (p.iceConnectionState === 'failed') beginReconnect(call);
+  else if (p.iceConnectionState === 'disconnected') {
+    // A short gap often heals by itself: 2 s are waited before a new path is looked for.
+    clearTimeout(softTimer);
+    softTimer = setTimeout(() => { if (pc === p && p.iceConnectionState === 'disconnected') beginReconnect(call); }, 2000);
+  }
 }
 /** A call answered but not up after 25 s is given up on. */
 function guardConnect(call: string) {
@@ -210,19 +279,22 @@ async function connection(call: string) {
   const cfg = await ice();
   icePre = null;   // the relay's credentials are for one call
   if (!cfg) return null;
-  const p = new webrtc.RTCPeerConnection({ iceServers: cfg.iceServers });
+  iceTtl = cfg.ttl;
+  const p = new webrtc.RTCPeerConnection(pcConfig(cfg) as never);
   (p as any).addEventListener('icecandidate', (e: any) => { void sendFrame({ t: 'call_ice', call, candidate: e.candidate ? e.candidate.toJSON?.() ?? e.candidate : null }); });
   (p as any).addEventListener('connectionstatechange', () => {
     if (viaAgora || pc !== p) return;   // over Agora the voice does not depend on this connection
     if (p.connectionState === 'connected') connected();
-    else if (p.connectionState === 'failed') hangUp('failed');
+    else if (p.connectionState === 'failed' && state.phase !== 'active') hangUp('failed');   // never came up; a call that was up reconnects (watchPath)
   });
+  (p as any).addEventListener('iceconnectionstatechange', () => watchPath(p, call));
   return p;
 }
 async function microphone() {
   if (!webrtc) return null;
-  try { return await webrtc.mediaDevices.getUserMedia({ audio: true, video: false }); }
-  catch { toast(t.clMicDenied); return null; }
+  const mic = await openMic();
+  if (!mic) toast(t.clMicDenied);
+  return mic;
 }
 async function flushIce() {
   for (const c of pendingIce.splice(0)) if (c && pc) await pc.addIceCandidate(c as never).catch(() => {});
@@ -237,10 +309,19 @@ function cleanup() {
   void e?.sess.then(s => { try { s?.leave(); } catch { /* gone */ } });
   if (viaAgora) { try { Voip?.setAgora(false); } catch { /* not on this build */ } }
   agora = null; agoraKey = ''; viaAgora = false; audioSender = null; clearTimeout(guardTimer);
+  stopReconnect(); clearInterval(sampleTimer); sampleTimer = undefined; stopFresh?.(); stopFresh = undefined;
+  meter = newMeter(); lost = false; iceTtl = undefined;
   incall?.stopRingtone(); incall?.setKeepScreenOn(false); incall?.stop();
 }
 /** The call is over: the screen says why for a moment, then goes. */
 function finish(reason?: string) {
+  // An answered call is reported once: how it connected and how it went (the last reading is taken before the connection closes).
+  if (state.call && meter.answeredAt) {
+    const m = meter, call = state.call, over = viaAgora, secs = state.since ? (Date.now() - state.since) / 1000 : 0;
+    const outcome = !m.connectedAt ? 'failed' as const : lost || reason === 'failed' ? 'dropped' as const : 'ok' as const;
+    const last = over ? Promise.resolve(null) : Promise.race([measure(m, pc), new Promise(res => setTimeout(res, 700))]).catch(() => null);
+    void last.then(() => reportCall({ call, group: false, meter: m, agora: over, secs, outcome }));
+  }
   cleanup();
   const note = reason === 'busy' || reason === 'in_call' ? t.clBusy : reason === 'timeout' ? t.clNoAnswer : reason === 'offline' ? t.clOffline
     : reason === 'declined' || reason === 'decline' ? t.clDeclined : reason === 'failed' ? t.clFailed : reason === 'blocked' || reason === 'not_allowed' ? t.clFailed : t.clEnded;
@@ -267,7 +348,7 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   set({ ...IDLE, phase: 'calling', call, circle, peer, outgoing: true });
   // Over Agora, Agora opens the microphone; WebRTC's is opened only if the answer turns Agora down.
   void ice();   // asked for alongside the steps below
-  const key = (await agoraOn()) ? newAgoraKey() : '';
+  const key = (await agoraWanted()) ? newAgoraKey() : '';
   const mic = key ? null : await microphone();
   if (key ? !(await micAllowed()) : !mic) { finish(); return; }
   const p = await connection(call);
@@ -279,8 +360,9 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   // No ringback yet: "Calling…" is silent, as in WhatsApp, until the server says a phone of theirs is ringing (call_ringing).
   incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
   const offer = await p.createOffer({});
-  await p.setLocalDescription(offer);
-  offerSdp = key ? withAgora(offer.sdp ?? '', key) : offer.sdp ?? '';
+  const sdp = voiceSdp(offer.sdp);   // Opus for speech: one channel, repair of lost packets, silence not sent
+  await p.setLocalDescription({ type: 'offer', sdp } as never);
+  offerSdp = key ? withAgora(sdp, key) : sdp;
   if (current().call !== call) return;
   await sendFrame({ t: 'call_offer', call, circle, sdp: offerSdp });
   // In the channel while it rings (nothing is sent yet): when they answer, the voice is there at once.
@@ -305,7 +387,7 @@ export async function acceptCall() {
   set({ phase: 'connecting' });
   // The caller supports Agora and so does this phone and the server: the voice goes through Agora (the answer says so).
   const offered = agoraIn(offerSdp);
-  const key = offered && offered !== '1' && await agoraOn() ? offered : '';
+  const key = offered && offered !== '1' && await agoraWanted() ? offered : '';
   const mic = key ? null : await microphone();
   if (key ? !(await micAllowed()) : !mic) { void sendFrame({ t: 'call_end', call, reason: 'decline' }); finish(); return; }
   const p = await connection(call);
@@ -318,19 +400,20 @@ export async function acceptCall() {
   incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
   // The caller can hang up (or the ring can run out) at any of these steps: the connection is then closed under them and
   // each would throw "called when PeerConnection is closed". That is the call ending, not an error to show.
-  let ans: Awaited<ReturnType<typeof p.createAnswer>>;
+  let ansSdp = '';
   try {
     await p.setRemoteDescription({ type: 'offer', sdp: offerSdp } as never);
     remoteSet = true;
     await flushIce();
-    ans = await p.createAnswer();
-    await p.setLocalDescription(ans);
+    ansSdp = voiceSdp((await p.createAnswer()).sdp);
+    await p.setLocalDescription({ type: 'answer', sdp: ansSdp } as never);
   } catch {
     if (current().call === call && current().phase === 'connecting') { void sendFrame({ t: 'call_end', call }); finish('failed'); }
     return;
   }
   if (current().call !== call) return;
-  await sendFrame({ t: 'call_answer', call, sdp: key ? withAgora(ans.sdp ?? '', '1') : ans.sdp ?? '' });
+  meter.answeredAt = Date.now();
+  await sendFrame({ t: 'call_answer', call, sdp: key ? withAgora(ansSdp, '1') : ansSdp });
   guardConnect(call);
 }
 export function declineCall() {
@@ -372,7 +455,7 @@ async function onEvent(e: Record<string, any>) {
     void ice();
     const offered = agoraIn(offerSdp);
     // (iPhone only: there Agora can be told to leave the ringing sound alone; on Android joining could quieten the ringtone.)
-    if (Platform.OS === 'ios' && offered && offered !== '1') { const call = String(e.call); void agoraOn().then(on => { if (on && state.call === call && state.phase === 'incoming') preJoin(call, offered, false); }); }
+    if (Platform.OS === 'ios' && offered && offered !== '1') { const call = String(e.call); void agoraWanted().then(on => { if (on && state.call === call && state.phase === 'incoming') preJoin(call, offered, false); }); }
     else if (kitAnswered.has(e.call) || Voip?.getCalls().some(c => c.call === e.call && c.answered)) { kitAnswered.delete(e.call); void acceptCall(); }
     return;
   }
@@ -384,6 +467,7 @@ async function onEvent(e: Record<string, any>) {
   if (e.t === 'call_answer' && (state.phase === 'ringing' || state.phase === 'calling') && pc) {
     const p = pc, call = state.call!;
     set({ phase: 'connecting' });
+    meter.answeredAt = Date.now();
     incall?.stopRingback();
     guardConnect(call);
     const useAgora = !!agoraKey && agoraIn(e.sdp) === '1';
@@ -407,6 +491,25 @@ async function onEvent(e: Record<string, any>) {
     if (pc && remoteSet) { if (e.candidate) await pc.addIceCandidate(e.candidate).catch(() => {}); } else pendingIce.push(e.candidate);
     return;
   }
+  // Reconnecting an answered call: the caller's new offer, the answer to it, and the other side asking for one.
+  if (e.t === 'call_reoffer' && pc && !state.outgoing && typeof e.sdp === 'string') {
+    const p = pc, call = state.call!;
+    try {
+      await p.setRemoteDescription({ type: 'offer', sdp: e.sdp } as never);
+      const sdp = voiceSdp((await p.createAnswer()).sdp);
+      await p.setLocalDescription({ type: 'answer', sdp } as never);
+      if (pc === p) await sendFrame({ t: 'call_reanswer', call, sdp });
+    } catch { /* closed meanwhile, or the caller's next try */ }
+    return;
+  }
+  if (e.t === 'call_reanswer' && pc && state.outgoing && typeof e.sdp === 'string') {
+    const p = pc;
+    if ((p as any).signalingState === 'have-local-offer') await p.setRemoteDescription({ type: 'answer', sdp: e.sdp } as never).catch(() => {});
+    // This side's own path may never have gone down (the other side asked): it is up again once the new answer is in.
+    setTimeout(() => { if (pc === p && rc && pathUp(p)) reconnected(); }, 2500);
+    return;
+  }
+  if (e.t === 'call_restart') { if (state.outgoing && state.phase === 'active' && pc && !viaAgora) { if (rc) void tryRestart(state.call!); else beginReconnect(state.call!); } return; }
   if (e.t === 'call_taken') { if (state.phase === 'incoming') { incall?.stopRingtone(); cleanup(); set(IDLE); } return; }
   if (e.t === 'call_end') { if (state.phase !== 'idle') finish(e.reason); }
 }
@@ -504,9 +607,10 @@ export function IncomingScreen({ title, sub, onAccept, onDecline, onMessage, onR
         </View>
         <View style={{ flex: 1 }} />
         <View style={{ gap: 26 }}>
-          <View style={{ flexDirection: 'row', justifyContent: onRemind ? 'space-between' : 'flex-start', paddingHorizontal: 10 }}>
-            <IosBtn icon="message-fill" label={t.clMessage} onPress={onMessage} size={56} />
+          {/* As on the iPhone's own screen: Remind Me above Decline, Message above Accept (alone, it stays above Accept). */}
+          <View style={{ flexDirection: 'row', justifyContent: onRemind ? 'space-between' : 'flex-end', paddingHorizontal: 10 }}>
             {!!onRemind && <IosBtn icon="alarm" label={t.clRemindMe} onPress={onRemind} size={56} />}
+            <IosBtn icon="message-fill" label={t.clMessage} onPress={onMessage} size={56} />
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 10 }}>
             <IosBtn icon="x-bold" label={t.clDecline} onPress={onDecline} color={IOS_RED} size={78} />
@@ -542,6 +646,7 @@ export function CallScreen() {
   const soon = (what: string) => () => toast(what);
   const connected = c.phase === 'active';
   const status = c.phase === 'calling' ? t.clCalling : c.phase === 'ringing' ? t.clRinging : c.phase === 'connecting' ? t.clConnecting
+    : connected && c.reconnecting ? t.clReconnecting
     : connected && c.since ? clock(Date.now() - c.since)
     : c.phase === 'ended' && c.lasted ? `${c.note ?? t.clEnded} · ${clock(c.lasted)}` : c.note ?? t.clEnded;
   const over = c.phase === 'ended';
@@ -663,7 +768,7 @@ function CallPill() {
   const c = useCall();
   const inset = useScreenInsets();
   useTick(c.phase === 'active');
-  const label = c.phase === 'active' && c.since ? clock(Date.now() - c.since) : c.phase === 'ringing' ? t.clRinging : t.clCalling;
+  const label = c.phase === 'active' && c.reconnecting ? t.clReconnecting : c.phase === 'active' && c.since ? clock(Date.now() - c.since) : c.phase === 'ringing' ? t.clRinging : t.clCalling;
   return (
     <Reanimated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} pointerEvents="box-none" style={{ position: 'absolute', top: inset.top + 2, left: 0, right: 0, alignItems: 'center', zIndex: 1000 }}>
       <Pressable onPress={() => minimizeCall(false)} accessibilityRole="button" accessibilityLabel={`${t.clReturn}, ${label}`}

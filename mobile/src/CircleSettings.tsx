@@ -11,7 +11,7 @@ import { useEncryptedImage } from './media';
 import { api, type Chat, type CircleDetail } from './api';
 import { API_URL } from './config';
 import { askConfirm } from './feedback';
-import { iso, locale, ltr, t } from './i18n';
+import { alignStart, iso, locale, ltr, t } from './i18n';
 import { Icon } from './icons';
 import { Avatar, Button, IconButton, Muted, Sheet, SheetRow, Txt } from './ui';
 import { elevation, radius, space, usePalette } from './theme';
@@ -188,7 +188,7 @@ export function DeleteCircleSheet({ open, name, group, onClose, onDelete }: { op
       <Muted style={{ lineHeight: 20 }}>{group ? t.deleteGroupWarn : t.deleteCircleWarn}</Muted>
       <Txt weight="heavy" style={{ marginTop: space.sm }}>{name}</Txt>
       <TextInput value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false} accessibilityLabel={name} placeholder={name} placeholderTextColor={p.muted}
-        style={{ height: 50, borderWidth: 1, borderColor: ok ? p.danger : p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, color: p.ink, backgroundColor: p.fill, marginTop: space.sm }} />
+        style={[{ height: 50, borderWidth: 1, borderColor: ok ? p.danger : p.line, borderRadius: radius.md + 2, paddingHorizontal: space.md, fontSize: 16, color: p.ink, backgroundColor: p.fill, marginTop: space.sm }, alignStart()]} />
       {!!error && <Txt size="small" color="danger" style={{ marginTop: space.xs }}>{error}</Txt>}
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
         <Button label={t.cancel} kind="ghost" onPress={onClose} disabled={busy} style={{ flex: 1 }} />

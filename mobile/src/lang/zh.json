@@ -520,6 +520,7 @@
  "clRinging": "响铃中..",
  "clIncoming": "来电…",
  "clConnecting": "连接中…",
+"clReconnecting": "正在重新连接…",
  "clAccept": "接听",
  "clDecline": "拒绝",
  "clEnd": "结束",

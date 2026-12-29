@@ -2,7 +2,9 @@
 // open is rung; whoever answers is in; anyone can still join from the chat while it goes on; it ends when the last one leaves.
 // The server keeps the call (server/lib/groupCalls.ts): start / join / leave / decline / ring more / "still here" every 10 s.
 // Ringing and who is in the call come on the same events channel as 1:1 calls (calls.tsx passes gcall_* events here).
-// The voice goes only over Agora: channel = call id, uid = user id, AES-128-GCM2 with the key the server hands out.
+// The voice: the server says which way with the call (mode). 'mesh' (WebRTC): every two people in the call have their own
+// phone-to-phone connection, set up through POST /api/groupcalls/:id/signal and gcall_sig events; up to call.max people.
+// 'agora' (the old path, while the server still uses it): channel = call id, uid = user id, AES-128-GCM2 with the server's key.
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Modal, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -11,7 +13,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AudioModule } from 'expo-audio';
 import { Text } from './Text';
-import { api, ApiError, avatarSource, type CircleDetail } from './api';
+import { api, ApiError, avatarSource, type CircleDetail, type Me } from './api';
 import { t } from './i18n';
 import { Icon } from './icons';
 import { Avatar } from './ui';
@@ -19,7 +21,8 @@ import { font } from './theme';
 import { toast } from './feedback';
 import { useScreenInsets } from './StatusExtras';
 import { CallDoodle } from './Wallpaper';
-import { agoraOn, joinAgora, type AgoraSession, type Pass } from './agoraCall';
+import { joinAgora, type AgoraSession, type Pass } from './agoraCall';
+import { fetchIce, keepIceFresh, measure, newMeter, openMic, pcConfig, reportCall, voiceSdp, webrtc, type IceConfig, type PC, type Stream } from './rtc';
 import { Voip, type VoipCall } from '../modules/tamtim-voip';
 import { GREEN, RED, IncomingBanner, IncomingScreen, RoundBtn, TopBtn, callBusy, clock, useTick } from './calls';
 
@@ -30,7 +33,7 @@ try { incall = (require('react-native-incall-manager') as { default: ICM }).defa
 // ---- what the server says about a call ---------------------------------------------------------------------------------
 interface ServerPerson { id: number; name: string; avatarAt: string | null; muted: boolean; joinedAt: string }
 interface ServerCall { id: string; circle: number; title: string; kind?: string; photo?: number | null; starter: number; startedAt: string; participants: ServerPerson[]; ringing: number[]; max: number }
-interface Joined { call: ServerCall; key: string; agora: Pass }
+interface Joined { call: ServerCall; key: string; mode?: 'mesh' | 'agora'; agora: Pass | null }
 
 // ---- the call's state, for the screen ------------------------------------------------------------------------------------
 export interface GPerson { id: number; name: string; avatarAt: string | null; muted: boolean }
@@ -41,9 +44,10 @@ interface GState {
   /** Who is in the call, and who is still being rung (ids). */ people: GPerson[]; ringing: number[];
   since: number | null; muted: boolean; speaker: boolean; minimized: boolean; note: string | null;
   /** Talking now (user ids), for the green rings. */ talking: number[];
+  /** The network changed under the call: a connection to someone is being found again. */ reconnecting: boolean;
   /** The chat's members, for the "Ringing…" tiles and Add to call. */ names: Record<number, { name: string; avatarAt: string | null }>;
 }
-const IDLE: GState = { phase: 'idle', call: null, circle: null, title: '', from: null, people: [], ringing: [], since: null, muted: false, speaker: false, minimized: false, note: null, talking: [], names: {} };
+const IDLE: GState = { phase: 'idle', call: null, circle: null, title: '', from: null, people: [], ringing: [], since: null, muted: false, speaker: false, minimized: false, note: null, talking: [], reconnecting: false, names: {} };
 let g: GState = IDLE;
 /** The call as it is now (it changes while a step waits on the network). */
 const now = (): GState => g;
@@ -87,7 +91,6 @@ const why = (e: unknown) => {
 /** Start a call in this group or family chat (or join the one already going on there). */
 export async function startGroupCall(circle: number, title: string) {
   if (groupBusy() || callBusy()) { toast(t.clInCall); return; }
-  if (!(await agoraOn())) { toast(t.clUnavailable); return; }
   clearTimeout(endTimer);
   set({ ...IDLE, phase: 'joining', circle, title });
   if (!(await micAllowed())) { set(IDLE); return; }
@@ -109,8 +112,10 @@ export async function joinGroupCall(id: string, circle: number, title: string) {
 async function enter(r: Joined) {
   const id = r.call.id;
   if (g.phase !== 'joining') { void api(`/groupcalls/${id}/leave`, { body: {} }).catch(() => {}); return; }   // cancelled meanwhile
+  if (r.mode === 'mesh' || !r.agora) { await enterMesh(r); return; }
   meId = r.agora.uid;
   set({ phase: 'in', call: id, ...fromServer(r.call) });
+  viaAgora = true;
   try { Voip?.setAgora(true); } catch { /* older build */ }
   incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(g.speaker);
   clearTimeout(beatTimer);
@@ -130,6 +135,204 @@ async function enter(r: Joined) {
     if (g.call === id) { toast(t.clFailed); leaveGroupCall(); }
   }
 }
+
+// ---- mesh: one phone-to-phone connection for each other person in the call ---------------------------------------------
+// Who offers: the one who joined later offers to each person already in the call (the same join time: the higher user id),
+// so the two sides never offer at once. The same side offers again when the path between them has to be found again.
+interface MeshPeer {
+  id: number; pc: PC; offerer: boolean; remoteSet: boolean; pending: unknown[];
+  /** Set-up messages for this person are handled one after another. */ chain: Promise<void>;
+  up: boolean; tries: number; soft?: ReturnType<typeof setTimeout>; first?: ReturnType<typeof setTimeout>; retry?: ReturnType<typeof setTimeout>; giveUp?: ReturnType<typeof setTimeout>;
+}
+const peers = new Map<number, MeshPeer>();
+let viaAgora = false;
+let mesh: string | null = null;   // the call this phone is in by mesh
+let mic: Stream | null = null;
+let iceCfg: IceConfig | null = null;
+let meter = newMeter();
+let tried = false;                // a connection to someone was attempted (a call nobody else joined is not reported)
+let statsTimer: ReturnType<typeof setInterval> | undefined;
+let stopFresh: (() => void) | undefined;
+let myId: Promise<number> | null = null;
+const whoAmI = () => (myId ??= api<Me>('/me').then(m => m.id).catch(e => { myId = null; throw e; }));
+/** Set-up messages to one person go out one at a time, in order (an ICE candidate must not overtake its offer). */
+const outbox = new Map<number, Promise<unknown>>();
+const signal = (to: number, sig: Record<string, unknown>) => {
+  const id = mesh;
+  if (!id) return;
+  const next = (outbox.get(to) ?? Promise.resolve()).then(() => (mesh === id ? api(`/groupcalls/${id}/signal`, { body: { to, sig } }) : null)).catch(() => { /* they left, or the next try */ });
+  outbox.set(to, next);
+};
+/** ICE candidates that came before their offer (by person), and messages that came while this phone was still joining. */
+const earlyIce = new Map<number, unknown[]>();
+let waiting: Array<{ from: number; sig: any }> = [];
+/** People whose connection was given up after 3 tries: they stay out until they leave the call and join again. */
+const gaveUp = new Set<number>();
+const pathUp = (p: PC) => p.iceConnectionState === 'connected' || p.iceConnectionState === 'completed';
+const showReconnecting = () => { const on = [...peers.values()].some(p => p.giveUp !== undefined); if (on !== g.reconnecting) set({ reconnecting: on }); };
+
+async function enterMesh(r: Joined) {
+  const id = r.call.id;
+  if (!webrtc) { void api(`/groupcalls/${id}/leave`, { body: {} }).catch(() => {}); toast(t.clUnavailable); set(IDLE); return; }
+  mesh = id; meter = newMeter(); meter.answeredAt = Date.now(); tried = false;
+  // The call is shown at once; the microphone and the servers open alongside.
+  const [me, stream, cfg] = await Promise.all([whoAmI().catch(() => 0), openMic(), fetchIce()]);
+  if (now().phase !== 'joining' || mesh !== id) { stream?.getTracks().forEach(tr => tr.stop()); void api(`/groupcalls/${id}/leave`, { body: {} }).catch(() => {}); if (mesh === id) mesh = null; return; }
+  if (!me || !stream || !cfg) {
+    stream?.getTracks().forEach(tr => tr.stop()); mesh = null;
+    void api(`/groupcalls/${id}/leave`, { body: {} }).catch(() => {});
+    toast(stream ? t.clFailed : t.clMicDenied); set(IDLE); return;
+  }
+  meId = me; mic = stream; iceCfg = cfg;
+  stream.getAudioTracks().forEach(tr => { tr.enabled = !g.muted; });
+  set({ phase: 'in', call: id, ...fromServer(r.call) });
+  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(g.speaker);
+  clearTimeout(beatTimer);
+  beatTimer = setTimeout(() => { void beatLoop(id); }, BEAT_MS);
+  stopFresh = keepIceFresh(() => [...peers.values()].map(p => p.pc), cfg.ttl);
+  // Who is talking (the green rings) and the call's numbers, read from each connection once a second.
+  statsTimer = setInterval(() => {
+    void Promise.all([...peers.values()].map(async p => ((await measure(meter, p.pc, `${p.id}:`))?.level ?? 0) > 0.04 ? p.id : 0)).then(ids => {
+      const talking = ids.filter(Boolean).sort((a, b) => a - b);
+      if (mesh === id && g.phase === 'in' && talking.join() !== g.talking.join()) set({ talking });
+    });
+  }, 1000);
+  syncMesh(r.call);
+  for (const w of waiting.splice(0)) onSignal(w.from, w.sig);   // what arrived while the microphone was opening
+}
+/** Make the connections match who is in the call: a connection to each new person this phone must offer to, none to those who left. */
+function syncMesh(c: ServerCall) {
+  if (!mesh || c.id !== mesh || !mic || !iceCfg) return;
+  const mine = c.participants.find(p => p.id === meId);
+  if (!mine) return;
+  const here = new Set(c.participants.map(p => p.id));
+  for (const [id, p] of peers) if (!here.has(id)) closePeer(p);
+  for (const id of [...gaveUp]) if (!here.has(id)) gaveUp.delete(id);
+  for (const id of [...earlyIce.keys()]) if (!here.has(id)) earlyIce.delete(id);
+  for (const o of c.participants) {
+    if (o.id === meId || peers.has(o.id) || gaveUp.has(o.id)) continue;
+    const a = Date.parse(mine.joinedAt), b = Date.parse(o.joinedAt);
+    if (a > b || (a === b && meId > o.id)) { const p = makePeer(o.id, true); if (p) void offerTo(p, false); }   // the others offer to me
+  }
+}
+function makePeer(id: number, offerer: boolean): MeshPeer | null {
+  if (!webrtc || !mic || !iceCfg) return null;
+  const pc = new webrtc.RTCPeerConnection(pcConfig(iceCfg) as never) as PC;
+  const p: MeshPeer = { id, pc, offerer, remoteSet: false, pending: [], chain: Promise.resolve(), up: false, tries: 0 };
+  if (!tried) meter.answeredAt = Date.now();   // set-up time runs from the first connection being made, not from waiting alone
+  peers.set(id, p); tried = true;
+  const stream = mic;
+  stream.getAudioTracks().forEach(tr => pc.addTrack(tr, stream));
+  (pc as any).addEventListener('icecandidate', (e: any) => { if (peers.get(id) === p && e.candidate) signal(id, { kind: 'ice', candidate: e.candidate.toJSON?.() ?? e.candidate }); });
+  (pc as any).addEventListener('iceconnectionstatechange', () => watchPeer(p));
+  return p;
+}
+function closePeer(p: MeshPeer) {
+  clearTimeout(p.soft); clearTimeout(p.first); clearTimeout(p.retry); clearTimeout(p.giveUp); p.giveUp = undefined;
+  if (peers.get(p.id) === p) peers.delete(p.id);
+  outbox.delete(p.id);
+  try { p.pc.close(); } catch { /* gone */ }
+  showReconnecting();
+}
+async function offerTo(p: MeshPeer, restart: boolean) {
+  try {
+    if (restart) (p.pc as any).restartIce?.();
+    const offer = await p.pc.createOffer(restart ? { iceRestart: true } : {});
+    const sdp = voiceSdp(offer.sdp);
+    await p.pc.setLocalDescription({ type: 'offer', sdp } as never);
+    if (peers.get(p.id) === p) signal(p.id, { kind: 'offer', sdp });
+  } catch { /* closed meanwhile, or the next try */ }
+  // A first offer that got lost on the way (or reached them before they were ready) is made again.
+  if (!restart) { clearTimeout(p.first); p.first = setTimeout(() => { if (peers.get(p.id) === p && !p.up && !pathUp(p.pc)) reconnectPeer(p); }, 7000); }
+}
+function watchPeer(p: MeshPeer) {
+  if (peers.get(p.id) !== p) return;
+  if (pathUp(p.pc)) {
+    clearTimeout(p.soft); clearTimeout(p.first);
+    if (!meter.connectedAt) meter.connectedAt = Date.now();
+    if (p.giveUp !== undefined) { clearTimeout(p.retry); clearTimeout(p.giveUp); p.giveUp = undefined; meter.reconnectsOk++; showReconnecting(); }
+    p.up = true; p.tries = 0;
+    return;
+  }
+  const s = p.pc.iceConnectionState;
+  if (s === 'failed') reconnectPeer(p);
+  // A short gap often heals by itself: 2 s are waited before a new path is looked for.
+  else if (s === 'disconnected') { clearTimeout(p.soft); p.soft = setTimeout(() => { if (peers.get(p.id) === p && p.pc.iceConnectionState === 'disconnected') reconnectPeer(p); }, 2000); }
+}
+/** The path to one person is gone: up to 3 tries in 20 s; after that their connection is closed (and made again from new if they are still in the call). */
+function reconnectPeer(p: MeshPeer) {
+  if (p.giveUp !== undefined || peers.get(p.id) !== p) return;
+  if (p.up) meter.reconnects++;
+  p.tries = 0;
+  p.giveUp = setTimeout(() => { p.giveUp = undefined; gaveUp.add(p.id); closePeer(p); }, 20_000);
+  showReconnecting();
+  retryPeer(p);
+}
+function retryPeer(p: MeshPeer) {
+  if (p.giveUp === undefined || peers.get(p.id) !== p || p.tries >= 3) return;
+  p.tries++;
+  clearTimeout(p.retry);
+  p.retry = setTimeout(() => retryPeer(p), 6000);
+  if (p.offerer) void offerTo(p, true); else signal(p.id, { kind: 'restart' });
+}
+/** A set-up message from someone in the call (gcall_sig). */
+function onSignal(from: number, sig: any) {
+  if (!mesh || !from || !sig || typeof sig !== 'object') return;
+  if (!mic || !iceCfg) { if (waiting.length < 200) waiting.push({ from, sig }); return; }   // still joining: handled once the microphone is open
+  if (sig.kind === 'offer' && typeof sig.sdp === 'string') {
+    gaveUp.delete(from);   // they are making the connection again
+    const answer = async (fresh: boolean): Promise<void> => {
+      const p = (!fresh && peers.get(from)) || (() => { const old = peers.get(from); if (old) closePeer(old); return makePeer(from, false); })();
+      if (!p) return;
+      try {
+        await p.pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp } as never);
+        p.remoteSet = true;
+        p.pending.push(...(earlyIce.get(from) ?? [])); earlyIce.delete(from);
+        for (const c of p.pending.splice(0)) await p.pc.addIceCandidate(c as never).catch(() => {});
+        const sdp = voiceSdp((await p.pc.createAnswer()).sdp);
+        await p.pc.setLocalDescription({ type: 'answer', sdp } as never);
+        if (peers.get(from) === p) signal(from, { kind: 'answer', sdp });
+      } catch {
+        // An offer from a connection they made from new does not fit the old one here: answer it on a new one.
+        if (!fresh && mesh) await answer(true);
+      }
+    };
+    const prev = peers.get(from)?.chain ?? Promise.resolve();
+    const next = prev.then(() => answer(false));
+    const p = peers.get(from); if (p) p.chain = next; else void next.then(() => { const q = peers.get(from); if (q) q.chain = Promise.resolve(); });
+    return;
+  }
+  const p = peers.get(from);
+  if (!p) {
+    // A candidate that overtook its offer is kept for the connection the offer will make.
+    if (sig.kind === 'ice' && sig.candidate) { const l = earlyIce.get(from) ?? []; if (l.length < 60) { l.push(sig.candidate); earlyIce.set(from, l); } }
+    return;
+  }
+  if (sig.kind === 'answer' && typeof sig.sdp === 'string') {
+    p.chain = p.chain.then(async () => {
+      if ((p.pc as any).signalingState !== 'have-local-offer') return;
+      await p.pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp } as never).catch(() => {});
+      p.remoteSet = true;
+      for (const c of p.pending.splice(0)) await p.pc.addIceCandidate(c as never).catch(() => {});
+    });
+  } else if (sig.kind === 'ice' && sig.candidate) {
+    if (p.remoteSet) void p.pc.addIceCandidate(sig.candidate).catch(() => {}); else p.pending.push(sig.candidate);
+  } else if (sig.kind === 'restart' && p.offerer) {
+    if (p.giveUp !== undefined) retryPeer(p); else void offerTo(p, true);
+  }
+}
+/** Leave the mesh: every connection closed, the microphone released, and this phone's side of the call reported. */
+function closeMesh() {
+  const id = mesh;
+  if (!id) return;
+  mesh = null;
+  clearInterval(statsTimer); statsTimer = undefined; stopFresh?.(); stopFresh = undefined;
+  if (tried) reportCall({ call: id, group: true, meter, secs: meter.connectedAt ? (Date.now() - meter.connectedAt) / 1000 : 0, outcome: meter.connectedAt ? 'ok' : 'failed' });
+  for (const p of [...peers.values()]) closePeer(p);
+  try { mic?.getTracks().forEach(tr => tr.stop()); } catch { /* gone */ }
+  mic = null; iceCfg = null; tried = false;
+  outbox.clear(); earlyIce.clear(); gaveUp.clear(); waiting = [];
+}
 /** "Still here" (a phone silent for 35 s is dropped by the server); the answer is the call as it is now. */
 // Every 8 s, each beat waiting for the one before (at most 8 s), so a slow answer can never stop them: the server drops a phone silent for 35 s.
 const BEAT_MS = 8_000;
@@ -143,12 +346,14 @@ async function beat(id: string) {
       api<{ call: ServerCall }>(`/groupcalls/${id}/beat`, { body: { muted: g.muted } }),
       new Promise<never>((_, no) => setTimeout(() => no(new ApiError('offline', 0)), BEAT_MS)),
     ]);
-    if (g.call === id && g.phase === 'in') { if (dropped(r.call)) finish(t.clEnded); else set(fromServer(r.call)); }
+    if (g.call === id && g.phase === 'in') { if (dropped(r.call)) finish(t.clEnded); else { set(fromServer(r.call)); syncMesh(r.call); } }
   } catch (e) { if (e instanceof ApiError && e.status === 404 && g.call === id && g.phase === 'in') finish(t.clEnded); }
 }
 function cleanup() {
   kitEnd(g.call);
-  try { Voip?.setAgora(false); } catch { /* older build */ }
+  closeMesh();
+  if (viaAgora) { try { Voip?.setAgora(false); } catch { /* older build */ } }
+  viaAgora = false;
   try { agora?.leave(); } catch { /* gone */ }
   agora = null;
   clearTimeout(beatTimer); beatTimer = undefined;
@@ -176,6 +381,7 @@ export function declineGroupRing() {
 export function toggleGroupMute() {
   const on = !g.muted;
   agora?.setMuted(on);
+  try { mic?.getAudioTracks().forEach(tr => { tr.enabled = !on; }); } catch { /* gone */ }
   set({ muted: on });
   if (g.call) void beat(g.call);   // the others see the crossed-out microphone at once
 }
@@ -227,10 +433,11 @@ export function onGroupEvent(e: Record<string, any>) {
     if (!kitCalls.has(String(e.call))) incall?.startRingtone('_DEFAULT_');   // CallKit rings by itself (answering it joins: groupKitAnswer)
     return;
   }
-  if (e.call !== g.call) return;
+  if (e.call !== g.call && !(e.t === 'gcall_state' && (e.call as ServerCall)?.id === g.call)) return;
+  if (e.t === 'gcall_sig') { if (g.phase === 'in' || g.phase === 'joining') onSignal(Number(e.from), e.sig); return; }
   if ((e.t === 'gcall_stop' || e.t === 'gcall_end') && kitCalls.has(e.call) && !(g.call === e.call && (g.phase === 'in' || g.phase === 'joining'))) kitEnd(e.call);   // CallKit stops ringing too
   if (e.t === 'gcall_stop') { if (g.phase === 'ringing') { incall?.stopRingtone(); set(IDLE); } return; }   // answered elsewhere, timed out, or over
-  if (e.t === 'gcall_state') { if (g.phase === 'in' && e.call) { if (dropped(e.call as ServerCall)) finish(t.clEnded); else set(fromServer(e.call as ServerCall)); } return; }
+  if (e.t === 'gcall_state') { if (g.phase === 'in' && e.call) { if (dropped(e.call as ServerCall)) finish(t.clEnded); else { set(fromServer(e.call as ServerCall)); syncMesh(e.call as ServerCall); } } return; }
   if (e.t === 'gcall_end') {
     if (g.phase === 'ringing') { incall?.stopRingtone(); set(IDLE); }
     else if (g.phase === 'in' || g.phase === 'joining') finish(e.reason === 'no_answer' ? t.clNoAnswer : t.clEnded);
@@ -309,7 +516,7 @@ function GroupPill() {
   const c = useGroupCall();
   const inset = useScreenInsets();
   useTick(c.phase === 'in');
-  const label = c.phase === 'in' && c.since ? clock(Date.now() - c.since) : t.clConnecting;
+  const label = c.phase === 'in' && c.reconnecting ? t.clReconnecting : c.phase === 'in' && c.since ? clock(Date.now() - c.since) : t.clConnecting;
   return (
     <Reanimated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} pointerEvents="box-none" style={{ position: 'absolute', top: inset.top + 2, left: 0, right: 0, alignItems: 'center', zIndex: 1000 }}>
       <Pressable onPress={() => minimizeGroupCall(false)} accessibilityRole="button" accessibilityLabel={`${t.clReturn}, ${label}`}
@@ -361,7 +568,7 @@ export function GroupCallScreen() {
   const tileH = Math.max(150, Math.min(n <= 2 ? area.h : tileW * 1.25, (area.h - gap * (rows - 1)) / rows));
   const alone = c.phase === 'in' && c.people.length <= 1;
   const status = c.phase === 'joining' ? t.clConnecting : over ? c.note ?? t.clEnded
-    : alone && !c.ringing.length ? t.clWaiting : c.since ? `${clock(Date.now() - c.since)} · ${t.clPeopleIn.replace('{n}', String(c.people.length))}` : t.clConnecting;
+    : alone && !c.ringing.length ? t.clWaiting : c.reconnecting ? t.clReconnecting : c.since ? `${clock(Date.now() - c.since)} · ${t.clPeopleIn.replace('{n}', String(c.people.length))}` : t.clConnecting;
   return (
     <Modal visible animationType="fade" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={() => minimizeGroupCall(true)}>
       <StatusBar style="light" />

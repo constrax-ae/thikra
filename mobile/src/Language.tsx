@@ -60,8 +60,12 @@ export function LangSheet({ open, onClose, signedIn }: { open: boolean; onClose:
         <Pressable key={l} onPress={() => pick(l)} accessibilityRole="button" accessibilityState={{ selected: l === lang }}
           style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 54, paddingHorizontal: space.md, borderRadius: radius.md },
             (pressed || l === lang) && { backgroundColor: p.greenSoft }]}>
-          {/* Aligned to the interface's side, not each name's script, so Arabic and Urdu don't leave the list ragged (the web's <bdi>). */}
-          <Txt size="bodyLg" weight={l === lang ? 'heavy' : 'regular'} style={{ flex: 1, textAlign: isRtl ? 'right' : 'left' }}>{LANG_INFO[l].name}</Txt>
+          {/* Aligned to the interface's side, not each name's script, so Arabic and Urdu don't leave the list ragged (the web's <bdi>).
+              The box does the aligning, not the text: text alignment in a right-to-left layout put every name on the far
+              side from the title. */}
+          <View style={{ flex: 1, alignItems: 'flex-start' }}>
+            <Txt size="bodyLg" weight={l === lang ? 'heavy' : 'regular'} numberOfLines={1}>{LANG_INFO[l].name}</Txt>
+          </View>
           {LANG_INFO[l].machine && <Muted style={{ fontSize: 11 }}>AI</Muted>}
           {l === lang && <Icon name="check" size={18} color={p.green} />}
         </Pressable>

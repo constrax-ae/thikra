@@ -54,15 +54,19 @@ export const retrievePrice = (id: string) => call('GET', `/prices/${encodeURICom
  * A subscription checkout. The amount NEVER comes from the browser: either Stripe's own Price (when the owner created one) or
  * our plan table. The family and plan ride in metadata, so the webhook knows whom a payment belongs to either way.
  */
-export const createCheckout = (p: { circleId: number; plan: string; interval: 'month' | 'year'; amountCents: number; currency: string; productName: string; successUrl: string; cancelUrl: string; priceId?: string | null }) =>
+export const createCheckout = (p: { circleId: number; plan: string; interval: 'month' | 'year'; amountCents: number; currency: string; productName: string; successUrl: string; cancelUrl: string; priceId?: string | null;
+  /** Stripe's form inside our own page (a window over the plans), not a trip to Stripe's site. The card is still typed into
+   *  Stripe's frame, never ours; the page is only left when a bank asks for it (3-D Secure redirect), then it returns to successUrl. */
+  embedded?: boolean }) =>
   call('POST', '/checkout/sessions', {
-    mode: 'subscription', success_url: p.successUrl, cancel_url: p.cancelUrl, client_reference_id: String(p.circleId),
+    mode: 'subscription', client_reference_id: String(p.circleId),
+    ...(p.embedded ? { ui_mode: 'embedded', return_url: p.successUrl, redirect_on_completion: 'if_required' } : { success_url: p.successUrl, cancel_url: p.cancelUrl }),
     line_items: { 0: p.priceId
       ? { quantity: 1, price: p.priceId }
       : { quantity: 1, price_data: { currency: p.currency.toLowerCase(), unit_amount: p.amountCents, recurring: { interval: p.interval }, product_data: { name: p.productName } } } },
     metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval },
     subscription_data: { metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval } },
-  }, `checkout-${p.circleId}-${p.plan}-${p.interval}-${Math.floor(Date.now() / 60_000)}`);
+  }, `checkout-${p.circleId}-${p.plan}-${p.interval}-${p.embedded ? 'e-' : ''}${Math.floor(Date.now() / 60_000)}`);
 export const retrieveInvoice = (id: string) => call('GET', `/invoices/${encodeURIComponent(id)}?expand[]=payments`);
 export const retrieveSubscription = (id: string) => call('GET', `/subscriptions/${encodeURIComponent(id)}`);
 /**
@@ -84,6 +88,45 @@ export const createPortal = (customer: string, returnUrl: string) => call('POST'
 export const refundPayment = (paymentIntent: string) => call('POST', '/refunds', { payment_intent: paymentIntent });
 export const cancelAtPeriodEnd = (subscriptionId: string) => call('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}`, { cancel_at_period_end: true });
 export const cancelNow = (subscriptionId: string) => call('DELETE', `/subscriptions/${encodeURIComponent(subscriptionId)}`);
+
+// ---- saved cards (the phone app's card system: add a card, choose the default, remove one, pay a plan with it) ------------
+// The card number is typed into Stripe's own form inside the app and goes straight to Stripe; this server only ever sees a
+// payment-method id, the brand, the last four digits and the expiry. STRIPE_PUBLISHABLE_KEY (pk_test_… / pk_live_…) is the
+// key the app's form needs; it is public by design.
+export const publishableKey = () => { const v = (process.env.STRIPE_PUBLISHABLE_KEY ?? '').trim(); return /^pk_(test|live)_[A-Za-z0-9]{10,}$/.test(v) ? v : ''; };
+/** Saved cards are offered when both keys are set and belong to the same mode (a test form cannot save to a live account). */
+export const cardsOn = () => paymentsOn() && !!publishableKey() && publishableKey().startsWith(`pk_${stripeMode()}_`);
+export const createCustomer = (p: { circleId: number; name: string }) => call('POST', '/customers', { name: p.name.slice(0, 120), metadata: { circle_id: p.circleId } }, `customer-${p.circleId}`);
+// The country of our Stripe account: Apple Pay and Google Pay ask which country processes the payment. Asked once.
+let country: string | null = null;
+export async function accountCountry(): Promise<string> {
+  if (country) return country;
+  const set = (process.env.STRIPE_COUNTRY ?? '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(set)) return (country = set);
+  try { const a: any = await call('GET', '/account'); if (/^[A-Z]{2}$/.test(String(a?.country))) return (country = String(a.country)); } catch { /* asked again next time */ }
+  return 'US';
+}
+export const retrieveCustomer = (id: string) => call('GET', `/customers/${encodeURIComponent(id)}`);
+export const listCards = (customer: string) => call('GET', `/payment_methods?customer=${encodeURIComponent(customer)}&type=card&limit=20`);
+export const retrievePaymentMethod = (id: string) => call('GET', `/payment_methods/${encodeURIComponent(id)}`);
+/** A card saved for later charges (renewals happen when nobody is at the phone). */
+export const createSetupIntent = (customer: string) => call('POST', '/setup_intents', { customer, usage: 'off_session', payment_method_types: { 0: 'card' } });
+export const setDefaultCard = (customer: string, paymentMethod: string) => call('POST', `/customers/${encodeURIComponent(customer)}`, { invoice_settings: { default_payment_method: paymentMethod } });
+export const detachCard = (paymentMethod: string) => call('POST', `/payment_methods/${encodeURIComponent(paymentMethod)}/detach`);
+export const createProduct = (name: string) => call('POST', '/products', { name: name.slice(0, 120) });
+/**
+ * A subscription paid with a saved card. It starts "incomplete": the app confirms the first payment with the secret returned
+ * here (so a bank's 3-D Secure step can be shown), and the plan changes only once Stripe says the subscription is active.
+ * Newer Stripe API versions name the secret `confirmation_secret`, older ones `payment_intent`: the caller asks for one, then the other.
+ */
+/** `paymentMethod` is left out for Apple Pay / Google Pay: the phone confirms the first payment with the wallet's card, and Stripe keeps it for renewals. */
+export const createCardSubscription = (p: { customer: string; paymentMethod?: string | null; circleId: number; plan: string; interval: 'month' | 'year'; amountCents: number; currency: string; priceId?: string | null; product?: string | null; expand: string }) =>
+  call('POST', '/subscriptions', {
+    customer: p.customer, ...(p.paymentMethod ? { default_payment_method: p.paymentMethod } : {}),
+    items: { 0: p.priceId ? { price: p.priceId } : { price_data: { currency: p.currency.toLowerCase(), unit_amount: p.amountCents, recurring: { interval: p.interval }, product: p.product } } },
+    payment_behavior: 'default_incomplete', payment_settings: { save_default_payment_method: 'on_subscription', payment_method_types: { 0: 'card' } },
+    metadata: { circle_id: p.circleId, plan: p.plan, interval: p.interval }, expand: { 0: p.expand },
+  });
 
 /** Check Stripe-Signature (t=…,v1=…) over `${t}.${rawBody}` with the endpoint secret; reject anything older than five minutes. Returns the event, or null. */
 export function verifyWebhook(raw: string, header: string | undefined, secret: string, now = Date.now()): any | null {

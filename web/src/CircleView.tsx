@@ -147,6 +147,9 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
 
   /** Change tab through the router when it is wired, so the address bar keeps up. */
   const goTab = useCallback((t: Tab) => { if (onTab) onTab(t); else setTab(t); }, [onTab]);
+  /** A memory to show when the archive opens: a photo in the gallery opens the event it is kept with. */
+  const [focusMemory, setFocusMemory] = useState(0);
+  const openMemory = useCallback((entryId: number) => { setFocusMemory(entryId); goTab('archive'); }, [goTab]);
 
   // Esc closes the details and leaves the conversation where it was, as every pane in this app does.
   useEffect(() => {
@@ -359,12 +362,12 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
         {(!docked ? tab === 'chat' : true) && (
           // The archive is a whole page: in the desktop layout it takes the chat's place (kept mounted, so back is instant).
           <div className={docked ? `flex-1 min-w-0 flex flex-col ${tab === 'archive' ? 'hidden' : ''}` : 'h-full'}>
-            <Chat docked={docked} sideSlot={side} circle={circle} me={me} panel={panel} setPanel={setPanel} onOpenArchive={() => goTab('archive')} onLeave={onLeft} blocked={blocked} onUnblock={toggleBlock} />
+            <Chat docked={docked} sideSlot={side} circle={circle} me={me} panel={panel} setPanel={setPanel} onOpenArchive={() => goTab('archive')} onOpenMemory={openMemory} onLeave={onLeft} blocked={blocked} onUnblock={toggleBlock} />
           </div>
         )}
         {/* Search, starred, media and message info open here, beside the chat, which narrows as WhatsApp's does. */}
         {docked && <div ref={setSide} className="contents" />}
-        {!docked && tab === 'archive' && <Archive circle={circle} />}
+        {!docked && tab === 'archive' && <Archive circle={circle} focus={focusMemory} onFocused={() => setFocusMemory(0)} />}
         {!docked && tab === 'settings' && <Settings circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
         {docked && tab !== 'chat' && (
           <aside aria-label={tab === 'settings' ? (circle.kind === 'direct' ? t.contactInfo : t.groupInfo) : t[tab]} className={`${tab === 'archive' ? 'flex-1 min-w-0' : 'w-[380px] xl:w-[400px] shrink-0 border-s border-line'} flex flex-col min-h-0 bg-paper animate-slide-in [--slide-from:-0.75rem]`}>
@@ -376,7 +379,7 @@ export function CircleView({ id, me, initialTab, onBack, onLeft, onTab, docked }
               <b className="min-w-0 flex-1 truncate text-ink">{tab === 'settings' ? (circle.kind === 'direct' ? t.contactInfo : t.groupInfo) : t[tab]}</b>
             </div>
             <div className={`flex-1 min-h-0 overflow-y-auto ${tab === 'settings' ? 'info-flat' : tab === 'archive' ? '' : 'px-8 py-6'}`}>
-              {tab === 'archive' ? <div className="mx-auto w-full max-w-[1440px] h-full"><Archive circle={circle} /></div> : <Settings narrow circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
+              {tab === 'archive' ? <div className="mx-auto w-full max-w-[1440px] h-full"><Archive circle={circle} focus={tab === 'archive' ? focusMemory : 0} onFocused={() => setFocusMemory(0)} /></div> : <Settings narrow circle={circle} me={me} reload={loadCircle} onLeft={onLeft} openArchive={() => goTab('archive')} onOption={other ? setOptions : undefined} blocked={blocked} onBlock={other ? toggleBlock : undefined} />}
             </div>
           </aside>
         )}
@@ -526,7 +529,8 @@ function withNotices(list: Message[], notices: Array<{ at: number }>): Message[]
   });
   return out;
 }
-function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = false, onUnblock, docked, sideSlot }: { circle: CircleDetail; me: Me; panel: Panel; setPanel: React.Dispatch<React.SetStateAction<Panel>>; onOpenArchive: () => void; onLeave: () => void;
+function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeave, blocked = false, onUnblock, docked, sideSlot }: { circle: CircleDetail; me: Me; panel: Panel; setPanel: React.Dispatch<React.SetStateAction<Panel>>; onOpenArchive: () => void; onLeave: () => void;
+  /** A gallery photo kept with a memory opens that memory in the archive. */ onOpenMemory?: (entryId: number) => void;
   /** A one-to-one chat with someone you blocked: as in WhatsApp, no message box, only a way to unblock. */ blocked?: boolean; onUnblock?: () => void;
   /** In the desktop layout the header and the composer are bars of their own on the panel surface. */ docked?: boolean;
   /** Where the panels at the end of the chat go in the desktop layout. */ sideSlot?: HTMLElement | null }) {
@@ -1473,7 +1477,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
       {docked && sideSlot && panel && createPortal(
         <SidePanel key={panel} label={panel === 'search' ? t.searchMsgs : panel === 'starred' ? t.starredAll : t.mediaTitle} closeLabel={t.closePanel} onClose={() => setPanel(null)}>
           {panel === 'media'
-            ? <MediaPanel gallery={gallery} msgs={msgs} onJump={id => jumpTo(id)} />
+            ? <MediaPanel gallery={gallery} msgs={msgs} onJump={id => jumpTo(id)} onMemory={onOpenMemory ? id => { setPanel(null); onOpenMemory(id); } : undefined} />
             : <MsgResults meId={me.id} kind={panel} circleName={circle.name} query={query} setQuery={setQuery} results={results} lineOf={lineOf} onJump={id => jumpTo(id)} />}
         </SidePanel>, sideSlot)}
       {!docked && panel === 'media' && (
@@ -1490,10 +1494,13 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
                           <span className="flex items-center gap-1"><Icon name="file" className="w-3.5 h-3.5 shrink-0" />{g.name}</span>
                           <span className="block text-muted">{sizeText(g.size)}</span>
                         </a>
-                      : <button type="button" title={g.name ?? ''} className="block w-full aspect-square overflow-hidden rounded-lg bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]"
-                          onClick={() => { setPanel(null); setTimeout(() => jumpTo(g.messageId), 120); }}>
-                          <img alt={g.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(g, '(min-width: 1024px) 12vw, 33vw')} />
-                        </button>}
+                      : <div className="relative">
+                          <button type="button" title={g.name ?? ''} className="block w-full aspect-square overflow-hidden rounded-lg bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]"
+                            onClick={() => { setPanel(null); setTimeout(() => jumpTo(g.messageId), 120); }}>
+                            <img alt={g.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(g, '(min-width: 1024px) 12vw, 33vw')} />
+                          </button>
+                          {g.entryId && onOpenMemory && <MemoryBadge title={g.entryTitle ?? ''} onOpen={() => { setPanel(null); onOpenMemory(g.entryId!); }} />}
+                        </div>}
                   </li>
                 ))}
               </ul>
@@ -2221,8 +2228,10 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onLeave, blocked = f
 
 // ---- archive -----------------------------------------------------------------
 
-function Archive({ circle }: { circle: CircleDetail }) {
+function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus?: number; onFocused?: () => void }) {
   const { t, lang } = useI18n();
+  const [lit, setLit] = useState(0);
+  const [ready, setReady] = useState(false);   // the first list has arrived   // the memory just opened from a gallery photo, outlined for a moment
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<ArchiveEntry[]>([]);
   const [importing, setImporting] = useState(false);
@@ -2234,9 +2243,29 @@ function Archive({ circle }: { circle: CircleDetail }) {
   const [filter, setFilter] = useState<ArchiveFilter>({ year: 0, category: '', photos: false });
   const [waitKey, setWaitKey] = useState(0);
   useEffect(() => { api<TreePerson[]>(`/circles/${circle.id}/persons`).then(setTree).catch(() => setTree([])); }, [circle.id]);
-  const load = useCallback(() => api<ArchiveEntry[]>(`/circles/${circle.id}/archive?q=${encodeURIComponent(q)}${person ? `&person=${person}` : ''}${filterQuery(filter)}`).then(setRows), [circle.id, q, person, filter]);
+  const load = useCallback(() => api<ArchiveEntry[]>(`/circles/${circle.id}/archive?q=${encodeURIComponent(q)}${person ? `&person=${person}` : ''}${filterQuery(filter)}`).then(r => { setRows(r); setReady(true); }), [circle.id, q, person, filter]);
   const filtered = !!(person || filter.year || filter.category || filter.photos);
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h); }, [load]);
+  // Opened from a photo: show that memory, in the timeline or, for a plan or a question, in "waiting for the family".
+  // If a search or a filter hides it, they are cleared first.
+  useEffect(() => {
+    if (!focus || !ready) return;   // an archive opened just now has no rows yet: wait for its first answer
+    let gone = false;
+    const show = () => {
+      setLit(focus); onFocused?.();
+      // the waiting card may still be loading: look for the memory a few frames running
+      let tries = 0;
+      const find = () => { const el = document.getElementById(`mem-${focus}`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); else if (tries++ < 20) setTimeout(find, 100); };
+      requestAnimationFrame(find);
+      setTimeout(() => setLit(0), 2500);   // always: clearing the focus re-runs this effect, which must not leave the outline on
+    };
+    if (rows.some(r => r.id === focus)) { show(); return () => { gone = true; }; }
+    if (q || person || filtered) { setQ(''); setPerson(0); setFilter({ year: 0, category: '', photos: false }); return; }
+    api<{ pending: ArchiveEntry[]; questions: ArchiveEntry[] }>(`/circles/${circle.id}/archive/waiting`)
+      .then(w => { if (gone) return; if ([...w.pending, ...w.questions].some(e => e.id === focus)) show(); else onFocused?.(); })
+      .catch(() => onFocused?.());
+    return () => { gone = true; };
+  }, [focus, rows, ready]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function remove(id: number) { await api(`/archive/${id}`, { method: 'DELETE' }); load(); }
   async function act(id: number, what: 'decline' | 'resolve') { await api(`/archive/${id}/${what}`, { method: 'POST', body: {} }); load(); }
@@ -2285,7 +2314,7 @@ function Archive({ circle }: { circle: CircleDetail }) {
       {importing && <div className="animate-slide-up"><Suspense fallback={null}><ImportPanel circle={circle} onDone={load} /></Suspense></div>}
 
       {/* Plans to confirm and the agent's questions (phase 3): first, so the family sees what waits for them. */}
-      <MemoryWaiting key={waitKey} circleId={circle.id} people={tree} onChanged={load} />
+      <MemoryWaiting key={waitKey} circleId={circle.id} people={tree} onChanged={load} lit={lit} />
 
       {/* The family story: the year picker and the reader belong together, so they share a card. */}
       <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
@@ -2328,8 +2357,8 @@ function Archive({ circle }: { circle: CircleDetail }) {
               <h4><span className="timeline-month">{month(ym)}</span></h4>
               <ol className="timeline space-y-3">
                 {list.map(e => (
-                  <li key={e.id} className="timeline-item animate-slide-up">
-                    <article className="rounded-2xl bg-card border border-line elevated-1 p-4">
+                  <li key={e.id} id={`mem-${e.id}`} className="timeline-item animate-slide-up">
+                    <article className={`rounded-2xl bg-card border elevated-1 p-4 transition-shadow duration-[var(--dur-base)] ${lit === e.id ? 'border-green ring-2 ring-green' : 'border-line'}`}>
                       <div className="flex flex-wrap items-center gap-2 text-caption text-muted">
                         <span className={`${chip} bg-green-soft text-green font-bold`}>{label(e)}</span>
                         {e.pending && <span className={`${chip} bg-gold/20 text-gold-dark font-bold`}>{t.pendingBadge2}</span>}
@@ -3297,7 +3326,18 @@ function byMonth<T extends { createdAt: string }>(items: T[], lang: Lang, thisMo
 }
 
 /** Media, links and docs: three tabs, each grouped by month, newest first. Picking one shows it in the chat. */
-function MediaPanel({ gallery, msgs, onJump }: { gallery: GalleryItem[]; msgs: Message[]; onJump: (id: number) => void }) {
+/** On a gallery photo kept with a memory: a small label that opens the event (its title as the tooltip). */
+function MemoryBadge({ title, onOpen }: { title: string; onOpen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" onClick={onOpen} title={title} aria-label={`${t.inEvent}: ${title}`} data-testid="gallery-memory"
+      className="absolute top-1 start-1 max-w-[85%] inline-flex items-center gap-1 h-6 px-2 rounded-full bg-black/60 text-white text-caption font-bold hover:bg-black/75">
+      <Icon name="calendar" className="w-3 h-3 shrink-0" /><span className="truncate">{t.inEvent}</span>
+    </button>
+  );
+}
+
+function MediaPanel({ gallery, msgs, onJump, onMemory }: { gallery: GalleryItem[]; msgs: Message[]; onJump: (id: number) => void; onMemory?: (entryId: number) => void }) {
   const { t, lang } = useI18n();
   const [tab, setTab] = useState<'media' | 'docs' | 'links'>('media');
   const newest = <T extends { createdAt: string }>(a: T[]) => [...a].sort((x, y) => toDate(y.createdAt).getTime() - toDate(x.createdAt).getTime());
@@ -3327,12 +3367,13 @@ function MediaPanel({ gallery, msgs, onJump }: { gallery: GalleryItem[]; msgs: M
           {head(g.title)}
           <ul className="grid grid-cols-3 gap-1 px-4">
             {g.items.map(it => (
-              <li key={it.id}>
+              <li key={it.id} className="relative">
                 <button type="button" title={it.name ?? ''} onClick={() => onJump(it.messageId)}
                   className="relative block w-full aspect-square overflow-hidden rounded-md bg-line hover:opacity-90 transition-opacity duration-[var(--dur-instant)]">
                   <img alt={it.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(it, '120px')} />
                   {it.kind === 'video' && <span className="absolute bottom-1 start-1 w-6 h-6 rounded-full bg-black/50 text-white flex items-center justify-center"><Icon name="play" className="w-3 h-3" /></span>}
                 </button>
+                {it.entryId && onMemory && <MemoryBadge title={it.entryTitle ?? ''} onOpen={() => onMemory(it.entryId!)} />}
               </li>
             ))}
           </ul>

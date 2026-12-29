@@ -322,6 +322,7 @@
 "calls.calling": "Chiamata in corso…",
 "calls.incoming": "ti sta chiamando…",
 "calls.connecting": "Connessione dell'audio…",
+"calls.reconnecting": "Riconnessione…",
 "calls.accept": "Rispondi",
 "calls.decline": "Rifiuta",
 "calls.cancel": "Annulla",
@@ -920,8 +921,8 @@
 "trigEvent": "In un'occasione",
 "trigDeath": "Dopo la mia morte",
 "trigDateHelp": "Si apre da sola nella data che scegli, una volta o ogni anno.",
-"trigEventHelp": "L'agente legge i messaggi della cerchia; quando conclude che l'occasione è avvenuta (più di 3 messaggi da almeno 3 membri, o da 2 membri quando ne restano solo altri 3) aspetta 3 giorni e poi si apre. Oppure la apri tu quando vuoi. L'agente deve essere attivo nella cerchia.",
-"trigDeathHelp": "L'agente legge i messaggi della cerchia; quando conclude che sei morto (più di 3 messaggi da almeno 3 membri, o da 2 membri quando ne restano solo altri 3) aspetta 3 giorni e poi si apre, anche dopo mesi o anni. Tu (se sei vivo) o un gestore della cerchia potete fermarlo. Se l'agente non lo conclude mai, non si apre nulla. La tua famiglia saprà che hai lasciato delle lettere, non cosa dicono. L'agente deve essere attivo nella cerchia.",
+"trigEventHelp": "L'agente legge i messaggi della cerchia; quando conclude che l'occasione è avvenuta aspetta 3 giorni e poi si apre. Oppure la apri tu quando vuoi. L'agente deve essere attivo nella cerchia.",
+"trigDeathHelp": "L'agente legge i messaggi della cerchia; quando conclude che sei morto aspetta 3 giorni e poi si apre, anche dopo mesi o anni. Tu (se sei vivo) o un gestore della cerchia potete fermarlo. Se l'agente non lo conclude mai, non si apre nulla. La tua famiglia saprà che hai lasciato delle lettere, non cosa dicono. L'agente deve essere attivo nella cerchia.",
 "occasionLabel": "Occasione (il titolo della lettera)",
 "occasionHint": "es. Il matrimonio di Khalid, la laurea di Sara",
 "letterContent": "La lettera",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Annullato",
 "mem.field.status": "Stato",
 "mem.field.details": "Dettagli",
-"mem.field.eventDateText": "Data come detta"
+"mem.field.eventDateText": "Data come detta",
+"sealedConfirmations": "Quanti membri lo confermano",
+"sealedConfirmationsHelp": "Scrivono nella chat che è accaduto, poi inizia l'attesa prima che la lettera si apra. Scegli un numero adatto al tuo cerchio.",
+"errors.confirmations_exceed_members": "Più conferme dei membri: la lettera non potrebbe mai aprirsi",
+"cat.retirement": "Pensione",
+"cat.quran": "Corano completato",
+"cat.relocation": "Trasloco",
+"inEvent": "Evento"
 }

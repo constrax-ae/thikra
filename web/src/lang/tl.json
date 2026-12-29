@@ -322,6 +322,7 @@
 "calls.calling": "Tumatawag…",
 "calls.incoming": "tumatawag sa iyo…",
 "calls.connecting": "Kumokonekta ang tunog…",
+"calls.reconnecting": "Muling kumokonekta…",
 "calls.accept": "Sagutin",
 "calls.decline": "Tanggihan",
 "calls.cancel": "Kanselahin",
@@ -920,8 +921,8 @@
 "trigEvent": "Sa isang pangyayari",
 "trigDeath": "Pagkatapos ng aking pagyao",
 "trigDateHelp": "Kusang bubukas sa petsang pipiliin mo, minsan o taun-taon.",
-"trigEventHelp": "Binabasa ng agent ang mga mensahe ng circle; kapag napagpasyahan nitong naganap na ang okasyon (higit sa 3 mensahe mula sa hindi bababa sa 3 miyembro, o 2 miyembro kapag 3 na lang ang natitira), maghihintay ito ng 3 araw at saka magbubukas. O buksan mo kailan mo gusto. Dapat naka-on ang agent sa circle.",
-"trigDeathHelp": "Binabasa ng agent ang mga mensahe ng circle; kapag napagpasyahan nitong pumanaw ka na (higit sa 3 mensahe mula sa hindi bababa sa 3 miyembro, o 2 miyembro kapag 3 na lang ang natitira), maghihintay ito ng 3 araw at saka magbubukas, kahit makalipas ang ilang buwan o taon. Ikaw (kung buhay) o isang circle manager ay maaaring pigilan ito. Kung hindi kailanman magpasya ang agent, walang bubukas. Malalaman ng pamilya mo na nag-iwan ka ng mga liham, hindi kung ano ang nakasulat. Dapat naka-on ang agent sa circle.",
+"trigEventHelp": "Binabasa ng agent ang mga mensahe ng circle; kapag napagpasyahan nitong naganap na ang okasyon, maghihintay ito ng 3 araw at saka magbubukas. O buksan mo kailan mo gusto. Dapat naka-on ang agent sa circle.",
+"trigDeathHelp": "Binabasa ng agent ang mga mensahe ng circle; kapag napagpasyahan nitong pumanaw ka na, maghihintay ito ng 3 araw at saka magbubukas, kahit makalipas ang ilang buwan o taon. Ikaw (kung buhay) o isang circle manager ay maaaring pigilan ito. Kung hindi kailanman magpasya ang agent, walang bubukas. Malalaman ng pamilya mo na nag-iwan ka ng mga liham, hindi kung ano ang nakasulat. Dapat naka-on ang agent sa circle.",
 "occasionLabel": "Okasyon (ang pamagat ng liham)",
 "occasionHint": "hal. Kasal ni Khalid, Graduation ni Sara",
 "letterContent": "Ang liham",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Kinansela",
 "mem.field.status": "Katayuan",
 "mem.field.details": "Mga detalye",
-"mem.field.eventDateText": "Petsa ayon sa sinabi"
+"mem.field.eventDateText": "Petsa ayon sa sinabi",
+"sealedConfirmations": "Ilang miyembro ang magkukumpirma",
+"sealedConfirmationsHelp": "Isusulat nila sa chat na nangyari ito, at saka magsisimula ang paghihintay bago mabuksan ang liham. Pumili ng bilang na angkop sa inyong grupo.",
+"errors.confirmations_exceed_members": "Mas marami ang kumpirmasyon kaysa miyembro: hindi kailanman mabubuksan ang liham",
+"cat.retirement": "Pagreretiro",
+"cat.quran": "Natapos ang Quran",
+"cat.relocation": "Paglipat ng tirahan",
+"inEvent": "Pangyayari"
 }

@@ -3,7 +3,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from './Text';
 import * as SecureStore from 'expo-secure-store';
 import { api, ApiError, type CircleDetail } from './api';
-import { countText, iso, t, ltr } from './i18n';
+import { alignStart, countText, iso, t, ltr } from './i18n';
 import { Icon } from './icons';
 import { Avatar, Badge, Button, Card, ListRow, Muted, Row, Sheet, Txt } from './ui';
 import { askConfirm } from './feedback';
@@ -125,8 +125,8 @@ export function PeoplePanel({ circle, manager }: { circle: CircleDetail; manager
 
       <Sheet open={editing !== null} onClose={busy ? () => {} : () => setEditing(null)} title={editing === 'new' ? t.addPerson : t.editPerson}>
         <View style={{ gap: space.sm, paddingBottom: space.sm }}>
-          <TextInput style={input} value={f.name} onChangeText={v => setF({ ...f, name: v })} placeholder={t.personName} placeholderTextColor={p.muted} maxLength={60} />
-          <TextInput style={input} value={f.relation} onChangeText={v => setF({ ...f, relation: v })} placeholder={t.personRelation} placeholderTextColor={p.muted} maxLength={40} />
+          <TextInput style={[input, alignStart()]} value={f.name} onChangeText={v => setF({ ...f, name: v })} placeholder={t.personName} placeholderTextColor={p.muted} maxLength={60} />
+          <TextInput style={[input, alignStart()]} value={f.relation} onChangeText={v => setF({ ...f, relation: v })} placeholder={t.personRelation} placeholderTextColor={p.muted} maxLength={40} />
           <Muted style={{ fontSize: 12 }}>{t.personBirth}</Muted>
           <TextInput style={[input, { writingDirection: 'ltr', textAlign: 'left' }]} value={f.birthDate} onChangeText={v => setF({ ...f, birthDate: v.trim() })} placeholder="YYYY-MM-DD"
             placeholderTextColor={p.muted} keyboardType="numbers-and-punctuation" maxLength={10} />

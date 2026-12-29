@@ -16,7 +16,7 @@ import { PersonAvatar } from './Groups';
 import { EmojiTab } from './EmojiTab';
 import * as sound from './callSounds';
 import { agoraIn, agoraOn, joinAgora, newAgoraKey, preloadAgora, withAgora, type AgoraJoin, type AgoraSession } from './agoraCall';
-import { clock, endKey, gradeQuality, readQuality, safetyCode, type Quality, type StatsMark } from './calls';
+import { clock, endKey, micWithin, gradeQuality, readPath, readQuality, safetyCode, voiceSdp, type CallPath, type Quality, type StatsMark } from './calls';
 
 type Phase = 'idle' | 'incoming' | 'calling' | 'connecting' | 'active' | 'ended';
 type Peer = { id: number; avatarAt?: string | null } | null;
@@ -25,6 +25,7 @@ interface Ui {
   /** The other person, for their face. */ peer?: Peer;
   /** The offer has gone out: the other side is ringing. */ rung?: boolean;
   /** Why the call ended (phase 'ended'); `ok` when it simply ended after talking. */ note?: string; ok?: boolean;
+  /** The connection dropped (network changed) and is being restored with an ICE restart. */ reconnecting?: boolean;
 }
 const IDLE: Ui = { phase: 'idle', call: '', circle: 0, name: '', answered: false };
 interface Ctx { start(circle: number, name: string, peer?: Peer): void; busy: boolean }
@@ -74,6 +75,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const agoraStop = useRef<AbortController | null>(null);   // stops a join that is still on its way when the call ends
   const viaAgora = useRef(false);
   const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; guard?: ReturnType<typeof setTimeout>; ended?: ReturnType<typeof setTimeout> }>({});
+  // This side made the offer (it also makes the ICE-restart offers when the connection drops).
+  const isCaller = useRef(false);
+  // Reconnecting: whether it is under way, how many restarts were tried, and its timers (gives up after 20 s).
+  const reconn = useRef<{ active: boolean; attempts: number; retry?: ReturnType<typeof setTimeout>; giveUp?: ReturnType<typeof setTimeout>; wait?: ReturnType<typeof setTimeout> }>({ active: false, attempts: 0 });
+  // For the call report at the end (POST /calls/report): when it was answered and connected, how the media went, reconnections.
+  const rep = useRef<{ answeredAt: number; connectedAt: number; snap: CallPath | null; reconnects: number; reconnectsOk: number; reason: string }>({ answeredAt: 0, connectedAt: 0, snap: null, reconnects: 0, reconnectsOk: 0, reason: '' });
 
   const noteFor = useCallback((reason: string, name: string) => {
     const k = endKey(reason);
@@ -83,6 +90,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   /** Close the media of the current call (connection, microphone, timers, ring). Does not tell the server or change the window. */
   const release = useCallback(() => {
+    sendReport();
+    const r = reconn.current; clearTimeout(r.retry); clearTimeout(r.giveUp); clearTimeout(r.wait); reconn.current = { active: false, attempts: 0 };
     stopRing.current?.(); stopRing.current = null;
     clearInterval(timers.current.tick); clearInterval(timers.current.stats); clearTimeout(timers.current.guard);
     dc.current = null;
@@ -96,6 +105,22 @@ export function CallProvider({ children }: { children: ReactNode }) {
     pending.current = []; remoteSet.current = false; offerSdp.current = ''; answerSdp.current = '';
     setMuted(false); mutedRef.current = false; setSecs(0); setQuality(null); setCode(null); setFloats([]); setAskMic(false);
   }, []);
+  /** One report per answered call, read from the last stats: direct or relayed, set-up time, quality, reconnections. */
+  function sendReport() {
+    const r = rep.current, u = uiRef.current;
+    rep.current = { answeredAt: 0, connectedAt: 0, snap: null, reconnects: 0, reconnectsOk: 0, reason: '' };
+    if (!r.answeredAt || !u.call) return;
+    const now = Date.now();
+    const body = {
+      call: u.call, group: false, platform: 'web',
+      path: viaAgora.current ? 'agora' : r.connectedAt ? (r.snap?.path ?? 'none') : 'none', proto: r.snap?.proto,
+      outcome: !r.connectedAt ? 'failed' : r.reason === 'failed' ? 'dropped' : 'ok',
+      setupMs: r.connectedAt ? r.connectedAt - r.answeredAt : now - r.answeredAt, secs: r.connectedAt ? Math.round((now - r.connectedAt) / 1000) : 0,
+      rttMs: r.snap?.rttMs ?? undefined, jitterMs: r.snap?.jitterMs ?? undefined, lossPct: r.snap?.lossPct ?? undefined,
+      relayBytes: r.snap?.relayBytes ?? 0, reconnects: r.reconnects, reconnectsOk: r.reconnectsOk,
+    };
+    try { void fetch('/api/calls/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin', keepalive: true }).catch(() => {}); } catch { /* the page is closing */ }
+  }
   const cleanup = useCallback(() => { release(); clearTimeout(timers.current.ended); put(IDLE); }, [release, put]);
 
   /** The call is over: the window stays a moment and says why (with "Call again" when it did not go through). */
@@ -112,6 +137,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const finish = useCallback((reason: string) => {
     const u = uiRef.current;
+    rep.current.reason = reason;
     const k = endKey(reason);
     // A call that only rang here and stopped (they gave up, or it was taken on another device) just goes quiet, as WhatsApp's.
     if (u.phase !== 'incoming' && u.phase !== 'idle' && u.phase !== 'ended') (k === 'busy' || k === 'declined' ? sound.busy : sound.ended)();
@@ -122,6 +148,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const u = uiRef.current;
     if (u.phase === 'idle' || u.phase === 'ended') return;
     if (u.phase !== 'incoming') sound.ended();   // declining a ringing call is silent; leaving one is not
+    rep.current.reason = reason ?? 'ended';
     send({ t: 'call_end', call: u.call, reason });
     if (reason === 'failed') return endWith(noteFor('failed', u.name));
     cleanup();
@@ -132,8 +159,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const state = known ?? await micPermission();
     if (state === 'denied') { endWith(t.calls.micDenied); return null; }
     if (state === 'prompt') setAskMic(true);
-    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }); }
-    catch (e: any) { endWith(e?.name === 'NotFoundError' ? t.calls.micUnavailable : t.calls.micDenied); return null; }
+    try { return await micWithin({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } }, state !== 'granted'); }
+    catch (e: any) { endWith(e?.name === 'NotFoundError' || e?.name === 'TimeoutError' ? t.calls.micUnavailable : t.calls.micDenied); return null; }
     finally { setAskMic(false); }
   }
 
@@ -143,12 +170,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setFloats(f => f.filter(x => x.id !== id)), 2600);
   }, []);
 
-  const iceConfig = () => api<{ iceServers: RTCIceServer[]; turn: boolean }>('/calls/ice').catch(() => null);
+  const iceConfig = () => api<{ iceServers: RTCIceServer[]; turn: boolean; iceTransportPolicy?: RTCIceTransportPolicy }>('/calls/ice-credentials', { method: 'POST', body: {} }).catch(() => null);
   async function connection(call: string, early?: ReturnType<typeof iceConfig>): Promise<RTCPeerConnection | null> {
     const cfg = await (early ?? iceConfig());
     if (!cfg) { endWith(t.errors.network); return null; }
     turn.current = cfg.turn;
-    const p = new RTCPeerConnection({ iceServers: cfg.iceServers });
+    // Direct first; Cloudflare's TURN relay (UDP, TCP or TLS on 443) only when no direct path works, or always in relay-only mode.
+    const p = new RTCPeerConnection({ iceServers: cfg.iceServers, ...(cfg.iceTransportPolicy ? { iceTransportPolicy: cfg.iceTransportPolicy } : {}) });
     // A small channel straight between the two browsers, agreed on both sides (id 0), for reactions. A phone that does not
     // open it simply never sees them; the voice does not depend on it.
     try {
@@ -162,8 +190,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     p.ontrack = e => { if (audio.current) { audio.current.srcObject = e.streams[0] ?? new MediaStream([e.track]); audio.current.play().catch(() => {}); } };
     p.onconnectionstatechange = () => {
       if (pc.current !== p || viaAgora.current) return;   // over Agora the voice does not depend on this connection (it only carries reactions)
-      if (p.connectionState === 'connected') connected();
-      else if (p.connectionState === 'failed') hangUp('failed');
+      const st = p.connectionState, live = uiRef.current.phase === 'active';
+      clearTimeout(reconn.current.wait);
+      if (st === 'connected') { if (reconn.current.active) reconnected(); connected(); }
+      // A call that was talking loses its path (Wi-Fi to 4G, a tunnel): restore it with an ICE restart instead of ending it.
+      else if (st === 'failed') { if (live) reconnect(); else hangUp('failed'); }
+      else if (st === 'disconnected' && live) reconn.current.wait = setTimeout(() => { if (pc.current === p && p.connectionState === 'disconnected') reconnect(); }, 2000);
     };
     pc.current = p;
     return p;
@@ -173,13 +205,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
     clearTimeout(timers.current.guard);
     stopRing.current?.(); stopRing.current = null;
     if (uiRef.current.phase === 'active') return;
+    if (!rep.current.connectedAt) rep.current.connectedAt = Date.now();
     sound.connected();
     put({ ...uiRef.current, phase: 'active' });
     const t0 = Date.now();
     timers.current.tick = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 1000);
     let mark: StatsMark | null = null;
     if (!viaAgora.current) timers.current.stats = setInterval(async () => {
-      try { const r = readQuality((await pc.current!.getStats()).values(), mark); mark = r.next; setQuality(gradeQuality(r)); } catch { /* the call may be closing */ }
+      try {
+        const st = await pc.current!.getStats();
+        const r = readQuality(st.values(), mark); mark = r.next; setQuality(gradeQuality(r));
+        rep.current.snap = readPath(st.values());
+      } catch { /* the call may be closing */ }
     }, 3000);
   }
   /** A connection that has not come up 25 s after the answer is given up on, with the reason shown. */
@@ -221,6 +258,40 @@ export function CallProvider({ children }: { children: ReactNode }) {
       return sess;
     }, () => null);   // it did not work: the answer joins as before
   };
+  /** The connection dropped during the call: up to three ICE restarts within 20 s, then the call ends as failed. The caller
+   *  makes each restart offer (call_reoffer); the one called asks for it (call_restart), so both never offer at once. */
+  function reconnect() {
+    const u = uiRef.current, r = reconn.current;
+    if (u.phase !== 'active' || viaAgora.current) return;
+    if (!r.active) {
+      r.active = true; r.attempts = 0; rep.current.reconnects++;
+      put({ ...u, reconnecting: true });
+      r.giveUp = setTimeout(() => { if (reconn.current.active && uiRef.current.call === u.call) hangUp('failed'); }, 20_000);
+    }
+    if (r.attempts >= 3) return;
+    r.attempts++;
+    if (isCaller.current) void restartOffer(); else send({ t: 'call_restart', call: u.call });
+    clearTimeout(r.retry);
+    r.retry = setTimeout(() => { if (reconn.current.active) reconnect(); }, 6000);
+  }
+  function reconnected() {
+    const r = reconn.current;
+    clearTimeout(r.retry); clearTimeout(r.giveUp);
+    reconn.current = { active: false, attempts: 0 };
+    rep.current.reconnectsOk++;
+    if (uiRef.current.reconnecting) put({ ...uiRef.current, reconnecting: false });
+  }
+  async function restartOffer() {
+    const p = pc.current, u = uiRef.current;
+    if (!p || viaAgora.current || u.phase !== 'active') return;
+    try {
+      p.restartIce?.();
+      const o = await p.createOffer({ iceRestart: true });
+      o.sdp = voiceSdp(o.sdp ?? '');
+      await p.setLocalDescription(o);
+      send({ t: 'call_reoffer', call: u.call, sdp: o.sdp });
+    } catch (e) { console.warn('[call] restart offer failed', e); }
+  }
   const guardConnect = () => { clearTimeout(timers.current.guard); timers.current.guard = setTimeout(() => { const ph = uiRef.current.phase; if (ph !== 'active' && ph !== 'idle' && ph !== 'ended') hangUp('failed'); }, 25_000); };
 
   const start = useCallback(async (circle: number, name: string, peer?: Peer) => {
@@ -228,6 +299,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (ph !== 'idle' && ph !== 'ended') return;
     clearTimeout(timers.current.ended);
     const call = newId();
+    isCaller.current = true;
     put({ phase: 'calling', call, circle, name, answered: false, peer: peer ?? null });
     if (!calls.connected) return endWith(t.calls.notConnected);
     const alive = () => uiRef.current.call === call && uiRef.current.phase !== 'ended';   // the person may cancel while a permission prompt or a request is still open
@@ -241,6 +313,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (!p || !alive()) { p?.close(); if (pc.current === p) pc.current = null; micP.then(x => x?.getTracks().forEach(y => y.stop())); return; }
       const tx = p.addTransceiver('audio', { direction: 'sendrecv' });
       const offer = await p.createOffer();
+      offer.sdp = voiceSdp(offer.sdp ?? '');
       await p.setLocalDescription(offer);
       if (!alive()) { micP.then(x => x?.getTracks().forEach(y => y.stop())); return; }
       agoraKey.current = (await agoraOn()) ? newAgoraKey() : '';
@@ -270,6 +343,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!p || !alive()) { p?.close(); if (pc.current === p) pc.current = null; if (stream.current === s) stream.current = null; s.getTracks().forEach(x => x.stop()); return; }
     s.getTracks().forEach(tr => p.addTrack(tr, s));
     const offer = await p.createOffer();
+    offer.sdp = voiceSdp(offer.sdp ?? '');
     await p.setLocalDescription(offer);
     if (!alive()) return;
     agoraKey.current = (await agoraOn()) ? newAgoraKey() : '';
@@ -283,6 +357,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (u.phase !== 'incoming') return;
     stopRing.current?.(); stopRing.current = null;
     put({ ...u, phase: 'connecting', answered: true });
+    isCaller.current = false; rep.current.answeredAt = Date.now();
     const alive = () => uiRef.current.call === u.call && uiRef.current.phase === 'connecting';   // the caller may give up while we wait for the microphone
     const here = () => uiRef.current.call === u.call && uiRef.current.phase !== 'ended' && uiRef.current.phase !== 'idle';   // once answered: the voice may already be up
     const stop = (x: MediaStream | null) => x?.getTracks().forEach(y => y.stop());
@@ -310,6 +385,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     await p.setRemoteDescription({ type: 'offer', sdp: offerSdp.current });
     remoteSet.current = true;
     const ans = await p.createAnswer();
+    ans.sdp = voiceSdp(ans.sdp ?? '');
     await p.setLocalDescription(ans);
     if (!alive()) { if (early) void micP.then(stop); return; }
     answerSdp.current = useAgora ? withAgora(ans.sdp ?? '', '1') : ans.sdp ?? '';
@@ -366,7 +442,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
     const u = uiRef.current;
     if (f.call !== u.call || u.phase === 'ended') return;
-    if (f.t === 'call_taken') { if (u.phase === 'incoming' || (u.phase === 'connecting' && !answerSdp.current.length)) cleanup(); return; }
+    if (f.t === 'call_taken') {
+      // Answered in another tab or device: that one reports the call, not this one (both share the call and the user).
+      if (u.phase === 'incoming' || (u.phase === 'connecting' && !answerSdp.current.length)) { rep.current.answeredAt = 0; cleanup(); }
+      return;
+    }
     if (f.t === 'call_end') { if (u.phase !== 'idle') finish(f.reason); return; }
     // The server says whether a device of theirs is ringing ("Ringing…", ringback) or the call waits for one ("Calling…").
     if (f.t === 'call_ringing' && u.phase === 'calling') { put({ ...u, rung: true }); if (!stopRing.current) stopRing.current = sound.ringback(); return; }
@@ -374,6 +454,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (f.t === 'call_answer' && u.phase === 'calling') {
       stopRing.current?.(); stopRing.current = null;
       answerSdp.current = f.sdp;
+      rep.current.answeredAt = Date.now();
       put({ ...u, phase: 'connecting', answered: true });
       const p = pc.current;
       if (agoraKey.current && agoraIn(f.sdp) === '1') {
@@ -392,15 +473,43 @@ export function CallProvider({ children }: { children: ReactNode }) {
       guardConnect();
       return;
     }
+    // Reconnecting: the caller's ICE-restart offer (answered here), its answer, or the other side asking for one.
+    if (f.t === 'call_reoffer' && !isCaller.current && pc.current && typeof f.sdp === 'string') {
+      const p = pc.current;
+      void (async () => {
+        try {
+          await p.setRemoteDescription({ type: 'offer', sdp: f.sdp });
+          const a = await p.createAnswer(); a.sdp = voiceSdp(a.sdp ?? '');
+          await p.setLocalDescription(a);
+          send({ t: 'call_reanswer', call: u.call, sdp: a.sdp });
+          if (reconn.current.active && p.connectionState === 'connected') setTimeout(() => { if (reconn.current.active && p.connectionState === 'connected') reconnected(); }, 2500);
+        } catch (e) { console.warn('[call] restart answer failed', e); }
+      })();
+      return;
+    }
+    if (f.t === 'call_reanswer' && isCaller.current && pc.current && typeof f.sdp === 'string') {
+      // A restart the other side asked for while this side's path never dropped: no state change follows, so the path being up ends the wait here.
+      const p = pc.current;
+      p.setRemoteDescription({ type: 'answer', sdp: f.sdp }).then(() => { if (reconn.current.active && p.connectionState === 'connected') reconnected(); }).catch(e => console.warn('[call] restart answer not taken', e));
+      return;
+    }
+    if (f.t === 'call_restart' && isCaller.current) { if (u.phase === 'active') { if (!reconn.current.active) reconnect(); else void restartOffer(); } return; }
     if (f.t === 'call_ice') {
       const p = pc.current;
       if (p && remoteSet.current) { if (f.candidate) p.addIceCandidate(f.candidate).catch(() => {}); } else pending.current.push(f.candidate);
     }
   }), [finish, hangUp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The network came back or changed: restart ICE at once rather than wait for the old path to time out.
+  useEffect(() => {
+    const back = () => { const u = uiRef.current; if (u.phase === 'active' && !viaAgora.current) { if (isCaller.current) void restartOffer(); else send({ t: 'call_restart', call: u.call }); } };
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
   // Closing the page: the server tells the other side when this page stops asking; this just makes it faster.
   useEffect(() => {
-    const bye = () => { const u = uiRef.current; if (u.phase !== 'idle' && u.phase !== 'ended') send({ t: 'call_end', call: u.call }, true); };
+    const bye = () => { const u = uiRef.current; if (u.phase !== 'idle' && u.phase !== 'ended') { send({ t: 'call_end', call: u.call }, true); sendReport(); } };
     window.addEventListener('pagehide', bye);
     return () => window.removeEventListener('pagehide', bye);
   }, []);
@@ -533,6 +642,7 @@ function CallWindow(p: WinProps) {
   const status = ui.phase === 'incoming' ? c.incomingVoice
     : ui.phase === 'calling' ? (ui.rung ? c.ringing : c.calling)
     : ui.phase === 'connecting' ? c.connecting
+    : ui.reconnecting ? c.reconnecting
     : ui.phase === 'ended' ? (ui.note ?? c.ended)
     : clock(p.secs);
   const inCall = ui.phase === 'calling' || ui.phase === 'connecting' || ui.phase === 'active';

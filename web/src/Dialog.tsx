@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import { useI18n } from './i18n';
 
 /** A centred card over a dimmed page. Escape or a click outside closes it. */
-export function Dialog({ children, onClose, label, wide, plain }: { children: ReactNode; onClose: () => void; label: string; /** A bigger card (a photo preview), from sm up. */ wide?: boolean;
+export function Dialog({ children, onClose, label, wide, huge, plain }: { children: ReactNode; onClose: () => void; label: string; /** A bigger card (a photo preview), from sm up. */ wide?: boolean; /** Nearly the whole screen (Stripe's payment form, which lays itself out in two columns when it has the room). */ huge?: boolean;
   /** WhatsApp Web's small confirm box (measured: 280px, radius 28px, padding 24/16/16, menu surface, a light veil). */ plain?: boolean }) {
   // Where a downward drag started, so a sheet can be pushed away with a thumb.
   const drag = useRef<{ y: number; el: HTMLDivElement } | null>(null);
@@ -23,7 +23,7 @@ export function Dialog({ children, onClose, label, wide, plain }: { children: Re
     // from sm up it stays the centred card.
     <div className={`fixed inset-0 z-50 ${plain ? 'bg-black/30' : 'bg-black/50 backdrop-blur-[2px]'} flex items-end sm:items-center justify-center sm:p-4 animate-fade-in`} onClick={e => { e.stopPropagation(); onClose(); }}>
       <div role="dialog" aria-modal="true" aria-label={label}
-        className={plain ? 'wa-dlg w-full sm:w-[280px] animate-menu-in' : `sheet card elevated-3 w-full ${wide ? 'sm:max-w-xl' : 'sm:max-w-sm'} max-h-[88dvh] overflow-y-auto
+        className={plain ? 'wa-dlg w-full sm:w-[280px] animate-menu-in' : `sheet card elevated-3 w-full ${huge ? 'sm:max-w-6xl' : wide ? 'sm:max-w-xl' : 'sm:max-w-sm'} max-h-[88dvh] overflow-y-auto
           !rounded-b-none sm:!rounded-2xl !rounded-t-3xl px-5 pt-3 sm:pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]`}
         onClick={e => e.stopPropagation()}
         onTouchStart={e => { drag.current = { y: e.touches[0].clientY, el: e.currentTarget }; }}

@@ -86,7 +86,7 @@ export interface MessageHit {
 }
 /** `skipped`: how many of your chats the server could not look inside — encrypted (ciphertext only) or locked by you. */
 export interface Across { results: MessageHit[]; skipped: number }
-export interface GalleryItem extends Attachment { messageId: number; seq: number; createdAt: string; author: string | null }
+export interface GalleryItem extends Attachment { messageId: number; seq: number; createdAt: string; author: string | null; entryId?: number | null; entryTitle?: string | null }
 export interface ArchiveEntry {
   id: number; title: string; summary: string; category: string | null; eventDate: string; source: 'auto' | 'manual';
   kind: 'event' | 'funny' | 'debate' | 'conflict'; media?: Array<{ id: number; kind: 'image' | 'voice' | 'video' }>; status: 'open' | 'resolved' | 'faded' | null; pending: boolean; canAct: boolean; protected?: boolean;

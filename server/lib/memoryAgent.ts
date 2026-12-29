@@ -194,7 +194,9 @@ APPLICATION NOTES
   "ابني"/"my son" from that sender is one of their children (a person whose parents
   include the sender).
 - event_type is one of: birth, pregnancy, wedding, engagement, graduation, career,
-  travel, birthday, gathering, death, health, achievement, family_news.
+  retirement, travel, relocation, birthday, gathering, quran_completion, death, health,
+  achievement, family_news. relocation is moving to a new home (not a trip);
+  quran_completion is someone completing the Quran (ختم القرآن).
 - Write title and summary in the supplied locale (ar: Arabic, en: English), even when
   the names are written in another script.
 - calendar lists the days after the first new message, each with its weekday in the
@@ -213,10 +215,10 @@ const STATUSES: readonly Status[] = ['upcoming', 'completed', 'postponed', 'canc
 
 const EVENT_TYPES: Record<string, MemoryCategory> = {
   birth: 'birth', baby: 'birth', newborn: 'birth', pregnancy: 'pregnancy', wedding: 'marriage', marriage: 'marriage', engagement: 'engagement',
-  graduation: 'graduation', career: 'career', career_milestone: 'career', job: 'career', promotion: 'career', retirement: 'career',
-  travel: 'travel', trip: 'travel', relocation: 'travel', move: 'travel', birthday: 'birthday', anniversary: 'birthday',
+  graduation: 'graduation', career: 'career', career_milestone: 'career', job: 'career', promotion: 'career', retirement: 'retirement', retired: 'retirement',
+  travel: 'travel', trip: 'travel', relocation: 'relocation', move: 'relocation', moving: 'relocation', new_home: 'relocation', birthday: 'birthday', anniversary: 'birthday',
   gathering: 'gathering', family_gathering: 'gathering', reunion: 'gathering', death: 'passing', passing: 'passing', health: 'health', illness: 'health',
-  achievement: 'achievement', family_news: 'family_news',
+  achievement: 'achievement', family_news: 'family_news', quran: 'quran', quran_completion: 'quran', khatm: 'quran', khatma: 'quran',
 };
 const categoryOf = (v: unknown): MemoryCategory | null => {
   if (typeof v !== 'string' || !v.trim()) return null;
@@ -570,7 +572,7 @@ export function applyDecisions(circleId: number, built: AgentInput, adopt: Map<n
   let valid = 0;
 
   // Kinds the rules cannot tell apart, or tell only roughly: moving between them is a correction, not another event.
-  const KIN: MemoryCategory[][] = [['marriage', 'engagement'], ['achievement', 'career', 'graduation'], ['birth', 'pregnancy'], ['family_news', 'gathering', 'birthday'], ['health', 'passing']];
+  const KIN: MemoryCategory[][] = [['marriage', 'engagement'], ['achievement', 'career', 'graduation', 'retirement', 'quran'], ['birth', 'pregnancy'], ['family_news', 'gathering', 'birthday'], ['health', 'passing'], ['travel', 'relocation']];
   const sameKind = (a: unknown, b: MemoryCategory | null) => !a || !b || a === b || a === 'family_news' || b === 'family_news' || KIN.some(k => k.includes(a as MemoryCategory) && k.includes(b));
   /** Whether an update's fields describe another event than this memory: another main person, or another kind of event. */
   const otherEvent = (e: Row, f: Fields): string | null => {

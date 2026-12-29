@@ -520,6 +520,7 @@
  "clRinging": "Гудки..",
  "clIncoming": "Входящий звонок…",
  "clConnecting": "Соединение…",
+"clReconnecting": "Восстановление связи…",
  "clAccept": "Принять",
  "clDecline": "Отклонить",
  "clEnd": "Завершить",

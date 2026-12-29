@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, avatarSource, mediaSource, type Chat } from './api';
 import { startVoiceCall, useCall } from './calls';
 import { startGroupCall } from './groupCalls';
-import { isRtl, locale, t } from './i18n';
+import { alignStart, isRtl, locale, t } from './i18n';
 import { Icon } from './icons';
 import { live } from './live';
 import { TAB_SPACE } from './Tabs';
@@ -117,7 +117,7 @@ export function CallsPage() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, borderRadius: 22, paddingHorizontal: 14, marginTop: ios ? 4 : 12, backgroundColor: p.fill }}>
         <Icon name="search" size={19} color={p.ink} />
         <TextInput value={q} onChangeText={setQ} placeholder={t.callsSearch} placeholderTextColor={p.muted} returnKeyType="search"
-          style={{ flex: 1, fontSize: 17, color: p.ink, paddingVertical: 0 }} accessibilityLabel={t.callsSearch} />
+          style={[{ flex: 1, fontSize: 17, color: p.ink, paddingVertical: 0 }, alignStart()]} accessibilityLabel={t.callsSearch} />
         {!!q && <Pressable onPress={() => setQ('')} hitSlop={8} accessibilityRole="button" accessibilityLabel={t.clearSearch}><Icon name="x" size={16} color={p.muted} /></Pressable>}
       </View>
       {!q.trim() && (
@@ -161,7 +161,7 @@ export function CallsPage() {
             <Icon name="arrow-back" size={23} color={p.ink} />
           </Pressable>
           <TextInput autoFocus value={q} onChangeText={setQ} placeholder={t.callsSearch} placeholderTextColor={p.muted} returnKeyType="search"
-            accessibilityLabel={t.callsSearch} style={{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }} />
+            accessibilityLabel={t.callsSearch} style={[{ flex: 1, fontSize: 18, color: p.ink, paddingVertical: 8, marginStart: space.xs }, alignStart()]} />
           {!!q && (
             <Pressable onPress={() => setQ('')} accessibilityRole="button" accessibilityLabel={t.clearSearch} hitSlop={6}
               style={{ width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }}>

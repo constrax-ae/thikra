@@ -322,6 +322,7 @@
 "calls.calling": "Anruf läuft…",
 "calls.incoming": "ruft dich an…",
 "calls.connecting": "Ton wird verbunden…",
+"calls.reconnecting": "Verbindung wird wiederhergestellt…",
 "calls.accept": "Annehmen",
 "calls.decline": "Ablehnen",
 "calls.cancel": "Abbrechen",
@@ -920,8 +921,8 @@
 "trigEvent": "Bei einem Ereignis",
 "trigDeath": "Nach meinem Tod",
 "trigDateHelp": "Öffnet sich von selbst an dem Datum, das du wählst, einmalig oder jedes Jahr.",
-"trigEventHelp": "Der Agent liest die Nachrichten des Kreises; wenn er schließt, dass der Anlass stattgefunden hat (mehr als 3 Nachrichten von mindestens 3 Mitgliedern, oder von 2 Mitgliedern, wenn nur noch 3 andere übrig sind), wartet er 3 Tage und öffnet den Brief dann. Oder du öffnest ihn, wann du willst. Der Agent muss im Kreis aktiv sein.",
-"trigDeathHelp": "Der Agent liest die Nachrichten des Kreises; wenn er schließt, dass du gestorben bist (mehr als 3 Nachrichten von mindestens 3 Mitgliedern, oder von 2 Mitgliedern, wenn nur noch 3 andere übrig sind), wartet er 3 Tage und öffnet den Brief dann, auch Monate oder Jahre später. Du (wenn du lebst) oder ein Kreisverwalter könnt das stoppen. Kommt der Agent nie zu diesem Schluss, öffnet sich nichts. Deine Familie wird wissen, dass du Briefe hinterlassen hast, aber nicht, was darin steht. Der Agent muss im Kreis aktiv sein.",
+"trigEventHelp": "Der Agent liest die Nachrichten des Kreises; wenn er schließt, dass der Anlass stattgefunden hat, wartet er 3 Tage und öffnet den Brief dann. Oder du öffnest ihn, wann du willst. Der Agent muss im Kreis aktiv sein.",
+"trigDeathHelp": "Der Agent liest die Nachrichten des Kreises; wenn er schließt, dass du gestorben bist, wartet er 3 Tage und öffnet den Brief dann, auch Monate oder Jahre später. Du (wenn du lebst) oder ein Kreisverwalter könnt das stoppen. Kommt der Agent nie zu diesem Schluss, öffnet sich nichts. Deine Familie wird wissen, dass du Briefe hinterlassen hast, aber nicht, was darin steht. Der Agent muss im Kreis aktiv sein.",
 "occasionLabel": "Anlass (der Titel des Briefs)",
 "occasionHint": "z. B. Khalids Hochzeit, Saras Abschluss",
 "letterContent": "Der Brief",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Abgesagt",
 "mem.field.status": "Status",
 "mem.field.details": "Details",
-"mem.field.eventDateText": "Datum wie genannt"
+"mem.field.eventDateText": "Datum wie genannt",
+"sealedConfirmations": "Wie viele Mitglieder bestätigen es",
+"sealedConfirmationsHelp": "Sie schreiben im Chat, dass es eingetreten ist; dann beginnt die Wartezeit, bevor der Brief sich öffnet. Wählen Sie eine Zahl, die zu Ihrem Kreis passt.",
+"errors.confirmations_exceed_members": "Mehr Bestätigungen als der Kreis Mitglieder hat: der Brief könnte nie geöffnet werden",
+"cat.retirement": "Ruhestand",
+"cat.quran": "Koran-Abschluss",
+"cat.relocation": "Umzug",
+"inEvent": "Ereignis"
 }

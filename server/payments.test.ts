@@ -87,6 +87,40 @@ test('checkout: managers only, the price comes from our plan table (never the br
   assert.equal(formEncode({ a: { b: [1].length, c: { d: 'x' } } }).toString(), 'a%5Bb%5D=1&a%5Bc%5D%5Bd%5D=x');
 });
 
+test('the payment window: with a publishable key the web gets Stripe\'s form for its own page (embedded), with none it keeps the redirect', async () => {
+  const before = process.env.STRIPE_PUBLISHABLE_KEY;
+  try {
+    delete process.env.STRIPE_PUBLISHABLE_KEY;
+    assert.equal((await call(alice.cookie, '/api/plans')).json.embedded, false, 'no publishable key: no window');
+    seen.length = 0;
+    const plain = await call(alice.cookie, `/api/circles/${fam}/checkout`, { plan: 'family', interval: 'month', embedded: true });
+    assert.equal(plain.json.url, 'https://checkout.stripe.test/pay/cs_test_1', 'asked for the window without a key: Stripe\'s page, as before');
+    assert.equal(new URLSearchParams(seen[0].body).get('ui_mode'), null);
+
+    process.env.STRIPE_PUBLISHABLE_KEY = 'pk_test_abcdefghijklmnop';
+    assert.equal((await call(alice.cookie, '/api/plans')).json.embedded, true);
+    reply = { status: 200, body: { id: 'cs_test_2', client_secret: 'cs_test_2_secret_xyz', url: null } };
+    seen.length = 0;
+    const w = await call(alice.cookie, `/api/circles/${fam}/checkout`, { plan: 'family', interval: 'month', embedded: true });
+    assert.equal(w.status, 200);
+    assert.deepEqual(w.json, { clientSecret: 'cs_test_2_secret_xyz', publishableKey: 'pk_test_abcdefghijklmnop' });
+    const q = new URLSearchParams(seen[0].body);
+    assert.equal(q.get('ui_mode'), 'embedded');
+    assert.equal(q.get('return_url'), `https://thekra.example.test/?paid=1#/circle/${fam}/settings`, 'a bank redirect comes back to the family');
+    assert.equal(q.get('redirect_on_completion'), 'if_required', 'a plain card payment stays in the window');
+    assert.equal(q.get('success_url'), null); assert.equal(q.get('cancel_url'), null);
+    assert.equal(q.get('metadata[circle_id]'), String(fam), 'the webhook still knows whose payment it is');
+    assert.equal(q.get('line_items[0][price_data][unit_amount]'), '199', 'the price still comes from our table');
+    assert.equal((await call(bob.cookie, `/api/circles/${fam}/checkout`, { plan: 'family', interval: 'month', embedded: true })).status, 403, 'managers only, window or not');
+  } finally {
+    if (before === undefined) delete process.env.STRIPE_PUBLISHABLE_KEY; else process.env.STRIPE_PUBLISHABLE_KEY = before;
+    reply = { status: 200, body: { id: 'cs_test_1', url: 'https://checkout.stripe.test/pay/cs_test_1' } };
+    // These checkouts count towards Alice's 10 an hour; the tests after this one start from a clean count.
+    const { state, MemoryRateLimiter } = await import('./state.ts');
+    state.limiter = new MemoryRateLimiter();
+  }
+});
+
 test('the webhook only believes a signed, recent request; a repeated delivery changes nothing twice', async () => {
   const e = ev('checkout.session.completed', { mode: 'subscription', customer: 'cus_1', subscription: 'sub_1', client_reference_id: String(fam), metadata: { circle_id: String(fam), plan: 'family', interval: 'month' } });
   assert.equal((await hook(e, { sig: 't=1,v1=deadbeef' })).status, 400, 'forged signature');

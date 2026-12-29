@@ -533,6 +533,7 @@
  "clRinging": "گھنٹی بج رہی ہے..",
  "clIncoming": "آنے والی کال…",
  "clConnecting": "کنیکٹ ہو رہا ہے…",
+"clReconnecting": "دوبارہ کنیکٹ ہو رہا ہے…",
  "clAccept": "اٹھائیں",
  "clDecline": "مسترد کریں",
  "clEnd": "ختم کریں",

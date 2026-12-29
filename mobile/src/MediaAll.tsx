@@ -19,7 +19,20 @@ import { Muted, Txt } from './ui';
 import { VideoPlayer } from './VideoPlayer';
 
 export interface MediaItem { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null;
-  createdAt?: string; author?: string | null }
+  createdAt?: string; author?: string | null;
+  /** The memory this photo is kept with, when the viewer may see it. */ entryId?: number | null; entryTitle?: string | null }
+
+/** On a gallery photo kept with a memory: says so, and a tap opens that memory in the archive (the web's "Event" badge). */
+export function EventBadge({ title, onOpen }: { title?: string | null; onOpen?: () => void }) {
+  const label = title ? `${t.galleryEvent}: ${title}` : t.galleryEvent;
+  return (
+    <Pressable onPress={() => (onOpen ? onOpen() : toast(label))} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}
+      style={{ position: 'absolute', top: 4, start: 4, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 10, backgroundColor: '#000000a6' }}>
+      <Icon name="memory" size={11} color="#fff" />
+      <Txt weight="medium" style={{ fontSize: 10, color: '#fff' }}>{t.galleryEvent}</Txt>
+    </Pressable>
+  );
+}
 
 type Kind = MediaItem['kind'];
 type Pick = Kind | 'link';
@@ -97,7 +110,7 @@ export function LinksList({ msgs, edge }: { msgs: Msg[]; /** Android's page runs
   );
 }
 
-export function MediaAll({ media, msgs }: { media: MediaItem[] | null; msgs?: Msg[] }) {
+export function MediaAll({ media, msgs, onOpenMemory }: { media: MediaItem[] | null; msgs?: Msg[]; onOpenMemory?: (entryId: number) => void }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
   const [only, setOnly] = useState<Pick | null>(null);
@@ -142,6 +155,7 @@ export function MediaAll({ media, msgs }: { media: MediaItem[] | null; msgs?: Ms
               <Icon name="play" size={16} color="#fff" />
             </View>
           )}
+          {!!m.entryId && <EventBadge title={m.entryTitle} onOpen={onOpenMemory ? () => onOpenMemory(m.entryId!) : undefined} />}
         </>
       )}
     </Pressable>

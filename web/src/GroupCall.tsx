@@ -1,5 +1,6 @@
-// Group voice calls (TAM-09), the browser side. Server: server/lib/groupCalls.ts. The voice goes over Agora only
-// (agoraCall.ts joinGroupAgora); ringing and "who is in the call" come on the same call channel as one-to-one calls
+// Group voice calls (TAM-09), the browser side. Server: server/lib/groupCalls.ts. The voice goes peer to peer between
+// everyone in the call (groupMesh.ts, mode 'mesh': WebRTC with Cloudflare TURN as the fallback), or over Agora while that
+// is still the provider (agoraCall.ts joinGroupAgora, mode 'agora'); ringing and "who is in the call" come on the same call channel as one-to-one calls
 // (callSignal.ts: gcall_ring, gcall_stop, gcall_state, gcall_end).
 //
 // The window is the one-to-one call's dark card: the group's face and name, the time, the people in the call (a green ring
@@ -13,13 +14,14 @@ import { Icon } from './icons';
 import { Avatar, PersonAvatar } from './Groups';
 import * as sound from './callSounds';
 import { joinGroupAgora, type GroupAgoraSession, type GroupPass } from './agoraCall';
-import { clock } from './calls';
+import { joinGroupMesh, type MeshSession } from './groupMesh';
+import { clock, micWithin } from './calls';
 import { live } from './live';
 
 export interface GroupCallState {
   id: string; circle: number; title: string; kind: string; photo: number | null; starter: number; startedAt: string;
   participants: Array<{ id: number; name: string; avatarAt: string | null; muted: boolean; joinedAt: string }>;
-  ringing: number[]; max: number;
+  ringing: number[]; max: number; mode?: 'mesh' | 'agora';
 }
 type Phase = 'idle' | 'incoming' | 'joining' | 'in' | 'ended';
 interface Ui {
@@ -41,7 +43,7 @@ const GroupCtx = createContext<Ctx>({ start: () => {}, busy: false, active: new 
 export const useGroupCalls = () => useContext(GroupCtx);
 
 const newId = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
-type Joined = { call: GroupCallState; key: string; agora: GroupPass | null };
+type Joined = { call: GroupCallState; key: string; agora: GroupPass | null; mode?: 'mesh' | 'agora' };
 
 export function GroupCallProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n();
@@ -64,7 +66,9 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<CircleDetail['members']>([]);
   const [active, setActive] = useState<Map<number, GroupCallState>>(new Map());
   const [now, setNow] = useState(Date.now());
-  const session = useRef<GroupAgoraSession | null>(null);
+  const session = useRef<(GroupAgoraSession & Partial<Pick<MeshSession, 'sync' | 'signal'>>) | null>(null);
+  /** Peer-to-peer set-up messages that came while the audio was still starting: given to the session once it is there. */
+  const earlySig = useRef<Array<{ call: string; from: number; sig: any }>>([]);
   const stream = useRef<MediaStream | null>(null);
   const stopRing = useRef<(() => void) | null>(null);
   const timers = useRef<{ beat?: ReturnType<typeof setInterval>; tick?: ReturnType<typeof setInterval>; ended?: ReturnType<typeof setTimeout> }>({});
@@ -79,7 +83,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
   const release = useCallback(() => {
     stopRing.current?.(); stopRing.current = null;
     clearInterval(timers.current.beat); clearInterval(timers.current.tick);
-    session.current?.leave(); session.current = null;
+    session.current?.leave(); session.current = null; earlySig.current = [];
     stream.current?.getTracks().forEach(x => x.stop()); stream.current = null;
     setMuted(false); mutedRef.current = false; setSpeaking([]); setQuality(null); heardOthers.current = false;
   }, []);
@@ -101,6 +105,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
     const before = new Set((u.state?.participants ?? []).map(p => p.id)), now = new Set(s.participants.map(p => p.id));
     const came = [...now].some(id => !before.has(id) && id !== meRef.current), went = [...before].some(id => !now.has(id) && id !== meRef.current);
     put({ ...u, state: s });
+    session.current?.sync?.(s.participants);   // peer to peer: connect to newcomers, close the ones who left
     if (u.phase === 'in' && heardOthers.current) { if (came) sound.joined(); else if (went) sound.left(); }
     const others = s.participants.some(p => p.id !== meRef.current);
     if (others && !heardOthers.current) { heardOthers.current = true; stopRing.current?.(); stopRing.current = null; if (u.phase === 'in') sound.connected(); }
@@ -109,8 +114,9 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 
   async function mic(): Promise<MediaStream | null> {
     if (!navigator.mediaDevices?.getUserMedia) { endWith(c.micUnavailable); return null; }
-    try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch (e: any) { endWith(e?.name === 'NotFoundError' ? c.micUnavailable : c.micDenied); return null; }
+    const asking = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(p => p.state !== 'granted', () => true) ?? true;
+    try { return await micWithin({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }, asking); }
+    catch (e: any) { endWith(e?.name === 'NotFoundError' || e?.name === 'TimeoutError' ? c.micUnavailable : c.micDenied); return null; }
   }
 
   const errorNote = (e: any) => {
@@ -128,9 +134,14 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
   /** In the call: join the audio, say "still here" every 10 s, keep the time. */
   async function enter(j: Joined, s: MediaStream) {
     const u = uiRef.current;
-    if (!j.agora) { endWith(c.groupOff); return; }
+    const mesh = j.mode === 'mesh' || j.call.mode === 'mesh';
+    if (!mesh && !j.agora) { endWith(c.groupOff); return; }
     try {
-      session.current = await joinGroupAgora(j.agora, j.key, s.getAudioTracks()[0]!, {
+      session.current = mesh ? await joinGroupMesh(j.call.id, meRef.current ?? 0, s.getAudioTracks()[0]!, {
+        onSpeaking: ids => setSpeaking(ids),
+        onQuality: q => setQuality(q),
+        onPeople: () => { if (uiRef.current.id === j.call.id) void refresh(j.call.id); },
+      }) : await joinGroupAgora(j.agora!, j.key, s.getAudioTracks()[0]!, {
         onSpeaking: ids => setSpeaking(ids),
         onQuality: q => setQuality(q),
         onFailed: () => { if (uiRef.current.id === j.call.id) { console.warn('[group call] Agora connection lost'); leave(c.lost); } },
@@ -139,8 +150,10 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
     } catch (e) { console.warn('[group call] could not join the audio', e); void api(`/groupcalls/${j.call.id}/leave`, { method: 'POST', body: {} }).catch(() => {}); endWith(c.failed); return; }
     if (uiRef.current.id !== j.call.id || uiRef.current.phase === 'idle' || uiRef.current.phase === 'ended') { session.current?.leave(); session.current = null; return; }
     session.current.setMuted(mutedRef.current);
+    for (const x of earlySig.current.splice(0)) if (x.call === j.call.id) session.current.signal?.(x.from, x.sig);
     // A "who is in the call" that came while the audio was starting is newer than the join's answer: keep it.
     const latest = uiRef.current.state?.id === j.call.id ? uiRef.current.state : j.call;
+    session.current.sync?.(latest.participants);
     put({ ...u, ...uiRef.current, phase: 'in', state: latest });
     const others = latest.participants.some(p => p.id !== meRef.current);
     heardOthers.current = others;
@@ -219,6 +232,11 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
       stopRing.current?.(); stopRing.current = sound.ringtone();
     } else if (f.t === 'gcall_stop') {
       if (u.phase === 'incoming' && u.id === f.call) endWith();
+    } else if (f.t === 'gcall_sig') {
+      if (u.id === f.call && (u.phase === 'in' || u.phase === 'joining')) {
+        if (session.current) session.current.signal?.(Number(f.from), f.sig);
+        else if (earlySig.current.length < 200) earlySig.current.push({ call: f.call, from: Number(f.from), sig: f.sig });
+      }
     } else if (f.t === 'gcall_state' && f.call?.id) {
       onState(f.call as GroupCallState);
     } else if (f.t === 'gcall_end') {
@@ -232,7 +250,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 
   // Closing the page leaves the call (the server would notice after 35 s anyway).
   useEffect(() => {
-    const bye = () => { const u = uiRef.current; if (u.phase === 'in' || u.phase === 'joining') void fetch(`/api/groupcalls/${encodeURIComponent(u.id)}/leave`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{}' }); };
+    const bye = () => { const u = uiRef.current; if (u.phase === 'in' || u.phase === 'joining') { session.current?.leave(); session.current = null; } if (u.phase === 'in' || u.phase === 'joining') void fetch(`/api/groupcalls/${encodeURIComponent(u.id)}/leave`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{}' }); };
     window.addEventListener('pagehide', bye);
     return () => window.removeEventListener('pagehide', bye);
   }, []);

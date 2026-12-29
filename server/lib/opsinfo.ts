@@ -8,6 +8,7 @@ import { paymentsOn, stripeMode, webhookSecret } from './stripe.ts';
 import { errorsSince, jobStatus, recentErrors } from './jobs.ts';
 import { readPending, lastRestore } from '../pending-restore.ts';
 import { aiInfo, price as aiPrice } from './ai.ts';
+import { callQualitySummary } from './callQuality.ts';
 
 // The state of the machine room, in one place: background jobs, errors, outside services, what the platform costs this month, and the app version rule.
 const setting = (k: string) => { try { return JSON.parse(String(one('SELECT value FROM settings WHERE key = ?', k)?.value ?? '{}')); } catch { return {}; } };
@@ -53,5 +54,6 @@ export function overview() {
   return {
     jobs, errors: recentErrors(20), errors24h: errorsSince(24), errors1h: errorsSince(1), providers: providers(), costs: costs(), appConfig: appConfig(),
     restore: { pending: readPending(dbFile), last: lastRestore },
+    calls: callQualitySummary(30),
   };
 }

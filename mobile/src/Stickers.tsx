@@ -11,7 +11,7 @@ import { EmojiTab } from './EmojiTab';
 import { Storage } from 'expo-sqlite/kv-store';
 import { STICKER_PACKS, findSticker } from '../../core/stickers';
 import { api, mediaSource } from './api';
-import { t } from './i18n';
+import { alignStart, t } from './i18n';
 import { Icon } from './icons';
 import { elevation, font, radius, space, usePalette } from './theme';
 
@@ -186,7 +186,7 @@ export function SharePanel({ height, bottom = 0, enc, onSticker, onGif, onEmoji 
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, height: 40, paddingHorizontal: space.md, borderRadius: 12, backgroundColor: p.composer, marginBottom: space.sm }}>
                 <Icon name="search" size={18} color={p.muted} />
                 <TextInput value={q} onChangeText={setQ} placeholder={t.searchGifs} placeholderTextColor={p.muted} accessibilityLabel={t.searchGifs}
-                  style={{ flex: 1, fontSize: 16, ...font.regular, color: p.ink }} returnKeyType="search" autoCorrect={false} />
+                  style={[{ flex: 1, fontSize: 16, ...font.regular, color: p.ink }, alignStart()]} returnKeyType="search" autoCorrect={false} />
               </View>
               {!q && recentGifs.length > 0 && <>{head(t.recentlyUsed)}<View style={{ marginBottom: space.sm }}>{gifGrid(recentGifs.slice(0, 6))}</View></>}
               {!gifs && <ActivityIndicator color={p.green} style={{ marginTop: space.xl }} />}

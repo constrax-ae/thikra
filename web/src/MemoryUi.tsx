@@ -14,7 +14,7 @@ import { Spinner } from './States';
 
 export interface TreePerson { id: number; name: string; userId?: number | null; parents?: number[]; spouses?: number[]; memories?: number }
 
-const CATEGORIES = ['birthday', 'birth', 'marriage', 'engagement', 'pregnancy', 'graduation', 'career', 'achievement', 'travel', 'gathering', 'health', 'passing', 'family_news'] as const;
+const CATEGORIES = ['birthday', 'birth', 'marriage', 'engagement', 'pregnancy', 'graduation', 'career', 'retirement', 'achievement', 'quran', 'travel', 'relocation', 'gathering', 'health', 'passing', 'family_news'] as const;
 /** A memory's day (YYYY-MM-DD) in the page's language: "26 Dec 2026", "٢٦ ديسمبر ٢٠٢٦". */
 export const dayText = (day: string, lang: string) => { const d = new Date(`${day}T00:00:00Z`); return isNaN(+d) ? day : d.toLocaleDateString(intlLocale(lang), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 /** A memory's day as precisely as it is known: "26 Dec 2026", "March 2026", "2026", the words it was told in, or "Date unknown". */
@@ -360,7 +360,7 @@ function MemoryAccess({ entry, circle, onChanged }: { entry: ArchiveEntry; circl
 // ---- phase 3: plans waiting to be confirmed, and the agent's questions -----------------------------------------------------------
 
 /** "Waiting for the family": plans to confirm and the agent's questions, at the top of the archive. Nothing when nothing waits. */
-export function MemoryWaiting({ circleId, people, onChanged }: { circleId: number; people: TreePerson[]; onChanged: () => void }) {
+export function MemoryWaiting({ circleId, people, onChanged, lit = 0 }: { circleId: number; people: TreePerson[]; onChanged: () => void; /** A memory opened from a gallery photo, outlined for a moment. */ lit?: number }) {
   const { t, lang } = useI18n();
   const [w, setW] = useState<ArchiveWaiting | null>(null);
   const [error, setError] = useState('');
@@ -378,7 +378,7 @@ export function MemoryWaiting({ circleId, people, onChanged }: { circleId: numbe
       <h3 className="font-bold text-ink inline-flex items-center gap-2"><Icon name="help" className="w-5 h-5 text-gold-dark" />{t.mem.waiting}</h3>
       <ul className="divide-y divide-line">
         {w.pending.map(e => (
-          <li key={`p${e.id}`} className="py-3 space-y-2">
+          <li key={`p${e.id}`} id={`mem-${e.id}`} className={`py-3 space-y-2 rounded-lg transition-shadow duration-[var(--dur-base)] ${lit === e.id ? 'ring-2 ring-green px-2' : ''}`}>
             <p className="text-ink"><bdi className="font-bold">{e.title}</bdi></p>
             <p className="text-preview text-muted">{t.mem.planFor.replace('{day}', '\u2068' + memoryDay(e, lang, t.mem.dateUnknown) + '\u2069')}</p>
             <div className="flex flex-wrap gap-2">
@@ -387,19 +387,19 @@ export function MemoryWaiting({ circleId, people, onChanged }: { circleId: numbe
             </div>
           </li>
         ))}
-        {w.questions.map(e => <Question key={`q${e.id}`} e={e} people={people} onAnswer={(b) => act(`/archive/${e.id}/answer`, b)} />)}
+        {w.questions.map(e => <Question key={`q${e.id}`} e={e} people={people} lit={lit === e.id} onAnswer={(b) => act(`/archive/${e.id}/answer`, b)} />)}
       </ul>
       {error && <p role="alert" className="text-body text-danger">{error}</p>}
     </section>
   );
 }
-function Question({ e, people, onAnswer }: { e: ArchiveEntry; people: TreePerson[]; onAnswer: (b: unknown) => void }) {
+function Question({ e, people, onAnswer, lit = false }: { e: ArchiveEntry; people: TreePerson[]; onAnswer: (b: unknown) => void; lit?: boolean }) {
   const { t } = useI18n();
   const [who, setWho] = useState(0);
   const [when, setWhen] = useState('');
   const small = 'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-preview font-bold';
   return (
-    <li className="py-3 space-y-2">
+    <li id={`mem-${e.id}`} className={`py-3 space-y-2 rounded-lg transition-shadow duration-[var(--dur-base)] ${lit ? 'ring-2 ring-green px-2' : ''}`}>
       {/* The title is isolated, so an English title inside an Arabic sentence keeps its own order. */}
       <p className="text-ink">{fill(e.question === 'who' ? t.mem.askWho : t.mem.askWhen, { title: `\u2068${e.title}\u2069` })}</p>
       <div className="flex flex-wrap items-center gap-2">

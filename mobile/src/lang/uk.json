@@ -520,6 +520,7 @@
  "clRinging": "Гудки..",
  "clIncoming": "Вхідний дзвінок…",
  "clConnecting": "З’єднання…",
+"clReconnecting": "Відновлення з’єднання…",
  "clAccept": "Прийняти",
  "clDecline": "Відхилити",
  "clEnd": "Завершити",

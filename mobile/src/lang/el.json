@@ -520,6 +520,7 @@
  "clRinging": "Κουδουνίζει..",
  "clIncoming": "Εισερχόμενη κλήση…",
  "clConnecting": "Σύνδεση…",
+"clReconnecting": "Επανασύνδεση…",
  "clAccept": "Αποδοχή",
  "clDecline": "Απόρριψη",
  "clEnd": "Τέλος",

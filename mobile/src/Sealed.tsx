@@ -47,6 +47,8 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
   const [members, setMembers] = useState<CircleDetail['members']>([]);
   const [env, setEnv] = useState<Envelopes | null>(null);
   const [trigger, setTrigger] = useState<Trigger>('date');
+  // How many members must confirm in the chat that it happened (event and after-death letters); the web's default too.
+  const [confirmations, setConfirmations] = useState(2);
   const [to, setTo] = useState(0);   // 0 = the whole circle
   const [dates, setDates] = useState<Array<Date | null>>([null]);
   const [editingDate, setEditingDate] = useState<number | null>(null);
@@ -115,7 +117,7 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
         fd.append('dates', JSON.stringify(dates.map(d => d!.toISOString())));
         if (yearly && dates.length === 1) fd.append('yearly', 'true');
         if (to) fd.append('recipientId', String(to));
-      }
+      } else if (members.length > 0) fd.append('confirmations', String(Math.min(confirmations, members.length, 5)));
       await apiForm(`/circles/${circle}/sealed`, fd);
       setBody(''); setDates([null]); setOccasion(''); setYearly(false); setFile(null); setMsg(t.sealedDone); load(); loadEnv(circle);
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
@@ -190,6 +192,23 @@ export function SealedScreen({ me, onBack, circleId }: { me: { id: number }; onB
               })}
             </View>
             <Muted>{trigger === 'date' ? t.trigDateHelp : trigger === 'event' ? t.trigEventHelp : t.trigDeathHelp}</Muted>
+            {trigger !== 'date' && members.length > 0 && (
+              <View style={{ gap: 6, marginTop: 4 }}>
+                <Txt size="small" weight="medium">{t.sealedConfirmations}</Txt>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {Array.from({ length: Math.min(5, members.length) }, (_, i) => i + 1).map(n => {
+                    const on = Math.min(confirmations, members.length, 5) === n;
+                    return (
+                      <Pressable key={n} onPress={() => setConfirmations(n)} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${t.sealedConfirmations}: ${n}`}
+                        style={{ minWidth: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: on ? 2 : 1, borderColor: on ? p.green : p.line, backgroundColor: on ? p.greenSoft : p.card }}>
+                        <Txt weight="medium" color={on ? 'green' : undefined}>{String(n)}</Txt>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Muted>{t.sealedConfirmationsHelp}</Muted>
+              </View>
+            )}
           </View>
 
           <Field label={`${t.occasionLabel}${trigger === 'event' ? ' *' : ''}`} value={occasion} onChange={setOccasion} placeholder={t.occasionHint} maxLength={80} />

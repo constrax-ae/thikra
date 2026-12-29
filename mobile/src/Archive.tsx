@@ -32,7 +32,8 @@ const monthOf = headingOf;
  * thing Tamtim does that WhatsApp does not. Same shape as the web's Archive tab: search,
  * the family story book, then the events by month on a gold rail.
  */
-export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | null }) {
+export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; detail: CircleDetail | null;
+  /** A memory to open on (from a gallery photo's "Event" badge): scrolled to and outlined for a moment. */ focus?: number | null; onFocusDone?: () => void }) {
   const p = usePalette();
   const dark = useIsDark();
   const [list, setList] = useState<Entry[] | null>(null);
@@ -88,6 +89,34 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
     { text: t.cancel, style: 'cancel' },
     { text: t.removeFromArchive, style: 'destructive', onPress: async () => { try { await api(`/archive/${e.id}`, { method: 'DELETE' }); await load(); } catch { Alert.alert(t.failed); } } },
   ]);
+
+  // Opened on one memory: any search or filter that would hide it is cleared, then the list scrolls to it and outlines it for
+  // 2.5 seconds (as the web does).
+  const listRef = useRef<FlatList<Entry>>(null);
+  const [lit, setLit] = useState<number | null>(null);
+  useEffect(() => { if (focus) { setQ(''); setFilter(NO_FILTER); } }, [focus]);
+  useEffect(() => {
+    if (!focus || list === null || q || filter !== NO_FILTER || listFor !== filterKey) return;
+    const index = byHeading(list).flatMap(g => g[1]).findIndex(e => e.id === focus);
+    if (index < 0) {
+      // Not in the archive list: it may still wait for the family (a plan to confirm, a question). Then the waiting card,
+      // at the top, shows it outlined.
+      let gone = false;
+      let off: ReturnType<typeof setTimeout> | undefined;
+      api<{ pending: Entry[]; questions: Entry[] }>(`/circles/${chat.id}/archive/waiting`).then(w => {
+        if (gone) return;
+        if (![...w.pending, ...w.questions].some(e => e.id === focus)) { onFocusDone?.(); return; }
+        setLit(focus);
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+        off = setTimeout(() => { setLit(null); onFocusDone?.(); }, 2850);
+      }).catch(() => { if (!gone) onFocusDone?.(); });
+      return () => { gone = true; if (off) clearTimeout(off); };
+    }
+    setLit(focus);
+    const go = setTimeout(() => listRef.current?.scrollToIndex({ index, viewPosition: 0.15, animated: true }), 350);
+    const off = setTimeout(() => { setLit(null); onFocusDone?.(); }, 2850);
+    return () => { clearTimeout(go); clearTimeout(off); };
+  }, [focus, list, q, filter, listFor, filterKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const years = Array.from({ length: 12 }, (_, i) => new Date().getFullYear() - i);
   // In heading order: each month or year once, memories with no known date last under "Date unknown".
@@ -190,13 +219,16 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
       {(rows.length > 0 || !!q || filtered) && <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />}
       {(rows.length > 0 || filtered) && <MemoryFilterBar tree={tree} value={filter} onChange={setFilter} />}
       {/* Plans to confirm and the agent's questions: what waits for the family. */}
-      <MemoryWaiting circleId={chat.id} tree={tree} refreshKey={waitKey} onChanged={() => { void load(); }} />
+      <MemoryWaiting circleId={chat.id} tree={tree} refreshKey={waitKey} lit={lit} onChanged={() => { void load(); }} />
     </View>
   );
 
   return (
     <View style={{ flex: 1, backgroundColor: p.inset }}>
       <FlatList
+        ref={listRef}
+        // Rows are of unknown height: when the row is not laid out yet, go near it, then to it.
+        onScrollToIndexFailed={info => { listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false }); setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.15, animated: true }), 250); }}
         data={loadingFilter ? [] : rows} keyExtractor={e => String(e.id)} ListHeaderComponent={header}
         contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxl * 2 }}
         keyboardShouldPersistTaps="handled"
@@ -248,7 +280,7 @@ export function Archive({ chat, detail }: { chat: Chat; detail: CircleDetail | n
                 </View>
                 <Pressable onPress={e.canEdit ? () => setEditing(e) : undefined} onLongPress={manager && !e.protected ? () => remove(e) : undefined} delayLongPress={400}
                   accessibilityRole={e.canEdit ? 'button' : undefined} accessibilityHint={e.canEdit ? t.mem.edit : undefined}
-                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm, ...cardEdge(p) }]}>
+                  style={[{ flex: 1, backgroundColor: p.card, borderRadius: 14, padding: space.md + 2, gap: space.sm, ...cardEdge(p) }, lit === e.id && { borderWidth: 2, borderColor: p.green }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 }}>
                     {!!e.category && (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, height: 24, borderRadius: 12, backgroundColor: p.greenSoft }}>

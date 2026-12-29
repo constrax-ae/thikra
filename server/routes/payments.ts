@@ -3,7 +3,7 @@ import { app } from '../app.ts';
 import { audit, requireAdmin } from '../lib/admin.ts';
 import { circleAccess, isManager, limited } from '../lib/helpers.ts';
 import { PLAN_IDS, plans, setSubscription, subscription, type PlanId } from '../billing.ts';
-import { StripeError, cancelAtPeriodEnd, cancelNow, changeSubscription, createCheckout, createPortal, paymentsOn, priceId, refundPayment, retrievePrice, retrieveInvoice, retrieveSubscription, stripeMode, verifyWebhook, webhookSecret } from '../lib/stripe.ts';
+import { StripeError, cancelAtPeriodEnd, cancelNow, changeSubscription, createCheckout, createPortal, paymentsOn, priceId, publishableKey, refundPayment, retrievePrice, retrieveInvoice, retrieveSubscription, stripeMode, verifyWebhook, webhookSecret } from '../lib/stripe.ts';
 
 // Payments through Stripe (see docs/PAYMENTS.md). The browser never sends an amount: the plan and interval come in, the price comes from OUR plan table.
 // The webhook is the only thing that changes a family's plan after a payment, and it only believes a request signed with the endpoint secret.
@@ -47,8 +47,10 @@ app.post('/api/circles/:id/checkout', async c => {
   const base = baseUrl(c);
   try {
     // The Price the owner created in Stripe for this plan and interval, when there is one; otherwise an inline price from our own table.
-    const s = await createCheckout({ circleId: a.circleId, plan: b.plan, interval, amountCents, currency: def.currency, productName: `Tamtim ${b.plan}: ${String(name).slice(0, 60)}`, priceId: priceId(b.plan, interval), successUrl: `${base}/?paid=1#/circle/${a.circleId}/settings`, cancelUrl: `${base}/#/circle/${a.circleId}/settings` });
-    return c.json({ url: s.url });
+    // The web asks for the form in its own window (embedded) when the site has a publishable key; otherwise Stripe's page, as before.
+    const embedded = b.embedded === true && !!publishableKey();
+    const s = await createCheckout({ circleId: a.circleId, plan: b.plan, interval, amountCents, currency: def.currency, productName: `Tamtim ${b.plan}: ${String(name).slice(0, 60)}`, priceId: priceId(b.plan, interval), successUrl: `${base}/?paid=1#/circle/${a.circleId}/settings`, cancelUrl: `${base}/#/circle/${a.circleId}/settings`, embedded });
+    return c.json(embedded ? { clientSecret: s.client_secret, publishableKey: publishableKey() } : { url: s.url });
   } catch (e) { return stripeFail(c, e); }
 });
 /** Stripe's page to change the card or cancel. Managers of a family that pays through Stripe. */

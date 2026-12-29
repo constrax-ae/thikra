@@ -101,6 +101,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
       // The language goes with it: the WhatsApp message is sent in it.
       const r = await api<{ newUser: boolean; channel?: 'whatsapp' | 'sms' }>('/auth/request', { body: { phone: e164, lang } });
       if (r.channel) setChannel(r.channel);
+      checking.current = false;   // a new code is a new check
       setNewUser(r.newUser); setCode(''); setLeft(RESEND_SECONDS); setStep('code');
     } catch (e) { fail(e); } finally { setBusy(false); }
   }
@@ -113,7 +114,7 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
     setBusy(true); setError('');
     try {
       const r = await api<{ needPin?: boolean; ticket?: string }>('/auth/verify', { body: { phone: e164, code: withCode, name: withName.trim(), lang } });
-      if (r.needPin && r.ticket) { setTicket(r.ticket); setPin(''); setStep('pin'); return; }   // two-step verification
+      if (r.needPin && r.ticket) { checking.current = false; setTicket(r.ticket); setPin(''); setStep('pin'); return; }   // two-step verification
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (photo) {
         // The picture chosen with the name. The account exists by now, so a picture that fails never blocks the way in.
@@ -122,7 +123,9 @@ export function Login({ onDone }: { onDone: () => void | Promise<void> }) {
         await apiForm('/me/avatar', form).catch(e => console.warn('[avatar]', (e as Error)?.message));
       }
       await onDone();   // the spinner stays while the first screen is made ready
-    } catch (e) { fail(e); setCode(''); setStep('code'); } finally { checking.current = false; setBusy(false); }
+      // Signed in: the lock stays on. The keyboard's auto-fill can hand the same code over once more while this page
+      // is still leaving, and that late check would show "expired" over a sign-in that worked.
+    } catch (e) { checking.current = false; fail(e); setCode(''); setStep('code'); } finally { setBusy(false); }
   }
   /** "Is this your number?", in the phone's own dialog: a wrong number costs an SMS and a wait, so it is checked first. */
   function confirmNumber() {

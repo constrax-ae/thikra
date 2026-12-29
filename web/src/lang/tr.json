@@ -322,6 +322,7 @@
 "calls.calling": "Aranıyor…",
 "calls.incoming": "sizi arıyor…",
 "calls.connecting": "Ses bağlanıyor…",
+"calls.reconnecting": "Yeniden bağlanıyor…",
 "calls.accept": "Yanıtla",
 "calls.decline": "Reddet",
 "calls.cancel": "İptal",
@@ -920,8 +921,8 @@
 "trigEvent": "Bir olay anında",
 "trigDeath": "Vefatımdan sonra",
 "trigDateHelp": "Seçtiğiniz tarihte kendiliğinden açılır, bir kez veya her yıl.",
-"trigEventHelp": "Ajan çevrenin mesajlarını okur; vesilenin gerçekleştiği sonucuna varırsa (en az 3 üyeden 3'ten fazla mesaj ya da geriye yalnızca 3 kişi kaldığında 2 üyeden) 3 gün bekler ve ardından açar. Ya da dilediğiniz zaman siz açarsınız. Çevrede ajanın açık olması gerekir.",
-"trigDeathHelp": "Ajan çevrenin mesajlarını okur; vefat ettiğiniz sonucuna varırsa (en az 3 üyeden 3'ten fazla mesaj ya da geriye yalnızca 3 kişi kaldığında 2 üyeden) 3 gün bekler ve ardından açar, aylar hatta yıllar sonra bile. Siz (hayattaysanız) veya bir çevre yöneticisi durdurabilir. Ajan bu sonuca hiç varmazsa hiçbir şey açılmaz. Aileniz mektup bıraktığınızı bilir, ne yazdığını bilmez. Çevrede ajanın açık olması gerekir.",
+"trigEventHelp": "Ajan çevrenin mesajlarını okur; vesilenin gerçekleştiği sonucuna varırsa 3 gün bekler ve ardından açar. Ya da dilediğiniz zaman siz açarsınız. Çevrede ajanın açık olması gerekir.",
+"trigDeathHelp": "Ajan çevrenin mesajlarını okur; vefat ettiğiniz sonucuna varırsa 3 gün bekler ve ardından açar, aylar hatta yıllar sonra bile. Siz (hayattaysanız) veya bir çevre yöneticisi durdurabilir. Ajan bu sonuca hiç varmazsa hiçbir şey açılmaz. Aileniz mektup bıraktığınızı bilir, ne yazdığını bilmez. Çevrede ajanın açık olması gerekir.",
 "occasionLabel": "Vesile (mektubun başlığı)",
 "occasionHint": "ör. Halil'in düğünü, Elif'in mezuniyeti",
 "letterContent": "Mektup",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "İptal edildi",
 "mem.field.status": "Durum",
 "mem.field.details": "Ayrıntılar",
-"mem.field.eventDateText": "Söylendiği gibi tarih"
+"mem.field.eventDateText": "Söylendiği gibi tarih",
+"sealedConfirmations": "Kaç üye doğrulasın",
+"sealedConfirmationsHelp": "Sohbette bunun gerçekleştiğini yazarlar, ardından mektup açılmadan önce bekleme süresi başlar. Çevrenize uygun bir sayı seçin.",
+"errors.confirmations_exceed_members": "Doğrulama sayısı üye sayısından fazla: mektup asla açılamaz",
+"cat.retirement": "Emeklilik",
+"cat.quran": "Hatim",
+"cat.relocation": "Taşınma",
+"inEvent": "Etkinlik"
 }

@@ -252,3 +252,27 @@ test('the memory_ai switch: with a key and the switch on, a new memory is sent t
   } finally { globalThis.fetch = orig; setFlag('memory_ai', true); }
   assert.equal((await archive(f.owner, f.circle)).length, 2, 'an answer without decisions keeps the rules\' memories');
 });
+
+test('a gallery photo kept with a memory opens it (entryId, entryTitle); the agent keeps at most 6 photos of an ordinary event by itself, a person adds more by hand', async () => {
+  const f = await family();
+  await photo(f.owner, f.circle, 'We celebrated Sara\'s birthday yesterday with the whole family. Here are the pictures');
+  for (let i = 0; i < 7; i++) await photo(f.owner, f.circle);   // eight pictures in all, straight after
+  const [m] = await archive(f.owner, f.circle);
+  assert.equal(m.category, 'birthday');
+  assert.equal(m.photos.length, 6, 'an ordinary event keeps six photos by itself');
+  const gallery = (await call(f.member, `/api/circles/${f.circle}/media?kind=image`)).json as any[];
+  assert.equal(gallery.length, 8);
+  const kept = gallery.filter(g => g.entryId === m.id);
+  assert.equal(kept.length, 6, 'each kept photo carries its memory');
+  assert.equal(kept[0].entryTitle, m.title);
+  const loose = gallery.find(g => !g.entryId);
+  assert.ok(loose, 'the photos past the limit stay in the gallery, with no memory');
+  assert.equal((await call(f.owner, `/api/archive/${m.id}/media`, 'POST', { mediaIds: [loose.id] })).status, 200);
+  assert.equal((await archive(f.owner, f.circle))[0].photos.length, 7, 'by hand there is no limit');
+  // A memory only some may see does not show itself through the gallery to the others.
+  run('UPDATE archive_entries SET restricted = 1 WHERE id = ?', m.id);
+  const hidden = (await call(f.other, `/api/circles/${f.circle}/media?kind=image`)).json as any[];
+  assert.ok(hidden.every(g => !g.entryId), 'a restricted memory is not named in the gallery of someone who may not see it');
+  const owner = (await call(f.owner, `/api/circles/${f.circle}/media?kind=image`)).json as any[];
+  assert.equal(owner.filter(g => g.entryId === m.id).length, 7, 'a manager still sees it');
+});

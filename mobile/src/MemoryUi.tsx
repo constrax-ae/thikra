@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Image, Platform, Pressable, ScrollView, StyleSheet, UIManager, View } from 'react-native';
 import { TextInput } from './Text';
 import { api, ApiError, mediaSource, type CircleDetail } from './api';
-import { countText, isRtl, iso, locale, ltr, num, t } from './i18n';
+import { alignStart, countText, isRtl, iso, locale, ltr, num, t } from './i18n';
 import { Icon, type IconName } from './icons';
 import { AppSwitch, Button, Chip, Muted, Picker, Sheet, Txt } from './ui';
 import { font, radius, space, usePalette } from './theme';
@@ -27,7 +27,7 @@ export interface MemoryEntry extends MemoryFields { id: number; title: string; s
 export interface TreePerson { id: number; name: string; userId?: number | null; parents?: number[]; spouses?: number[]; memories?: number }
 interface Change { id: number; actor: 'agent' | 'model' | 'person'; field: string; before: string | null; after: string | null; at: string; byName: string | null }
 
-export const MEMORY_CATEGORIES = ['birthday', 'birth', 'engagement', 'marriage', 'pregnancy', 'graduation', 'career', 'achievement', 'travel', 'gathering', 'health', 'passing', 'family_news'] as const;
+export const MEMORY_CATEGORIES = ['birthday', 'birth', 'engagement', 'marriage', 'pregnancy', 'graduation', 'career', 'retirement', 'achievement', 'quran', 'travel', 'relocation', 'gathering', 'health', 'passing', 'family_news'] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const errText = (e: unknown) => t.errors[e instanceof ApiError ? e.code : 'generic'] ?? t.failed;
@@ -188,13 +188,15 @@ export function MemoryFilterBar({ tree, value, onChange }: { tree: TreePerson[];
 // ---- waiting for the family: plans to confirm, the agent's questions -------------------------------------------------------------
 
 /** "Waiting for the family" at the top of the archive. Nothing when nothing waits. */
-export function MemoryWaiting({ circleId, tree, refreshKey, onChanged }: { circleId: number; tree: TreePerson[]; refreshKey: number; onChanged: () => void }) {
+export function MemoryWaiting({ circleId, tree, refreshKey, onChanged, lit }: { circleId: number; tree: TreePerson[]; refreshKey: number; onChanged: () => void;
+  /** The memory opened from a gallery photo's "Event" badge: outlined for a moment. */ lit?: number | null }) {
   const p = usePalette();
   const [w, setW] = useState<{ pending: MemoryEntry[]; questions: MemoryEntry[] } | null>(null);
   const [error, setError] = useState('');
   const load = () => api<{ pending: MemoryEntry[]; questions: MemoryEntry[] }>(`/circles/${circleId}/archive/waiting`).then(setW).catch(() => setW(null));
   useEffect(() => { void load(); }, [circleId, refreshKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!w || (!w.pending.length && !w.questions.length)) return null;
+  const mark = (id: number) => (lit === id ? { borderWidth: 2, borderColor: p.green, borderRadius: 12, padding: 8 } : null);
   async function act(path: string, body: unknown = {}) {
     setError('');
     try { await api(path, { body }); await load(); onChanged(); } catch (e) { setError(errText(e)); }
@@ -206,7 +208,7 @@ export function MemoryWaiting({ circleId, tree, refreshKey, onChanged }: { circl
         <Txt weight="bold" style={{ fontSize: 15 }}>{t.mem.waiting}</Txt>
       </View>
       {w.pending.map(e => (
-        <View key={`p${e.id}`} style={{ gap: 6, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
+        <View key={`p${e.id}`} style={[{ gap: 6, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }, mark(e.id)]}>
           <Txt weight="medium">{e.title}</Txt>
           <Muted style={{ fontSize: 13 }}>{fillIn(t.mem.planFor, { day: iso(whenText(e, 'long')) })}</Muted>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -215,7 +217,7 @@ export function MemoryWaiting({ circleId, tree, refreshKey, onChanged }: { circl
           </View>
         </View>
       ))}
-      {w.questions.map(e => <Question key={`q${e.id}`} e={e} tree={tree} onAnswer={b => { void act(`/archive/${e.id}/answer`, b); }} />)}
+      {w.questions.map(e => <View key={`q${e.id}`} style={mark(e.id)}><Question e={e} tree={tree} onAnswer={b => { void act(`/archive/${e.id}/answer`, b); }} /></View>)}
       {!!error && <Txt size="small" color="danger">{error}</Txt>}
     </View>
   );
@@ -361,7 +363,7 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
     // (a vertical one nested in another is ignored there), which left Save out of reach.
     <View style={{ gap: space.sm, paddingBottom: space.lg }}>
       <Muted style={{ fontSize: 12 }}>{t.mem.title}</Muted>
-      <TextInput style={input} value={f.title} onChangeText={v => setF({ ...f, title: v })} maxLength={80} accessibilityLabel={t.mem.title}
+      <TextInput style={[input, alignStart()]} value={f.title} onChangeText={v => setF({ ...f, title: v })} maxLength={80} accessibilityLabel={t.mem.title}
         selection={titleFree ? undefined : { start: 0, end: 0 }} onFocus={() => setTitleFree(true)} />
       <Muted style={{ fontSize: 12 }}>{t.mem.description}</Muted>
       <TextInput style={[input, { minHeight: 96, paddingTop: 12, textAlignVertical: 'top' }]} multiline value={f.summary} onChangeText={v => setF({ ...f, summary: v })} maxLength={500} accessibilityLabel={t.mem.description} />
@@ -380,7 +382,7 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
         <Muted style={{ fontSize: 12 }}>{fillIn(t.mem.dateKnownAs, { when: iso(whenText(entry, 'long')) })}</Muted>
       )}
       <Muted style={{ fontSize: 12 }}>{t.mem.place}</Muted>
-      <TextInput style={input} value={f.location} onChangeText={v => setF({ ...f, location: v })} placeholder={t.mem.placePh} placeholderTextColor={p.muted} maxLength={80} accessibilityLabel={t.mem.place}
+      <TextInput style={[input, alignStart()]} value={f.location} onChangeText={v => setF({ ...f, location: v })} placeholder={t.mem.placePh} placeholderTextColor={p.muted} maxLength={80} accessibilityLabel={t.mem.place}
         selection={placeFree ? undefined : { start: 0, end: 0 }} onFocus={() => setPlaceFree(true)} />
       <Muted style={{ fontSize: 12 }}>{t.mem.kind}</Muted>
       {pick(t.mem.kind, t.cat[f.category] ?? f.category, () => setOpen('kind'), 'sparkle')}

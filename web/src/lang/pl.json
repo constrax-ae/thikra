@@ -322,6 +322,7 @@
 "calls.calling": "Dzwonię…",
 "calls.incoming": "dzwoni do Ciebie…",
 "calls.connecting": "Łączenie dźwięku…",
+"calls.reconnecting": "Ponowne łączenie…",
 "calls.accept": "Odbierz",
 "calls.decline": "Odrzuć",
 "calls.cancel": "Anuluj",
@@ -920,8 +921,8 @@
 "trigEvent": "Przy wydarzeniu",
 "trigDeath": "Po mojej śmierci",
 "trigDateHelp": "Otwiera się sam w wybranym dniu, jednorazowo lub co roku.",
-"trigEventHelp": "Agent czyta wiadomości w kręgu; gdy uzna, że okazja się wydarzyła (ponad 3 wiadomości od co najmniej 3 członków, lub od 2 członków, gdy zostało tylko 3 innych), czeka 3 dni, a potem list się otwiera. Możesz też otworzyć go w dowolnej chwili. Agent musi być włączony w kręgu.",
-"trigDeathHelp": "Agent czyta wiadomości w kręgu; gdy uzna, że umarłeś (ponad 3 wiadomości od co najmniej 3 członków, lub od 2 członków, gdy zostało tylko 3 innych), czeka 3 dni, a potem listy się otwierają, nawet po miesiącach czy latach. Ty (jeśli żyjesz) albo zarządca kręgu możecie to zatrzymać. Jeśli agent nigdy tego nie stwierdzi, nic się nie otworzy. Twoja rodzina będzie wiedzieć, że zostawiłeś listy, ale nie co w nich jest. Agent musi być włączony w kręgu.",
+"trigEventHelp": "Agent czyta wiadomości w kręgu; gdy uzna, że okazja się wydarzyła, czeka 3 dni, a potem list się otwiera. Możesz też otworzyć go w dowolnej chwili. Agent musi być włączony w kręgu.",
+"trigDeathHelp": "Agent czyta wiadomości w kręgu; gdy uzna, że umarłeś, czeka 3 dni, a potem listy się otwierają, nawet po miesiącach czy latach. Ty (jeśli żyjesz) albo zarządca kręgu możecie to zatrzymać. Jeśli agent nigdy tego nie stwierdzi, nic się nie otworzy. Twoja rodzina będzie wiedzieć, że zostawiłeś listy, ale nie co w nich jest. Agent musi być włączony w kręgu.",
 "occasionLabel": "Okazja (tytuł listu)",
 "occasionHint": "np. Ślub Khalida, ukończenie szkoły przez Sarę",
 "letterContent": "List",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Odwołane",
 "mem.field.status": "Stan",
 "mem.field.details": "Szczegóły",
-"mem.field.eventDateText": "Data, jak powiedziano"
+"mem.field.eventDateText": "Data, jak powiedziano",
+"sealedConfirmations": "Ilu członków to potwierdza",
+"sealedConfirmationsHelp": "Piszą na czacie, że to się stało, potem zaczyna się czas oczekiwania, zanim list się otworzy. Wybierz liczbę odpowiednią dla Twojego kręgu.",
+"errors.confirmations_exceed_members": "Więcej potwierdzeń niż członków kręgu: list nigdy by się nie otworzył",
+"cat.retirement": "Emerytura",
+"cat.quran": "Ukończenie Koranu",
+"cat.relocation": "Przeprowadzka",
+"inEvent": "Wydarzenie"
 }

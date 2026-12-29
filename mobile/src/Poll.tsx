@@ -9,7 +9,7 @@ import { Text, TextInput } from './Text';
 import { api, ApiError, type Msg } from './api';
 import { getE2ee } from './e2ee';
 import { askConfirm, toast } from './feedback';
-import { t } from './i18n';
+import { alignStart, t } from './i18n';
 import { Icon } from './icons';
 import { Group, Page, ToggleRow } from './ui';
 import { font, space, usePalette, type Palette } from './theme';
@@ -112,7 +112,7 @@ export function PollComposer({ open, circleId, enc, onClose, onSent }: { open: b
   return (
     <Page open={open} onClose={() => { reset(); onClose(); }} title={t.newPoll} action={t.send} onAction={() => { void create(); }} off={!ready} busy={busy}>
       <Group title={t.pollQuestion}>
-        <TextInput value={question} onChangeText={setQuestion} placeholder={t.pollAsk} placeholderTextColor={p.muted} maxLength={300} multiline autoFocus accessibilityLabel={t.pollQuestion} selectionColor={p.brand} style={[field, { paddingTop: 13, maxHeight: 120 }]} />
+        <TextInput value={question} onChangeText={setQuestion} placeholder={t.pollAsk} placeholderTextColor={p.muted} maxLength={300} multiline autoFocus accessibilityLabel={t.pollQuestion} selectionColor={p.brand} style={[[field, { paddingTop: 13, maxHeight: 120 }], alignStart()]} />
       </Group>
       <Group title={t.pollOptions}>
         {options.map((o, i) => (
@@ -120,7 +120,7 @@ export function PollComposer({ open, circleId, enc, onClose, onSent }: { open: b
             <TextInput value={o} maxLength={100} selectionColor={p.brand}
               // The last place filled in makes room for one more, up to twelve.
               onChangeText={v => setOptions(cur => { const n = cur.map((x, j) => (j === i ? v : x)); return v.trim() && i === n.length - 1 && n.length < 12 ? [...n, ''] : n; })}
-              placeholder={t.pollOption.replace('{n}', String(i + 1))} placeholderTextColor={p.muted} accessibilityLabel={t.pollOption.replace('{n}', String(i + 1))} style={[field, { flex: 1 }]} />
+              placeholder={t.pollOption.replace('{n}', String(i + 1))} placeholderTextColor={p.muted} accessibilityLabel={t.pollOption.replace('{n}', String(i + 1))} style={[[field, { flex: 1 }], alignStart()]} />
             {options.length > 2 && !!o && (
               <Pressable onPress={() => setOptions(cur => cur.filter((_, j) => j !== i))} accessibilityRole="button" accessibilityLabel={t.pollRemoveOption} hitSlop={6} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Icon name="x" size={17} color={p.muted} />

@@ -520,6 +520,7 @@
  "clRinging": "Ça sonne…",
  "clIncoming": "Appel entrant…",
  "clConnecting": "Connexion…",
+"clReconnecting": "Reconnexion…",
  "clAccept": "Accepter",
  "clDecline": "Refuser",
  "clEnd": "Raccrocher",

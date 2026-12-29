@@ -18,7 +18,7 @@ import { GroupFace, GroupRules } from './Groups';
 import { ReportPage, WallpaperPage } from './ChatOptions';
 import { Viewer, type ViewerItem } from './Viewer';
 import { exportChat } from './exportChat';
-import { LinksList, MediaAll } from './MediaAll';
+import { EventBadge, LinksList, MediaAll } from './MediaAll';
 import { askConfirm, toast } from './feedback';
 import { iso, isRtl, lang, num, t, countText } from './i18n';
 import { Icon, type IconName } from './icons';
@@ -27,7 +27,8 @@ import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
 import { AppSwitch, Avatar, BandGroups, ChoiceRows, Group, Muted, bandColor, Picker, Row, Segmented, SettingsSkeleton, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 
 export type InfoPage = 'home' | 'media' | 'notify' | 'wallpaper' | 'timer' | 'permissions' | 'invite' | 'add' | 'agent' | 'people' | 'storage' | 'report';
-interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null; createdAt?: string; author?: string | null }
+interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null; createdAt?: string; author?: string | null;
+  /** The memory this photo is kept with, when the viewer may see it (the web's "Event" badge). */ entryId?: number | null; entryTitle?: string | null }
 interface Common { id: number; kind: 'circle' | 'group'; name: string; photo: number | null; members: number }
 const ios = Platform.OS !== 'android';
 const TIMERS: Array<[number | null, 'off' | 'd1' | 'd7' | 'd90']> = [[null, 'off'], [86400, 'd1'], [604800, 'd7'], [7776000, 'd90']];
@@ -53,9 +54,9 @@ export function infoTitle(page: InfoPage, kind: Chat['kind']): string {
     permissions: t.groupPermissions, invite: t.infoInvite, add: t.contacts.addHead, agent: t.agentMode, people: t.peopleTitle, storage: t.rowStorage, report: t.priv.reportHead })[page];
 }
 
-export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onSealed, encMedia, msgs }: {
+export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, presenceLine, blocked, onBlock, onLock, onSearch, onChat, onSecurity, onStarred, onCleared, onLeft, onOpenArchive, onOpenMemory, onSealed, encMedia, msgs }: {
   chat: Chat; detail: CircleDetail | null; me: Me; page: InfoPage; setPage: (p: InfoPage) => void; /** Android: told when the big picture scrolls out of sight. */ onPast?: (past: boolean) => void; reload: () => void; presenceLine?: string; blocked?: boolean; onBlock?: () => void; onLock: (lock: boolean) => void;
-  onSearch: () => void; onChat: () => void; onSecurity: () => void; onStarred: () => void; onCleared: () => void; onLeft?: () => void; onOpenArchive: () => void; onSealed?: () => void;
+  onSearch: () => void; onChat: () => void; onSecurity: () => void; onStarred: () => void; onCleared: () => void; onLeft?: () => void; onOpenArchive: () => void; /** A gallery photo kept with a memory opens that memory in the archive. */ onOpenMemory?: (entryId: number) => void; onSealed?: () => void;
   /** An encrypted chat's photos and videos, already decrypted in the open chat: the server's list holds only ciphertext (T24). */ encMedia?: ViewerItem[];
   /** The chat's loaded messages: the Links tab is read from them, as on the web. */ msgs?: Msg[];
 }) {
@@ -264,7 +265,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 
   const pages: Record<InfoPage, () => ReactNode> = {
     home,
-    media: () => (Platform.OS === 'android' && !chat.encrypted ? <MediaAll media={media} msgs={msgs} /> : <MediaPage chat={chat} media={media} encMedia={encMedia} msgs={msgs} />),
+    media: () => (Platform.OS === 'android' && !chat.encrypted ? <MediaAll media={media} msgs={msgs} onOpenMemory={onOpenMemory} /> : <MediaPage chat={chat} media={media} encMedia={encMedia} msgs={msgs} onOpenMemory={onOpenMemory} />),
     notify: () => (
       <>
         <Group note={t.infoNotifNote}><Row icon={prefs.muted ? 'mute' : 'bell'} label={t.infoMute} value={prefs.muted ? t.infoMuted : t.infoNotMuted} onPress={() => (prefs.muted ? void pref({ muted: false }) : setMuting(true))} /></Group>
@@ -362,7 +363,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
 }
 
 /** What was shared here: photos and videos three to a row, and the documents as a list. */
-function MediaPage({ chat, media, encMedia, msgs }: { chat: Chat; media: Media[] | null; encMedia?: ViewerItem[]; msgs?: Msg[] }) {
+function MediaPage({ chat, media, encMedia, msgs, onOpenMemory }: { chat: Chat; media: Media[] | null; encMedia?: ViewerItem[]; msgs?: Msg[]; onOpenMemory?: (entryId: number) => void }) {
   const p = usePalette();
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<'media' | 'files' | 'links'>('media');
@@ -389,6 +390,7 @@ function MediaPage({ chat, media, encMedia, msgs }: { chat: Chat; media: Media[]
               {/* The full photo, not the 320px thumbnail: a grid tile on a phone is ~360 real pixels wide. */}
               <Image source={mediaSource(`/api/media/${m.kind === 'video' ? (m.thumb ?? m.id) : m.id}`)} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               {m.kind === 'video' && play}
+              {!!m.entryId && <EventBadge title={m.entryTitle} onOpen={onOpenMemory ? () => onOpenMemory(m.entryId!) : undefined} />}
             </Pressable>
           ))}
         </View>

@@ -322,6 +322,7 @@
 "calls.calling": "Appel en cours…",
 "calls.incoming": "vous appelle…",
 "calls.connecting": "Connexion du son…",
+"calls.reconnecting": "Reconnexion…",
 "calls.accept": "Répondre",
 "calls.decline": "Refuser",
 "calls.cancel": "Annuler",
@@ -920,8 +921,8 @@
 "trigEvent": "Lors d'un événement",
 "trigDeath": "Après mon décès",
 "trigDateHelp": "S'ouvre d'elle-même à la date que vous choisissez, une fois ou chaque année.",
-"trigEventHelp": "L'agent lit les messages du cercle ; quand il conclut que l'occasion a eu lieu (plus de 3 messages d'au moins 3 membres, ou 2 membres quand il n'en reste que 3 autres) il attend 3 jours puis elle s'ouvre. Ou vous l'ouvrez quand vous voulez. L'agent doit être activé dans le cercle.",
-"trigDeathHelp": "L'agent lit les messages du cercle ; quand il conclut que vous êtes décédé(e) (plus de 3 messages d'au moins 3 membres, ou 2 membres quand il n'en reste que 3 autres) il attend 3 jours puis elle s'ouvre, même des mois ou des années plus tard. Vous (si vous êtes en vie) ou un gestionnaire du cercle pouvez l'arrêter. Si l'agent ne conclut jamais, rien ne s'ouvre. Votre famille saura que vous avez laissé des lettres, pas ce qu'elles disent. L'agent doit être activé dans le cercle.",
+"trigEventHelp": "L'agent lit les messages du cercle ; quand il conclut que l'occasion a eu lieu il attend 3 jours puis elle s'ouvre. Ou vous l'ouvrez quand vous voulez. L'agent doit être activé dans le cercle.",
+"trigDeathHelp": "L'agent lit les messages du cercle ; quand il conclut que vous êtes décédé(e) il attend 3 jours puis elle s'ouvre, même des mois ou des années plus tard. Vous (si vous êtes en vie) ou un gestionnaire du cercle pouvez l'arrêter. Si l'agent ne conclut jamais, rien ne s'ouvre. Votre famille saura que vous avez laissé des lettres, pas ce qu'elles disent. L'agent doit être activé dans le cercle.",
 "occasionLabel": "Occasion (le titre de la lettre)",
 "occasionHint": "p. ex. le mariage de Khalid, le diplôme de Sara",
 "letterContent": "La lettre",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Annulé",
 "mem.field.status": "Statut",
 "mem.field.details": "Détails",
-"mem.field.eventDateText": "Date telle que dite"
+"mem.field.eventDateText": "Date telle que dite",
+"sealedConfirmations": "Combien de membres le confirment",
+"sealedConfirmationsHelp": "Ils écrivent dans la discussion que c'est arrivé, puis l'attente commence avant l'ouverture de la lettre. Choisissez un nombre adapté à votre cercle.",
+"errors.confirmations_exceed_members": "Plus de confirmations que de membres : la lettre ne pourrait jamais s'ouvrir",
+"cat.retirement": "Retraite",
+"cat.quran": "Coran terminé",
+"cat.relocation": "Déménagement",
+"inEvent": "Événement"
 }

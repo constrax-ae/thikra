@@ -322,6 +322,7 @@
 "calls.calling": "Chamando…",
 "calls.incoming": "está ligando para você…",
 "calls.connecting": "Conectando o som…",
+"calls.reconnecting": "Reconectando…",
 "calls.accept": "Atender",
 "calls.decline": "Recusar",
 "calls.cancel": "Cancelar",
@@ -920,8 +921,8 @@
 "trigEvent": "Em um acontecimento",
 "trigDeath": "Depois da minha morte",
 "trigDateHelp": "Abre sozinha na data que você escolher, uma vez ou todo ano.",
-"trigEventHelp": "O agente lê as mensagens do círculo; quando conclui que a ocasião aconteceu (mais de 3 mensagens de pelo menos 3 membros, ou 2 membros quando restam apenas 3 outros), espera 3 dias e então abre. Ou você abre quando quiser. O agente precisa estar ativado no círculo.",
-"trigDeathHelp": "O agente lê as mensagens do círculo; quando conclui que você faleceu (mais de 3 mensagens de pelo menos 3 membros, ou 2 membros quando restam apenas 3 outros), espera 3 dias e então abre, mesmo meses ou anos depois. Você (se estiver vivo) ou um administrador do círculo pode interromper. Se o agente nunca concluir isso, nada é aberto. Sua família saberá que você deixou cartas, não o que elas dizem. O agente precisa estar ativado no círculo.",
+"trigEventHelp": "O agente lê as mensagens do círculo; quando conclui que a ocasião aconteceu, espera 3 dias e então abre. Ou você abre quando quiser. O agente precisa estar ativado no círculo.",
+"trigDeathHelp": "O agente lê as mensagens do círculo; quando conclui que você faleceu, espera 3 dias e então abre, mesmo meses ou anos depois. Você (se estiver vivo) ou um administrador do círculo pode interromper. Se o agente nunca concluir isso, nada é aberto. Sua família saberá que você deixou cartas, não o que elas dizem. O agente precisa estar ativado no círculo.",
 "occasionLabel": "Ocasião (o título da carta)",
 "occasionHint": "ex.: Casamento do Marcos, formatura da Ana",
 "letterContent": "A carta",
@@ -1861,5 +1862,12 @@
 "mem.status.cancelled": "Cancelado",
 "mem.field.status": "Estado",
 "mem.field.details": "Detalhes",
-"mem.field.eventDateText": "Data como foi dita"
+"mem.field.eventDateText": "Data como foi dita",
+"sealedConfirmations": "Quantos membros confirmam",
+"sealedConfirmationsHelp": "Eles escrevem no chat que aconteceu e depois começa a espera antes de a carta abrir. Escolha um número adequado ao seu círculo.",
+"errors.confirmations_exceed_members": "Mais confirmações do que membros: a carta nunca poderia abrir",
+"cat.retirement": "Aposentadoria",
+"cat.quran": "Alcorão concluído",
+"cat.relocation": "Mudança",
+"inEvent": "Evento"
 }

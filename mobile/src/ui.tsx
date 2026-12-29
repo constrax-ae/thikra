@@ -220,7 +220,7 @@ export function Field(
           value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={p.muted}
           accessibilityLabel={label ?? placeholder} aria-invalid={invalid}
 
-          style={{ flex: 1, minHeight: icon === 'search' ? 40 : 48, fontSize: type.body, ...font.regular, color: p.ink, paddingVertical: icon === 'search' ? 0 : 10, ...({ outlineStyle: 'none' } as object) }}
+          style={{ flex: 1, minHeight: icon === 'search' ? 40 : 48, fontSize: type.body, ...font.regular, color: p.ink, paddingVertical: icon === 'search' ? 0 : 10, textAlign: isRtl ? 'right' : 'left', ...({ outlineStyle: 'none' } as object) }}
           {...rest}
         />
         {clearable && !!value && (

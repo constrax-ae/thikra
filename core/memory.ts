@@ -175,15 +175,18 @@ export function travelPlace(raw: string): string | null {
 
 // ---- the memory's own words --------------------------------------------------------------------------------------------
 
-/** A memory's kind: the rules' categories, plus four only the language model gives (from the client's memory prompt). */
-export type MemoryCategory = Category | 'engagement' | 'pregnancy' | 'career' | 'gathering';
+/** A memory's kind: the rules' categories, plus the ones only the language model gives (the client's memory prompt, and
+ *  retirement, moving house and completing the Quran from Naser's family-agent handover). */
+export type MemoryCategory = Category | 'engagement' | 'pregnancy' | 'career' | 'gathering' | 'retirement' | 'relocation' | 'quran';
 export const isArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 
 const TITLES: Record<'ar' | 'en', Record<MemoryCategory, string>> = {
   ar: { birthday: 'عيد ميلاد {name}', birth: 'ولادة {name}', marriage: 'زواج {name}', graduation: 'تخرّج {name}', achievement: 'إنجاز {name}', travel: 'رحلة {name}', health: 'صحة {name}', passing: 'رحيل {name}', family_news: 'خبر عن {name}',
-    engagement: 'خطوبة {name}', pregnancy: 'حمل {name}', career: 'محطة مهنية لـ{name}', gathering: 'تجمّع العائلة مع {name}' },
+    engagement: 'خطوبة {name}', pregnancy: 'حمل {name}', career: 'محطة مهنية لـ{name}', gathering: 'تجمّع العائلة مع {name}',
+    retirement: 'تقاعد {name}', relocation: 'انتقال {name} إلى بيت جديد', quran: 'ختم {name} للقرآن' },
   en: { birthday: '{name}\u2019s birthday', birth: 'Birth of {name}', marriage: '{name}\u2019s wedding', graduation: '{name}\u2019s graduation', achievement: '{name}\u2019s achievement', travel: '{name}\u2019s trip', health: '{name}\u2019s health', passing: 'Passing of {name}', family_news: 'News about {name}',
-    engagement: '{name}\u2019s engagement', pregnancy: '{name}\u2019s pregnancy', career: '{name}\u2019s career milestone', gathering: 'Family gathering with {name}' },
+    engagement: '{name}\u2019s engagement', pregnancy: '{name}\u2019s pregnancy', career: '{name}\u2019s career milestone', gathering: 'Family gathering with {name}',
+    retirement: '{name}\u2019s retirement', relocation: '{name}\u2019s new home', quran: '{name} completed the Quran' },
 };
 const ENGAGED = /\b(engaged|engagement|proposed)\b|خطوب|خطبه/;
 const ANNIVERSARY = /\banniversary\b|ذكري زواج/;
@@ -192,9 +195,11 @@ const OUTING = new RegExp(`\\b(picnic|family outing|camping|the beach)\\b|${word
 
 const GENERIC: Record<'ar' | 'en', Record<MemoryCategory, string>> = {
   ar: { birthday: 'عيد ميلاد', birth: 'مولود جديد', marriage: 'زواج في العائلة', graduation: 'تخرّج', achievement: 'إنجاز', travel: 'رحلة', health: 'خبر صحي', passing: 'رحيل',
-    family_news: 'خبر عائلي', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع العائلة' },
+    family_news: 'خبر عائلي', engagement: 'خطوبة', pregnancy: 'حمل', career: 'محطة مهنية', gathering: 'تجمّع العائلة',
+    retirement: 'تقاعد', relocation: 'انتقال إلى بيت جديد', quran: 'ختم القرآن' },
   en: { birthday: 'A birthday', birth: 'A new baby', marriage: 'A family wedding', graduation: 'A graduation', achievement: 'An achievement', travel: 'A trip', health: 'Health news', passing: 'A passing',
-    family_news: 'Family news', engagement: 'An engagement', pregnancy: 'A pregnancy', career: 'A career milestone', gathering: 'A family gathering' },
+    family_news: 'Family news', engagement: 'An engagement', pregnancy: 'A pregnancy', career: 'A career milestone', gathering: 'A family gathering',
+    retirement: 'A retirement', relocation: 'A move to a new home', quran: 'Completing the Quran' },
 };
 /** A title from the kind alone, for a memory whose person the rules could not name (never the message's raw words). */
 export const genericTitle = (category: MemoryCategory | null, raw: string): string => GENERIC[isArabic(raw) ? 'ar' : 'en'][category ?? 'family_news'];
