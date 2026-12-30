@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { acceptCall, callBusy, declineCall, hangUp, toggleMute, toggleSpeaker, useCall } from './calls';
 import { leaveGroupCall, useGroupCall } from './groupCalls';
+import { t } from './i18n';
 
 type Push = typeof import('../modules/tamtim-push');
 // Android only, and loaded only there: the iPhone never touches the push module from here.
@@ -47,8 +48,25 @@ function SystemCall() {
   const p = push!;
   const was = useRef<{ phase: string; circle: number; connected: boolean; incoming: boolean }>({ phase: 'idle', circle: 0, connected: false, incoming: false });
   const routes = useRef<string[]>([]);
+  /** The route Telecom last reported for this call (null: none yet). Only a change is the system moving the sound. */
+  const lastRoute = useRef<string | null>(null);
   const sysMuted = useRef(false);
   const heldMuted = useRef(false);
+  /** When this app last asked Telecom for a route. Its reports come 1-3 s late: one still naming the old route, landing
+   *  after the person tapped again, is not the system moving the sound and must not flip the button back. */
+  const askedAt = useRef(0);
+  const recheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function route(to: import('../modules/tamtim-push').CallRoute) {
+    askedAt.current = Date.now(); p.telecomRoute(to);
+    // Once the late reports are in, where Telecom really has the sound wins: a headset or car that came on inside the
+    // window (whose report was not acted on) still moves the button.
+    clearTimeout(recheck.current);
+    recheck.current = setTimeout(() => {
+      const now = latestCall(), r = lastRoute.current;
+      if (r === null || !(now.phase === 'connecting' || now.phase === 'active')) return;
+      if ((r === 'speaker') !== !!now.speaker) toggleSpeaker();
+    }, 4500);
+  }
 
   // The phases, as Telecom wants them: ringing / dialing, active, disconnected.
   useEffect(() => {
@@ -61,13 +79,17 @@ function SystemCall() {
       // Answered here (or theirs answered): a ring Telecom never saw (an older push) is added as already taken.
       if (!c.outgoing) p.telecomIncoming(circle, name, true);
       p.telecomActive(circle);
+      // A Speaker tap before Telecom had the call went nowhere: it is applied now. Only the speaker: anything else is
+      // Telecom's own choice (a headset it already knows of, which this side may not have heard about yet).
+      if ((w.circle !== circle || !w.connected) && c.speaker) route('speaker');
       was.current = { phase: c.phase, circle, connected: w.connected || c.phase === 'active', incoming: !c.outgoing };
       return;
     }
     if ((c.phase === 'ended' || c.phase === 'idle') && w.circle) {
-      p.telecomEnd(w.circle, w.connected ? 'local' : w.incoming ? (w.phase === 'incoming' ? 'missed' : 'local') : 'local');
+      // A ring this person turned down in the app is a declined call in the phone's own call list, not a missed one.
+      p.telecomEnd(w.circle, w.connected ? 'local' : w.incoming ? (w.phase === 'incoming' ? (c.note === t.clDeclined ? 'rejected' : 'missed') : 'local') : 'local');
       was.current = { phase: c.phase, circle: 0, connected: false, incoming: false };
-      heldMuted.current = false;
+      heldMuted.current = false; sysMuted.current = false; lastRoute.current = null; clearTimeout(recheck.current);
       return;
     }
     was.current = { ...w, phase: c.phase };
@@ -76,21 +98,35 @@ function SystemCall() {
   // The speaker button: Telecom switches it. Off goes back to Bluetooth or a headset when one is there, else the earpiece.
   useEffect(() => {
     if (!c.circle || !(c.phase === 'connecting' || c.phase === 'active' || c.phase === 'calling' || c.phase === 'ringing')) return;
-    const r = routes.current;
-    p.telecomRoute(c.speaker ? 'speaker' : r.includes('bluetooth') ? 'bluetooth' : r.includes('wired') ? 'wired' : 'earpiece');
+    route(wanted(c));
   }, [c.speaker]);
+
+  /** Where the app wants the sound: the speaker if on, else a Bluetooth or wired headset when there, else the earpiece. */
+  function wanted(x: { speaker?: boolean }) {
+    const r = routes.current;
+    return x.speaker ? 'speaker' : r.includes('bluetooth') ? 'bluetooth' : r.includes('wired') ? 'wired' : 'earpiece';
+  }
 
   useEffect(() => {
     const offAudio = p.onTelecomAudio(e => {
       routes.current = e.routes;
-      // The system moved the sound (a headset or the car came on, or its own switch): the speaker button follows.
       const now = latestCall();
-      if (now.phase !== 'idle' && now.phase !== 'ended' && (e.route === 'speaker') !== now.speaker) toggleSpeaker();
+      const before = lastRoute.current;
+      if (now.phase === 'idle' || now.phase === 'ended') return;   // a late report of a finished call must not seed the next one
+      lastRoute.current = e.route;
+      // The first report is where Telecom started the call, not a move: the app's own choice wins (a Speaker tap made
+      // before Telecom had the call). After that, only a change of route is the system moving the sound (a headset or
+      // the car came on, or its own switch), and the speaker button follows. A repeat of the same route (a mute or
+      // device-list report) changes nothing, so it can never undo the user's tap; nor can a late report in the 4 s after
+      // this app asked for a route (seen on the Oppo: speaker off, then an old "speaker" report turned it back on).
+      if (before === null) { if ((e.route === 'speaker') !== !!now.speaker) route(wanted(now)); }
+      else if (e.route !== before && (e.route === 'speaker') !== !!now.speaker && Date.now() - askedAt.current > 4000) toggleSpeaker();
       // A mute from the car or headset (a change, not the starting state: the app mutes its own microphone, not Telecom's).
       if (e.muted !== sysMuted.current) { sysMuted.current = e.muted; if (e.muted !== now.muted) toggleMute(); }
     });
     const offAction = p.onTelecomAction(e => {
       const now = latestCall();
+      if (e.circle !== now.circle) return;   // a stale or duplicate system call, not this one
       if (e.action === 'answer' && now.phase === 'incoming') void acceptCall();
       else if (e.action === 'reject' && now.phase === 'incoming') declineCall();
       else if (e.action === 'end' && callBusy()) hangUp();
@@ -98,7 +134,7 @@ function SystemCall() {
       else if (e.action === 'hold' && !now.muted) { heldMuted.current = true; toggleMute(); }
       else if (e.action === 'unhold' && heldMuted.current) { heldMuted.current = false; if (now.muted) toggleMute(); }
     });
-    return () => { offAudio(); offAction(); };
+    return () => { offAudio(); offAction(); clearTimeout(recheck.current); };
   }, []);
 
   // The latest state for the listeners above (they are set up once).

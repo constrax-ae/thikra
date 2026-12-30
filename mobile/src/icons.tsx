@@ -18,7 +18,7 @@ export type IconName =
   | 'plus' | 'plus-circle' | 'arrow-out' | 'more' | 'envelope' | 'sparkle' | 'link' | 'camera' | 'reply' | 'hide'
   | 'book' | 'upload' | 'calendar' | 'trash' | 'arrow-back' | 'album'
   | 'x' | 'copy' | 'pen' | 'cake' | 'star-fill' | 'shield' | 'snow' | 'once' | 'crop' | 'mosaic' | 'undo' | 'chart' | 'sticker' | 'location' | 'megaphone'
-  | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
+  | 'chats-fill' | 'send-fill' | 'home' | 'home-fill' | 'gear' | 'gear-fill' | 'image-fill' | 'video-fill' | 'mic-fill' | 'file-fill' | 'pin-fill' | 'new-chat' | 'more-v' | 'info' | 'eye' | 'eye-off' | 'status' | 'status-fill' | 'heart-fill' | 'keyboard'
   | 'call' | 'call-fill' | 'call-end' | 'speaker' | 'speaker-off' | 'mic-solid' | 'mic-off' | 'chevron-down' | 'chevron-up' | 'message'
   | 'minimize' | 'person-add' | 'mic-slash' | 'screen-share' | 'call-out' | 'call-in' | 'call-missed' | 'call-missed-line' | 'x-bold' | 'check-bold' | 'alarm' | 'message-fill' | 'crop-rotate' | 'rotate-left' | 'scissors' | 'text' | 'card';
 
@@ -127,6 +127,7 @@ const paths = (c: string, cut: string): Record<IconName, ReactElement> => ({
   more: <><Circle cx="5.5" cy="12" r="1.1" fill={c} /><Circle cx="12" cy="12" r="1.1" fill={c} /><Circle cx="18.5" cy="12" r="1.1" fill={c} /></>,
   envelope: <><Rect x="3.5" y="5.5" width="17" height="13" rx="2" /><Path d="m4 7 8 6 8-6" /></>,
   reply: <><Path d="m10 5-6 5 6 5" /><Path d="M4 10h11a5 5 0 0 1 5 5v4" /></>,
+  'eye-off': <><Path d="M3 12s3.300-6.500 9-6.500S21 12 21 12s-3.300 6.500-9 6.500S3 12 3 12z" /><Circle cx="12" cy="12" r="2.800" /><Path d="m4 3 16 18" /></>,
   eye: <><Path d="M3 12s3.300-6.500 9-6.500S21 12 21 12s-3.300 6.500-9 6.500S3 12 3 12z" /><Circle cx="12" cy="12" r="2.800" /></>,
   // Status (WhatsApp's Updates): a ring broken into arcs, the mark of a story.
   status: <><Path d="M12 3a9 9 0 0 1 8.600 6.300" /><Path d="M20.900 13.500A9 9 0 0 1 14.500 20.700" /><Path d="M10 20.800A9 9 0 0 1 3.100 13.800" /><Path d="M3.300 9.700A9 9 0 0 1 8.400 3.700" /><Circle cx="12" cy="12" r="4.200" /></>,

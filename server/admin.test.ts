@@ -84,6 +84,7 @@ test('every mutating admin route writes an audit row (a new one without a fixtur
     'POST /api/admin/users/:id/unsuspend': async () => (await call(owner.cookie, `/api/admin/users/${bob.id}/unsuspend`, {})).status,
     'POST /api/admin/users/:id/revoke-sessions': async () => (await call(owner.cookie, `/api/admin/users/${bob.id}/revoke-sessions`, {})).status,
     'POST /api/admin/users/:id/role': async () => (await call(owner.cookie, `/api/admin/users/${sup.id}/role`, { role: 'support' })).status,
+    'POST /api/admin/staff': async () => (await call(owner.cookie, '/api/admin/staff', { phone: '+971500660003', role: 'support' })).status,
     'POST /api/admin/sms/blocked': async () => (await call(owner.cookie, '/api/admin/sms/blocked', { codes: [] })).status,
     'POST /api/admin/flags/:name': async () => (await call(owner.cookie, '/api/admin/flags/signups_open', { on: true })).status,
     'POST /api/admin/plans/:id': async () => (await call(owner.cookie, '/api/admin/plans/family', { quotaGB: 100, priceMonthly: 1.99, priceYearly: 19.99, currency: 'USD' })).status,
@@ -237,4 +238,18 @@ test('app store addresses (TAM-02): only the stores\' own https pages are kept, 
   assert.equal(pub.json.iosUrl, ios); assert.equal(pub.json.androidUrl, android);
   await call(owner.cookie, '/api/admin/ops/app-config', base);
   assert.equal((await call(undefined, '/api/app-config')).json.iosUrl, '', 'cleared');
+});
+
+test('a super admin adds an admin by phone number; only someone with an account; others cannot', async () => {
+  const later = await signUp('+971500669002', 'Later');
+  const r1 = await call(owner.cookie, '/api/admin/staff', { phone: '+971500669002', role: 'moderator' });
+  assert.equal(r1.status, 200, JSON.stringify(r1.json));
+  assert.equal(one('SELECT admin_role FROM users WHERE id = ?', later.id)!.admin_role, 'moderator');
+  const r2 = await call(owner.cookie, '/api/admin/staff', { phone: '+971500669999', role: 'moderator' });
+  assert.equal(r2.status, 404); assert.equal(r2.json.error, 'no_account');
+  assert.equal((await call(mod.cookie, '/api/admin/staff', { phone: '+971500669002', role: 'owner' })).status, 403, 'an admin cannot give roles');
+  const list = (await call(owner.cookie, '/api/admin/staff')).json as any[];
+  const row = list.find(s => s.id === later.id);
+  assert.equal(row.role, 'moderator'); assert.ok(!row.phone.includes('669002'), 'the phone is masked');
+  await call(owner.cookie, `/api/admin/users/${later.id}/role`, { role: null });
 });

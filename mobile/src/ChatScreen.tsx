@@ -1234,7 +1234,7 @@ export function ChatScreen({ chat, me, onBack, onSealed, onOpenChat, focusId }: 
         onAdd={more => setPicked(cur => [...cur, ...more].slice(0, 10))}
         onRemove={i => setPicked(cur => cur.filter((_, j) => j !== i))}
         onClose={() => setPicked([])} onSent={() => { setPicked([]); setReplyTo(null); void reload(); }} />
-      <MessageActions at={actingAt} onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} onInfo={setInfoFor}
+      <MessageActions at={actingAt} onSelect={x => setChosen(new Set([x.id]))} circleId={chat.id} chatName={detail?.name ?? chat.name} enc={enc} manager={detail?.role === 'owner' || detail?.role === 'admin'} agentOn={!!detail?.agentActive} onInfo={setInfoFor}
         msg={acting} mine={acting?.userId === me.id} meId={me.id} kind={kind} pinned={!!acting && pins.some(x => x.id === acting.id)}
         onClose={() => setActing(null)} onReply={setReplyTo} onEdit={m => { setEditing(m); setText(m.body); }} onChanged={() => { void reload(); void loadStars(); }}
         onForward={setForwarding} onPinsChanged={() => { void loadPins(); }}>

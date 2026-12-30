@@ -26,6 +26,11 @@ import { openChat } from './nav';
 import { dur, NATIVE_DRIVER, space, usePalette } from './theme';
 import { AppSwitch, Avatar, BandGroups, ChoiceRows, Group, Muted, bandColor, Picker, Row, Segmented, SettingsSkeleton, Sheet, SheetRow, ToggleRow, Txt } from './ui';
 
+/** The time zone of this phone, so a family in another country gets its own midnight without anyone choosing it. */
+const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+/** The time zones offered for a family's night review (the web's list; the first families are in the Gulf). */
+const ZONES = ['Asia/Dubai', 'Asia/Riyadh', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Baghdad', 'Asia/Amman', 'Asia/Beirut', 'Africa/Cairo', 'Europe/Istanbul', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Manila', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Los_Angeles'];
+
 export type InfoPage = 'home' | 'media' | 'notify' | 'wallpaper' | 'timer' | 'permissions' | 'invite' | 'add' | 'agent' | 'people' | 'storage' | 'report';
 interface Media { id: number; kind: 'image' | 'video' | 'file'; name: string | null; thumb: number | null; w: number | null; h: number | null; createdAt?: string; author?: string | null;
   /** The memory this photo is kept with, when the viewer may see it (the web's "Event" badge). */ entryId?: number | null; entryTitle?: string | null }
@@ -66,7 +71,7 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
   const [member, setMember] = useState<Member | null>(null);
   const [muting, setMuting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [picker, setPicker] = useState<null | 'sens' | 'policy' | 'history'>(null);
+  const [picker, setPicker] = useState<null | 'sens' | 'policy' | 'history' | 'tz'>(null);
   const [media, setMedia] = useState<Media[] | null>(null);
   const [common, setCommon] = useState<Common[]>([]);
   const [face, setFace] = useState(false);
@@ -317,6 +322,14 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
           {manager ? <ToggleRow value={!!d.agentActive} onChange={v => { void patch({ agentActive: v }); }} label={t.agentMode} note={t.agentModeHelp} />
             : <Row label={t.agentMode} value={d.agentActive ? t.on : t.off} />}
           {manager && <Row label={t.sensitivity} value={{ strict: t.sensStrict, medium: t.sensMedium, lenient: t.sensLenient }[d.sensitivity]} onPress={() => setPicker('sens')} />}
+          {/* Documenting once a night, after the family's own midnight: a family with no zone yet takes this phone's when it is switched on. */}
+          {manager && d.kind === 'circle' && !!d.agentActive && (
+            <ToggleRow value={d.agentMode === 'nightly'} label={t.agentNightly} note={t.agentNightlyHelp}
+              onChange={v => { const z = deviceZone(); void patch({ agentMode: v ? 'nightly' : 'live', ...(v && !d.timezone && z ? { timezone: z } : {}) }); }} />
+          )}
+          {manager && d.kind === 'circle' && !!d.agentActive && d.agentMode === 'nightly' && (
+            <Row label={t.timezoneLabel} value={(d.timezone ?? 'Asia/Dubai').replace(/_/g, ' ')} onPress={() => setPicker('tz')} />
+          )}
         </Group>
         <Group title={t.agentReadsTitle}>{t.agentReads.map(x => <Row key={x} label={x} right={<Icon name="check" size={18} color={p.green} />} />)}</Group>
         <Group title={t.agentNeverTitle}>{t.agentNever.map(x => <Row key={x} label={x} right={<Icon name="x" size={18} color={p.danger} />} />)}</Group>
@@ -353,6 +366,8 @@ export function ChatInfo({ chat, detail, me, page, setPage, onPast, reload, pres
       </Sheet>
       <Picker open={picker === 'sens'} onClose={() => setPicker(null)} title={t.sensitivity} value={d.sensitivity}
         options={[{ value: 'strict', label: t.sensStrict }, { value: 'medium', label: t.sensMedium }, { value: 'lenient', label: t.sensLenient }]} onPick={v => { void patch({ sensitivity: v }); }} />
+      <Picker open={picker === 'tz'} onClose={() => setPicker(null)} title={t.timezoneLabel} value={d.timezone ?? 'Asia/Dubai'}
+        options={[...new Set([d.timezone ?? 'Asia/Dubai', ...ZONES])].map(z => ({ value: z, label: z.replace(/_/g, ' ') }))} onPick={v => { void patch({ timezone: v }); }} />
       <Picker open={picker === 'policy'} onClose={() => setPicker(null)} title={t.invitePolicy} value={d.invitePolicy}
         options={(['admins', 'members'] as const).map(v => ({ value: v, label: t.invitePolicies[v] }))} onPick={v => { void patch({ invitePolicy: v }); }} />
       <Picker open={picker === 'history'} onClose={() => setPicker(null)} title={t.priv.historyHead} value={d.historyPolicy ?? 'all'}

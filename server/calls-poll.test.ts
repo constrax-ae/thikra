@@ -161,3 +161,25 @@ test('without a socket, the same channel carries "online" and "typing": a page o
   assert.equal(await online(b.cookie, aid), false, 'gone');
   void bid;
 });
+
+test('a hang-up that overtakes its own offer: the late offer rings nobody; the same offer sent twice is not an error', async () => {
+  const { a, b, circle } = await pair();
+  const ca = 'phoneA-late-' + n, cb = 'phoneB-late-' + n, call = `call-late-${n}`;
+  // The caller gave up before the server saw the offer: the end comes first, the offer later.
+  await frame(a.cookie, ca, { t: 'call_end', call });
+  await frame(a.cookie, ca, { t: 'call_offer', call, circle, sdp: SDP });
+  const toA = await events(a.cookie, ca);
+  assert.equal(toA.find(e => e.call === call)?.reason, 'cancelled');
+  const bQuiet = events(b.cookie, cb);
+  await new Promise(r => setTimeout(r, 50));
+  // A second, normal call: its offer sent twice by a phone that retried.
+  const call2 = `call-twice-${n}`;
+  await frame(a.cookie, ca, { t: 'call_offer', call: call2, circle, sdp: SDP });
+  await frame(a.cookie, ca, { t: 'call_offer', call: call2, circle, sdp: SDP });
+  const toB = await bQuiet;
+  assert.ok(!toB.some(e => e.call === call), 'the cancelled call never rang B');
+  assert.ok(toB.some(e => e.t === 'call_incoming' && e.call === call2), 'the real call rings B');
+  const toA2 = await events(a.cookie, ca);
+  assert.ok(!toA2.some(e => e.t === 'call_end' && e.call === call2), 'the repeat was not refused');
+  await frame(a.cookie, ca, { t: 'call_end', call: call2 });
+});

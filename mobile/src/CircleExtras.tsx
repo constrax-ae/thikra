@@ -9,7 +9,7 @@ import { Avatar, Badge, Button, Card, ListRow, Muted, Row, Sheet, Txt } from './
 import { askConfirm } from './feedback';
 import { font, radius, space, usePalette } from './theme';
 import { fmtBytes, PlansScreen } from './Plans';
-import { FamilyLinks, MemorySuggestions } from './MemoryUi';
+import { FamilyLinks, MemorySuggestions, shownTitle } from './MemoryUi';
 
 // A family circle's extras, the phone's version of web/src/CircleView.tsx: the "On this day" banner,
 // the family record (the people in the family), storage, and turning a group into a circle.
@@ -41,7 +41,7 @@ export function TodayBanner({ circleId, onOpenArchive }: { circleId: number; onO
   const it = data.items[0], more = data.items.length - 1;
   const text = it.type === 'birthday'
     ? t.todayBirthday.replace('{name}', iso(it.name)).replace('{age}', String(it.age))
-    : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', it.title);
+    : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', shownTitle(it.title));
   const dismiss = () => { setHidden(true); void SecureStore.setItemAsync(key, data.day).catch(() => {}); };
   return (
     <View accessibilityRole="summary" style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.md, marginTop: space.sm,

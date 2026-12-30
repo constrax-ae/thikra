@@ -13,6 +13,14 @@ import { Icon, type IconName } from './icons';
 import { AppSwitch, Button, Chip, Muted, Picker, Sheet, Txt } from './ui';
 import { font, radius, space, usePalette } from './theme';
 
+/** A memory documented on request from a photo, a video or a voice note with no words has a marker for a title ("media:image"); the reader's own language says what it is. */
+export const shownTitle = (title: string | null | undefined): string => {
+  const x = title ?? '';
+  if (!x.startsWith('media:')) return x;
+  const words = t.archMediaTitle as Record<string, string>;
+  return words[x.slice(6)] ?? words.mixed;
+};
+
 export interface MemoryPerson { id: number; name: string; role: 'primary' | 'participant' | 'relative' }
 export interface MemoryPhoto { id: number; kind: 'image' | 'video'; thumb: number | null }
 /** The memory fields the server adds to each archive entry (see server/routes/archive.ts). */
@@ -209,7 +217,7 @@ export function MemoryWaiting({ circleId, tree, refreshKey, onChanged, lit }: { 
       </View>
       {w.pending.map(e => (
         <View key={`p${e.id}`} style={[{ gap: 6, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }, mark(e.id)]}>
-          <Txt weight="medium">{e.title}</Txt>
+          <Txt weight="medium">{shownTitle(e.title)}</Txt>
           <Muted style={{ fontSize: 13 }}>{fillIn(t.mem.planFor, { day: iso(whenText(e, 'long')) })}</Muted>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Button label={t.mem.happened} kind="soft" icon="check" onPress={() => { void act(`/archive/${e.id}/confirm`); }} style={{ flex: 1, minHeight: 40 }} />
@@ -299,7 +307,7 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
   const [titleFree, setTitleFree] = useState(false);
   const [placeFree, setPlaceFree] = useState(false);
   const [f, setF] = useState({
-    title: entry.title, summary: entry.summary, eventDate: entry.eventDate, location: entry.location ?? '', category: entry.category ?? 'family_news',
+    title: shownTitle(entry.title), summary: entry.summary, eventDate: entry.eventDate, location: entry.location ?? '', category: entry.category ?? 'family_news',
     primary: entry.people?.find(x => x.role === 'primary')?.id ?? 0, participants: (entry.people ?? []).filter(x => x.role === 'participant').map(x => x.id),
   });
   const [open, setOpen] = useState<'' | 'kind' | 'main' | 'merge'>('');
@@ -325,7 +333,7 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
     setBusy(true); setError('');
     try {
       await api(`/archive/${entry.id}`, { method: 'PATCH', body: {
-        title: f.title, summary: f.summary, ...(dayKept ? {} : { eventDate: f.eventDate }), location: f.location.trim() || null, category: f.category,
+        title: f.title === shownTitle(entry.title) ? entry.title : f.title, summary: f.summary, ...(dayKept ? {} : { eventDate: f.eventDate }), location: f.location.trim() || null, category: f.category,
         primary: f.primary || null, participants: f.participants.filter(id => id !== f.primary),
       } });
       onSaved(); onClose();
@@ -335,7 +343,7 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
   const describe = (h: Change) => {
     const field = t.mem.field[h.field] ?? h.field;
     if (h.field === 'primary' || h.field === 'participant') return `${field}: ${nameOf(h.after)}`;
-    if (h.field === 'mergedFrom') return `${field}: ${h.before ?? ''}`;
+    if (h.field === 'mergedFrom') return `${field}: ${shownTitle(h.before)}`;
     // Withdrawn says why when the server knows: put off for now, or not an event at all.
     if (h.field === 'withdrawn' && (h.after === 'deferred' || h.after === 'not_event')) return t.mem.withdrawnWhy[h.after];
     if (['title', 'summary', 'eventDate', 'location', 'category', 'status', 'details', 'eventDateText'].includes(h.field)) {
@@ -428,11 +436,11 @@ function EditBody({ entry, tree, circle, others, onClose, onSaved }: { entry: Me
       <Picker open={open === 'main'} onClose={() => setOpen('')} title={t.mem.main} value={f.primary}
         options={[{ value: 0, label: t.mem.noOne }, ...tree.map(x => ({ value: x.id, label: x.name }))]} onPick={primary => setF({ ...f, primary, participants: f.participants.filter(x => x !== primary) })} />
       <Picker open={open === 'merge'} onClose={() => setOpen('')} title={t.mem.mergePick} value={0}
-        options={mergeChoices.map(o => ({ value: o.id, label: `${whenText(o)} · ${o.title}` }))}
+        options={mergeChoices.map(o => ({ value: o.id, label: `${whenText(o)} · ${shownTitle(o.title)}` }))}
         onPick={into => {
           // Merging removes this memory and cannot be undone, so it is asked once more before it happens.
           const other = mergeChoices.find(o => o.id === into);
-          Alert.alert(t.mem.merge, `${other ? `${whenText(other)} · ${other.title}\n\n` : ''}${t.mem.mergeNote}`, [
+          Alert.alert(t.mem.merge, `${other ? `${whenText(other)} · ${shownTitle(other.title)}\n\n` : ''}${t.mem.mergeNote}`, [
             { text: t.cancel, style: 'cancel' },
             { text: t.mem.mergeDo, style: 'destructive', onPress: () => { api(`/archive/${entry.id}/merge`, { body: { into } }).then(() => { onSaved(); onClose(); }).catch(e => setError(errText(e))); } },
           ]);
@@ -588,7 +596,7 @@ export function MemorySuggestions({ personId, onDone }: { personId: number; onDo
   return (
     <View style={{ margin: space.md, padding: space.md, borderRadius: 14, backgroundColor: p.greenSoft, gap: space.sm }}>
       <Txt weight="bold" size="small" style={{ color: p.onSoft }}>{countText(list.length, t.mem.suggest)}</Txt>
-      {list.map(e => <Muted key={e.id} numberOfLines={1} style={{ fontSize: 13 }}>{`${dayText(e.eventDate)} · ${e.title}`}</Muted>)}
+      {list.map(e => <Muted key={e.id} numberOfLines={1} style={{ fontSize: 13 }}>{`${dayText(e.eventDate)} · ${shownTitle(e.title)}`}</Muted>)}
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Button label={t.mem.notNow} kind="ghost" onPress={onDone} style={{ flex: 1, minHeight: 40 }} />
         <Button label={t.mem.link} onPress={() => { api(`/persons/${personId}/link-memories`, { body: { entryIds: list.map(e => e.id) } }).catch(() => {}).finally(onDone); }} style={{ flex: 1, minHeight: 40 }} />

@@ -8,7 +8,7 @@ import { TAB_SPACE } from './Tabs';
 import { savedChats } from './chatCache';
 
 import { useSession } from './session';
-import { KeepPhotosRow, byHeading, whenText } from './MemoryUi';
+import { KeepPhotosRow, byHeading, shownTitle, whenText } from './MemoryUi';
 
 const MEM_KEY = 'thekra.memory';
 /** The memory list saved for this person (an older copy saved without its owner is not used). */
@@ -209,8 +209,9 @@ function Moment({ e, first, last, onPress }: { e: Entry; first: boolean; last: b
   // The server shortens titles; the summary usually holds the whole sentence after "Author: ".
   // Show the fuller of the two once, and the summary as a second line only when it adds something.
   const full = (e.summary ?? '').replace(/^[^:：]{1,40}[:：]\s*/, '').trim();
-  const main = full.length > e.title.replace(/…$/, '').length && sameText(e.title, e.summary ?? '') ? full : e.title.replace(/…$/, '');
-  const extra = !sameText(e.title, e.summary ?? '');
+  const title = shownTitle(e.title);   // a photo or a voice note with no words: "Photo", not its marker
+  const main = full.length > title.replace(/…$/, '').length && sameText(title, e.summary ?? '') ? full : title.replace(/…$/, '');
+  const extra = !sameText(title, e.summary ?? '');
   return (
     // The gap to the next moment is this row's paddingBottom; the line reaches down through it
     // (bottom: -gap) to meet the next row's line, so the rail runs unbroken from dot to dot.
@@ -221,7 +222,7 @@ function Moment({ e, first, last, onPress }: { e: Entry; first: boolean; last: b
         <View style={{ position: 'absolute', left: 6, width: 2, backgroundColor: '#c79a3b59', top: first ? 26 : 0, ...(last ? { height: first ? 0 : 26 } : { bottom: -space.md }) }} />
         <View style={{ position: 'absolute', left: 1, top: 20, width: 12, height: 12, borderRadius: 6, backgroundColor: p.gold, borderWidth: 2, borderColor: p.inset }} />
       </View>
-      <Press onPress={onPress} scaleTo={0.98} label={e.title}
+      <Press onPress={onPress} scaleTo={0.98} label={title}
         style={[{ flex: 1, padding: space.md + 2, borderRadius: radius.lg + 2, backgroundColor: p.card,
           borderWidth: StyleSheet.hairlineWidth, borderColor: p.line, gap: space.sm }, elevation(p, 1)]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>

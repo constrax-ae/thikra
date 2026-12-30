@@ -168,9 +168,9 @@ export const Bubble = memo(function Bubble(
   const time = hhmm(msg.createdAt);
   const metaRow = (ink: string, over = false) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-      {/* The agent kept this one: a small gold spark beside the time, the way to it in the archive. */}
+      {/* The agent kept this one: a small gold book beside the time, the way to it in the archive. */}
       {msg.archiveStatus === 'archived' && (
-        <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={12}><Icon name="sparkle" size={13} color={p.gold} /></Pressable>
+        <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={12}><Icon name="book" size={13} color={p.gold} /></Pressable>
       )}
       {msg.starred && <Icon name="star-fill" size={10} color={ink} />}
       {!!msg.editedAt && <Text style={{ fontSize: 11, ...font.regular, color: ink }}>{t.edited}</Text>}
@@ -370,7 +370,7 @@ export const Bubble = memo(function Bubble(
           {/* Photos and videos on their way say it on the picture; the line stays for files, and for Retry / Discard after a failure. */}
           {!!upload && (upload.failed || !images.length) && <UploadLine upload={upload} p={p} />}
           {isVoice ? (msg.archiveStatus === 'archived' && (
-            <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={10} style={{ alignSelf: 'flex-end' }}><Icon name="sparkle" size={13} color={p.gold} /></Pressable>
+            <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={10} style={{ alignSelf: 'flex-end' }}><Icon name="book" size={13} color={p.gold} /></Pressable>
           )) : bare ? (
             <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: mine ? p.mine : p.other }}>{meta}</View>
           ) : !inline && !onPicture && <View style={{ alignSelf: 'flex-end', marginTop: 2 }}>{meta}</View>}

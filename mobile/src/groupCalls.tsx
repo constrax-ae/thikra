@@ -264,7 +264,9 @@ function reconnectPeer(p: MeshPeer) {
   if (p.giveUp !== undefined || peers.get(p.id) !== p) return;
   if (p.up) meter.reconnects++;
   p.tries = 0;
-  p.giveUp = setTimeout(() => { p.giveUp = undefined; gaveUp.add(p.id); closePeer(p); }, 20_000);
+  // After giving up, nobody offers for 10 s (no loop against someone who is gone and not yet dropped by the server);
+  // then, if they are still in the call, the next heartbeat makes the connection again from new (syncMesh).
+  p.giveUp = setTimeout(() => { p.giveUp = undefined; gaveUp.add(p.id); closePeer(p); const id = p.id, call = mesh; setTimeout(() => { if (mesh === call) gaveUp.delete(id); }, 10_000); }, 20_000);
   showReconnecting();
   retryPeer(p);
 }

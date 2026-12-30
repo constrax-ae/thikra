@@ -72,7 +72,7 @@ export function suspension(userId: number): { reason: string | null; until: stri
 
 // Ending every session (suspend, ban, sign out everywhere) also stops notifications to this person's devices.
 export const endSessions = (userId: number) => { run('DELETE FROM sessions WHERE user_id = ?', userId); run('DELETE FROM push_subscriptions WHERE user_id = ?', userId); closeUserSockets(userId); };
-export const staff = () => all("SELECT id, name, admin_role AS role FROM users WHERE admin_role IS NOT NULL ORDER BY id");
+export const staff = () => all("SELECT id, name, phone, admin_role AS role, pin_hash IS NOT NULL AS hasPin FROM users WHERE admin_role IS NOT NULL ORDER BY id").map(u => ({ id: u.id, name: u.name, phone: maskPhone(String(u.phone)), role: u.role, hasPin: !!u.hasPin }));
 
 /** Private staff notes on a person or a family (never shown to them), newest first. */
 export const notesOf = (type: 'user' | 'circle', id: number) =>

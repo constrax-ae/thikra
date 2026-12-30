@@ -309,7 +309,7 @@ object ChatNotifier {
   fun answerIntent(ctx: Context, cid: Int): PendingIntent = openChat(ctx, cid, "call")
 
   /** The full-screen ring, WhatsApp's: name, photo, Answer and Decline. */
-  fun ringNotice(ctx: Context, cid: Int, d: Map<String, String>) {
+  fun ringNotice(ctx: Context, cid: Int, d: Map<String, String>, stillRinging: () -> Boolean = { true }) {
     val w = words(ctx)
     val name = d["senderName"] ?: d["title"] ?: "Tamtim"
     val key = d["senderId"]?.let { "u$it" } ?: "n$name"
@@ -324,22 +324,32 @@ object ChatNotifier {
       .setOngoing(true).setAutoCancel(true).setTimeoutAfter(45_000)
       .setFullScreenIntent(answer, true).setContentIntent(answer)
       .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
+    if (!stillRinging()) return   // ended while the photo loaded
     post(ctx, "call-$cid", CALL_ID, b)
     // As WhatsApp: the caller sees "Ringing…" once this phone really rings, which with the app closed only this code knows
     // (no JavaScript runs to ask the server). Only for a ring the phone can show: notifications on and the calls channel not
     // silenced. The signed token in the push says who and which chat; the server checks it as it does for Decline.
     val act = d["act"]
-    if (act != null && canRing(ctx)) {
-      try {
-        val c = URL(apiFor(ctx, cid) + "/api/push/act/ringing").openConnection() as HttpURLConnection
-        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 5000; c.readTimeout = 5000
-        c.setRequestProperty("content-type", "application/json")
-        val body = JSONObject().put("t", act).apply { d["call"]?.let { put("call", it) } }
-        c.outputStream.use { it.write(body.toString().toByteArray()) }
-        c.responseCode; c.disconnect()
-      } catch (e: Exception) { Log.w(TAG, "could not say the call rings") }
-    }
+    if (act != null && canRing(ctx) && !callAct(ctx, cid, "ringing", act, d["call"])) Log.w(TAG, "could not say the call rings")
   }
+
+  /** Declined with the app closed, from a car, a headset or the system (not the notice's own button, ActionReceiver): the ring
+   *  goes at once, and the server tells the caller, with the signed token the push brought. */
+  fun declineClosed(ctx: Context, cid: Int, act: String?, call: String?) {
+    nm(ctx).cancel("call-$cid", CALL_ID)
+    if (act != null) Thread { if (!callAct(ctx, cid, "decline", act, call)) Log.w(TAG, "could not decline the call") }.start()
+  }
+
+  /** POST /api/push/act/<what> for a ringing call; never on the main thread. */
+  private fun callAct(ctx: Context, cid: Int, what: String, act: String, call: String?): Boolean = try {
+    val c = URL(apiFor(ctx, cid) + "/api/push/act/" + what).openConnection() as HttpURLConnection
+    c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 5000; c.readTimeout = 5000
+    c.setRequestProperty("content-type", "application/json")
+    val body = JSONObject().put("t", act).apply { call?.let { put("call", it) } }
+    c.outputStream.use { it.write(body.toString().toByteArray()) }
+    val ok = c.responseCode in 200..299
+    c.disconnect(); ok
+  } catch (e: Exception) { false }
 
   /** Would a ringing call be shown at all: notifications allowed for the app, and its calls channel not turned off. */
   private fun canRing(ctx: Context): Boolean {
@@ -351,8 +361,13 @@ object ChatNotifier {
     return true
   }
 
+  /** When each chat's ring was last taken down (silenced, answered, over): a ring still being built then is not shown. */
+  private val cleared = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+  fun clearedSince(cid: Int, t: Long): Boolean = (cleared[cid] ?: 0L) >= t
+
   /** The ring notice goes; with endCall the call Telecom holds for it ends too (declined, missed, or over elsewhere). */
   fun clearCall(ctx: Context, cid: Int, endCall: Boolean = true, reason: String = "remote") {
+    cleared[cid] = android.os.SystemClock.elapsedRealtime()
     nm(ctx).cancel("call-$cid", CALL_ID)
     if (endCall) CallSystem.end(cid, reason)
   }

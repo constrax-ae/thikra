@@ -177,6 +177,8 @@ let lost = false;
 /** The caller offered Agora without opening WebRTC's microphone: the audio sender waits for a track if the answer says no. */
 let audioSender: { replaceTrack(t: unknown): Promise<void> } | null = null;
 let guardTimer: ReturnType<typeof setTimeout> | undefined;
+// A ring that the server's own end never reached this phone for (the app was suspended, the network went): it stops by itself.
+let ringTimer: ReturnType<typeof setTimeout> | undefined;
 /** The call is up (voice is flowing): the timer starts. */
 function connected() {
   if (state.phase === 'connecting' || state.phase === 'ringing') {
@@ -308,7 +310,7 @@ function cleanup() {
   const e = early; early = null; heard = false; icePre = null;
   void e?.sess.then(s => { try { s?.leave(); } catch { /* gone */ } });
   if (viaAgora) { try { Voip?.setAgora(false); } catch { /* not on this build */ } }
-  agora = null; agoraKey = ''; viaAgora = false; audioSender = null; clearTimeout(guardTimer);
+  agora = null; agoraKey = ''; viaAgora = false; audioSender = null; clearTimeout(guardTimer); clearTimeout(ringTimer);
   stopReconnect(); clearInterval(sampleTimer); sampleTimer = undefined; stopFresh?.(); stopFresh = undefined;
   meter = newMeter(); lost = false; iceTtl = undefined;
   incall?.stopRingtone(); incall?.setKeepScreenOn(false); incall?.stop();
@@ -355,16 +357,29 @@ export async function startVoiceCall(circle: number, peer: Peer) {
   if (!p) { mic?.getTracks().forEach(tr => tr.stop()); toast(t.clFailed); finish('failed'); return; }
   if (current().call !== call || current().phase !== 'calling') { mic?.getTracks().forEach(tr => tr.stop()); p.close(); return; }   // cancelled while starting
   local = mic; pc = p; agoraKey = key;
-  if (mic) mic.getTracks().forEach(tr => p.addTrack(tr, mic));
+  // Mute tapped while the microphone was still opening is kept: the track starts silent.
+  if (mic) mic.getTracks().forEach(tr => { tr.enabled = !current().muted; p.addTrack(tr, mic); });
   else audioSender = (p as any).addTransceiver('audio', { direction: 'sendrecv' }).sender;
   // No ringback yet: "Calling…" is silent, as in WhatsApp, until the server says a phone of theirs is ringing (call_ringing).
-  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
+  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(current().speaker);
   const offer = await p.createOffer({});
   const sdp = voiceSdp(offer.sdp);   // Opus for speech: one channel, repair of lost packets, silence not sent
   await p.setLocalDescription({ type: 'offer', sdp } as never);
   offerSdp = key ? withAgora(sdp, key) : sdp;
   if (current().call !== call) return;
-  await sendFrame({ t: 'call_offer', call, circle, sdp: offerSdp });
+  // The offer must reach the server, or nobody is ever rung: one try with ten seconds to answer, then the call says it
+  // failed (it used to sit on "Calling…"). Not sent twice: the server takes a call id once, and a repeat would end the
+  // caller's side while the other phone still rang.
+  const sent = await Promise.race([
+    api('/calls/frame', { body: { client, frame: { t: 'call_offer', call, circle, sdp: offerSdp } } }).then(() => true, () => false),
+    new Promise<boolean>(r => setTimeout(() => r(false), 10_000)),
+  ]);
+  // Ended here meanwhile, or never confirmed: the server is told again, in case the offer did land after the first "end".
+  if (current().call !== call) { void sendFrame({ t: 'call_end', call }); return; }
+  if (!sent) { void sendFrame({ t: 'call_end', call }); toast(t.clFailed); finish('failed'); return; }
+  // The server ends an unanswered ring itself; this is only for the end that never arrives.
+  clearTimeout(ringTimer);
+  ringTimer = setTimeout(() => { if (state.call === call && (state.phase === 'calling' || state.phase === 'ringing')) hangUp(); }, 6 * 60_000);
   // In the channel while it rings (nothing is sent yet): when they answer, the voice is there at once.
   if (key && current().call === call) preJoin(call, key, true);
   // It stays "Calling…" until the server says one of their phones has it (call_ringing): someone offline is waited for, as
@@ -396,8 +411,8 @@ export async function acceptCall() {
   local = mic; pc = p;
   // Over Agora the voice is switched on now, alongside the direct connection's steps below, not after them.
   if (key) { agoraKey = key; void enterAgora(call, key); }
-  else mic!.getTracks().forEach(tr => p.addTrack(tr, mic!));
-  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(false);
+  else mic!.getTracks().forEach(tr => { tr.enabled = !current().muted; p.addTrack(tr, mic!); });
+  incall?.start({ media: 'audio' }); incall?.setKeepScreenOn(true); incall?.setForceSpeakerphoneOn(current().speaker);
   // The caller can hang up (or the ring can run out) at any of these steps: the connection is then closed under them and
   // each would throw "called when PeerConnection is closed". That is the call ending, not an error to show.
   let ansSdp = '';
@@ -451,6 +466,10 @@ async function onEvent(e: Record<string, any>) {
     if (answerFor && answerFor.circle === e.circle && Date.now() < answerFor.until) { answerFor = null; void acceptCall(); return; }
     answerFor = null;
     if (!kit) incall?.startRingtone('_DEFAULT_');   // CallKit rings by itself
+    // The ring's own length (the server says it), and a little more: a call_end that never reaches this phone does not leave it ringing.
+    { const id = e.call, ms = Number(e.ring_ms) > 0 ? Number(e.ring_ms) : 45_000;
+      clearTimeout(ringTimer);
+      ringTimer = setTimeout(() => { if (state.call === id && state.phase === 'incoming') finish('timeout'); }, ms + 8000); }
     // Ready before the answer: the direct connection's servers, and (over Agora) the channel, joined without sound.
     void ice();
     const offered = agoraIn(offerSdp);

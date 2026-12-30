@@ -109,9 +109,21 @@ export function attachCalls(userId: number, sink: Sink): () => void {
   };
 }
 
+/** Call ids that are over, or that their caller ended before the offer reached us (a slow request, a phone that gave up):
+ *  a late offer for one of them must not ring anybody. Kept two minutes, per caller. */
+const gone = new Map<string, { user: number; until: number }>();
+const GONE_MS = 120_000;
+function markGone(id: string, user: number) {
+  const now = Date.now();
+  if (gone.size > 5000) for (const [k, v] of gone) if (v.until < now) gone.delete(k);
+  gone.set(id, { user, until: now + GONE_MS });
+}
+const isGone = (id: string, user: number) => { const g = gone.get(id); return !!g && g.user === user && g.until > Date.now(); };
+
 function end(c: Call, reason: string) {
   if (calls.get(c.id) !== c) return;
   calls.delete(c.id);
+  markGone(c.id, c.caller);
   clearTimeout(c.timer);
   if (inCall.get(c.caller) === c) inCall.delete(c.caller);
   if (inCall.get(c.callee) === c) inCall.delete(c.callee);
@@ -195,6 +207,7 @@ export async function callFrame(userId: number, sink: Sink, f: any): Promise<voi
     }
     case 'call_end': {
       const c = id ? calls.get(id) : undefined;
+      if (!c && id) { markGone(id, userId); return; }   // ended before its offer arrived: the late offer is dropped (see offer)
       if (!c || (userId !== c.caller && userId !== c.callee)) return;
       if (c.state === 'ringing') return end(c, userId === c.caller ? 'cancelled' : 'declined');
       if (sink !== c.callerSink && sink !== c.calleeSink) return;   // a tab that did not take the call cannot end it
@@ -206,6 +219,10 @@ export async function callFrame(userId: number, sink: Sink, f: any): Promise<voi
 async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   const refuse = (reason: string) => deliver(sink, { t: 'call_end', call: typeof f?.call === 'string' ? f.call.slice(0, 64) : null, reason });
   const circle = Number(f.circle);
+  // The same offer sent again by its caller (a retry after a slow answer): not an error, they are told where the call stands.
+  const again = () => { const c = id ? calls.get(id) : undefined; if (!c || c.caller !== userId) return false; if (c.state === 'ringing') deliver(sink, { t: c.waiting ? 'call_waiting' : 'call_ringing', call: c.id }); return true; };
+  if (again()) return;
+  if (id && isGone(id, userId)) return refuse('cancelled');   // the caller already hung up on this call
   if (!id || !Number.isInteger(circle) || typeof f.sdp !== 'string' || !f.sdp || f.sdp.length > MAX_SDP || calls.has(id)) return refuse('bad_request');
   const chat = one("SELECT kind FROM circles WHERE id = ? AND deleted_at IS NULL", circle);
   const other = chat?.kind === 'direct' && membership(circle, userId)
@@ -216,6 +233,8 @@ async function offer(userId: number, sink: Sink, id: string | null, f: any) {
   if (one('SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', userId, other, other, userId)) return refuse('blocked');
   if (await limited(`call:${userId}`, OFFERS.max, OFFERS.windowMs)) return refuse('rate_limited');
   if (inCall.has(userId) || groupBusy(userId)) return refuse('in_call');
+  if (again()) return;   // the same offer arrived twice and the other copy got through while we waited for the limiter
+  if (isGone(id, userId)) return refuse('cancelled');   // hung up while we waited
   if (calls.has(id)) return refuse('bad_request');   // the id was taken while we waited for the limiter
   const missed = (reason: string) => { refuse(reason); record({ circle, caller: userId, callee: other }, reason); count(`call_end_${reason}`); };
   const ringing = [...(conns.get(other) ?? [])];

@@ -414,15 +414,65 @@ function AuditTab() {
   );
 }
 
-function StaffTab() {
+type StaffRow = { id: number; name: string; phone: string; role: Role; hasPin: boolean };
+/** The admin team. A super admin (owner) adds someone by the phone number they signed in with, changes their role, or removes them. */
+function StaffTab({ role }: { role: Role }) {
   const { t } = useI18n();
-  const [list, setList] = useState<Array<{ id: number; name: string; role: Role }>>([]);
-  useEffect(() => { api<Array<{ id: number; name: string; role: Role }>>('/admin/staff').then(setList).catch(() => {}); }, []);
+  const fail = useFail();
+  const boss = role === 'owner';
+  const [list, setList] = useState<StaffRow[]>([]);
+  const [meId, setMeId] = useState(0);
+  const [phone, setPhone] = useState('');
+  const [newRole, setNewRole] = useState<Role>('moderator');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<StaffRow | null>(null);
+  const load = () => api<StaffRow[]>('/admin/staff').then(setList).catch(() => {});
+  useEffect(() => { load(); api<Me>('/me').then(m => setMeId(m.id)).catch(() => {}); }, []);
+  async function add(e: React.FormEvent) {
+    e.preventDefault(); if (busy) return;
+    setBusy(true); setMsg('');
+    try { await api('/admin/staff', { body: { phone: phone.trim(), role: newRole } }); setPhone(''); setMsg(t.admStaffAdded); load(); }
+    catch (err) { setMsg(err instanceof ApiError && err.code === 'no_account' ? t.admNoAccount : fail(err)); }
+    finally { setBusy(false); }
+  }
+  async function setRole(s: StaffRow, r: Role | null) {
+    setMsg('');
+    try { await api(`/admin/users/${s.id}/role`, { body: { role: r } }); setRemoving(null); load(); } catch (err) { setMsg(fail(err)); }
+  }
+  const roles: Role[] = ['owner', 'moderator', 'support'];
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       <p className="text-preview text-muted">{t.admStaffNote}</p>
+      {boss && (
+        <form className="card p-3 space-y-2" onSubmit={add}>
+          <h3 className="font-bold">{t.admAddStaff}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <input className="field flex-1 min-w-[12rem]" dir="ltr" inputMode="tel" placeholder="+9665…" aria-label={t.admStaffPhone} value={phone} onChange={e => setPhone(e.target.value)} required />
+            <Picker className="!w-auto" label={t.admRole} value={newRole} onChange={v => setNewRole(v as Role)} options={roles.map(r => ({ value: r, label: t.admRoles[r] }))} />
+            <button className="btn" disabled={busy || !phone.trim()}>{t.admAdd}</button>
+          </div>
+          <p className="text-preview text-muted">{t.admStaffHint}</p>
+        </form>
+      )}
+      {msg && <p role="status" className="text-body text-green">{msg}</p>}
       <ul className="card divide-y divide-line">
-        {list.map(s => <li key={s.id} className="p-3 flex items-center gap-2"><b className="flex-1 truncate">{s.name}</b><Badge tone="warn">{t.admRoles[s.role]}</Badge></li>)}
+        {list.map(s => (
+          <li key={s.id} className="p-3 flex flex-wrap items-center gap-2">
+            <span className="flex-1 min-w-0">
+              <b className="block truncate">{s.name}{s.id === meId ? ` · ${t.admYou}` : ''}</b>
+              <span className="text-preview text-muted" dir="ltr">{s.phone}</span>{!s.hasPin && <span className="text-preview text-muted"> · {t.admNoPinYet}</span>}
+            </span>
+            {boss && s.id !== meId ? (<>
+              <Picker className="!w-auto" align="end" label={t.admRole} value={s.role} onChange={v => setRole(s, v as Role)} options={roles.map(r => ({ value: r, label: t.admRoles[r] }))} />
+              {removing?.id === s.id
+                ? <span className="flex items-center gap-2"><span className="text-preview">{t.admRemoveStaffQ.replace('{name}', s.name)}</span>
+                    <button type="button" className="btn btn-danger" onClick={() => setRole(s, null)}>{t.admRemoveStaff}</button>
+                    <button type="button" className="btn btn-ghost" onClick={() => setRemoving(null)}>{t.cancel}</button></span>
+                : <button type="button" className="btn btn-ghost !text-red" onClick={() => setRemoving(s)}>{t.admRemoveStaff}</button>}
+            </>) : <Badge tone="warn">{t.admRoles[s.role]}</Badge>}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -1209,7 +1259,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
       {tab === 'ops' && <OpsTab />}
       {tab === 'security' && <SecurityTab role={role} />}
       {tab === 'audit' && <AuditTab />}
-      {tab === 'staff' && <StaffTab />}
+      {tab === 'staff' && <StaffTab role={role} />}
   </>);
   if (navSlot) {
     const pick = (k: Tab) => { setTab(k); paneTop.current?.scrollTo({ top: 0 }); };

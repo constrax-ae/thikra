@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { ALL_REACTIONS, QUICK_REACTIONS } from '../../core/reactions.ts';
 import { plainText } from '../../core/format';
 import { forget, presets, remind, useReminders } from './reminders';
-import { api, type Chat, type Msg } from './api';
+import { api, ApiError, type Chat, type Msg } from './api';
 import { getE2ee } from './e2ee';
 import { toast } from './feedback';
 import { Icon, type IconName } from './icons';
@@ -23,9 +23,9 @@ import { cardEdge, dur, font, move, NATIVE_DRIVER, radius, space, useIsDark, use
  * reactions sit over the message and a short list under it, as in WhatsApp; what is wanted less often is under More.
  */
 export function MessageActions(
-  { msg, mine, meId, kind, pinned, onClose, onReply, onEdit, onChanged, onForward, onPinsChanged, circleId, enc = false, manager = false, onInfo, chatName, onSelect, children, at }:
+  { msg, mine, meId, kind, pinned, onClose, onReply, onEdit, onChanged, onForward, onPinsChanged, circleId, enc = false, manager = false, agentOn = false, onInfo, chatName, onSelect, children, at }:
   { /** The message itself, as the chat draws it. */ children?: ReactNode;
-    /** Android: where the message is on screen (its row), to mark it in place. */ at?: { y: number; h: number } | null; msg: Msg | null; mine: boolean; meId: number; kind: 'circle' | 'group' | 'direct'; pinned: boolean; circleId: number; enc?: boolean; manager?: boolean; onInfo?: (m: Msg) => void; chatName?: string; onSelect?: (m: Msg) => void;
+    /** Android: where the message is on screen (its row), to mark it in place. */ at?: { y: number; h: number } | null; msg: Msg | null; mine: boolean; meId: number; kind: 'circle' | 'group' | 'direct'; pinned: boolean; circleId: number; enc?: boolean; manager?: boolean; /** The family's Memory keeper is on: documenting on request is offered. */ agentOn?: boolean; onInfo?: (m: Msg) => void; chatName?: string; onSelect?: (m: Msg) => void;
     onClose: () => void; onReply: (m: Msg) => void; onEdit: (m: Msg) => void; onChanged: () => void;
     onForward: (m: Msg) => void; onPinsChanged: () => void },
 ) {
@@ -46,7 +46,7 @@ export function MessageActions(
   const run = async (fn: () => Promise<unknown>, after?: () => void) => {
     if (busy) return;
     setBusy(true);
-    try { await fn(); onChanged(); later.current = after ?? null; } catch (e) { console.warn('[actions]', (e as Error)?.message); later.current = () => toast(t.failed); } finally { setBusy(false); onClose(); }
+    try { await fn(); onChanged(); later.current = after ?? null; } catch (e) { console.warn('[actions]', (e as Error)?.message); const why = (e instanceof ApiError ? (t.errors as Record<string, string>)[e.code] : undefined) ?? t.failed; later.current = () => toast(why); } finally { setBusy(false); onClose(); }
   };
   const m = msg;
   // In an encrypted chat a reaction and a delete-for-everyone are encrypted control messages (the server cannot read
@@ -66,7 +66,21 @@ export function MessageActions(
   // else's in a one-to-one chat (it has no managers).
   const age = m ? Date.now() - new Date(String(m.createdAt).replace(' ', 'T') + (String(m.createdAt).includes('Z') ? '' : 'Z')).getTime() : 0;
   const canDeleteAll = !!m && (manager && kind !== 'direct' ? age < 7 * 24 * 3600_000 : mine && age < 48 * 3600_000);
-  const canArchive = !enc && !!m && kind === 'circle' && m.archiveStatus !== 'archived' && !!(m.kind === 'voice' ? m.transcript : m.body);
+  // Documenting on request, the web's rule: the author of the message (text, photo, video or voice note) or a manager,
+  // in a family whose Memory keeper is on; the same person takes it back.
+  const archived = m?.archiveStatus === 'archived';
+  // What the server will take: words (or a voice note's transcript), or a photo, a video or a voice note; never a view-once one.
+  const hasNews = !!m && !m.viewOnce && (!!m.body || !!m.transcript || m.kind === 'voice' || !!m.attachments?.some(a => a.kind === 'image' || a.kind === 'video'));
+  // Taking it back: a manager any time; the author only what was documented at someone's request (not what the agent wrote itself).
+  const canArchive = !enc && !!m && kind === 'circle' && agentOn && m.kind !== 'system' && !m.deleted && m.id > 0 && !m.pending
+    && (archived ? manager || (mine && !!m.reason?.startsWith('agent:archivedManual')) : (mine || manager) && hasNews);
+  const archive = () => {
+    if (!m) return;
+    let full = false;
+    void run(async () => { const r = await api<{ storageFull?: boolean }>(`/messages/${m.id}/archive`, { body: {} }); full = !!r?.storageFull; },
+      () => toast(full ? t.archStorageFull : t.archiveQueued));   // the entry is written; the files that did not fit were left out
+  };
+  const withdraw = () => { if (m) void run(() => api(`/messages/${m.id}/archive`, { method: 'DELETE' })); };
 
   const reminded = !!m && reminders.some(r => r.id === `${circleId}:${m.id}`);
   const forAll = canDeleteAll && (!enc || !!e2ee);
@@ -111,7 +125,7 @@ export function MessageActions(
         ? <MenuItem icon="pin" label={t.unpinMessage} onPress={() => run(() => api(`/messages/${m.id}/pin`, { method: 'DELETE' }), onPinsChanged)} />
         : <MenuItem icon="pin" label={t.pinMessage} onPress={() => setPage('pin')} />}
       {m.id > 0 && <MenuItem icon="bell" label={reminded ? t.rem.has : t.rem.title} onPress={() => setPage('remind')} />}
-      {canArchive && <MenuItem icon="sparkle" label={t.archiveThis} onPress={() => run(() => api(`/messages/${m.id}/archive`, { body: {} }), () => toast(t.archiveQueued))} />}
+      {canArchive && (archived ? <MenuItem icon="book" label={t.archiveWithdraw} onPress={withdraw} /> : <MenuItem icon="book" label={t.archiveThis} onPress={archive} />)}
       {!mine && <MenuItem icon="alert" label={t.report} danger onPress={() => setPage('report')} />}
     </>
   ) : (
@@ -142,7 +156,7 @@ export function MessageActions(
       ...(onSelect && m.id > 0 ? [{ label: t.pick.start, onPress: () => { onSelect(m); onClose(); } }] : []),
       pinned ? { label: t.unpinMessage, onPress: () => { void run(() => api(`/messages/${m.id}/pin`, { method: 'DELETE' }), onPinsChanged); } } : { label: t.pinMessage, onPress: () => setPage('pin') },
       ...(m.id > 0 ? [{ label: reminded ? t.rem.has : t.rem.title, onPress: () => setPage('remind') }] : []),
-      ...(canArchive ? [{ label: t.archiveThis, onPress: () => { void run(() => api(`/messages/${m.id}/archive`, { body: {} }), () => toast(t.archiveQueued)); } }] : []),
+      ...(canArchive ? [archived ? { label: t.archiveWithdraw, onPress: withdraw } : { label: t.archiveThis, onPress: archive }] : []),
       ...(!mine ? [{ label: t.report, danger: true, onPress: () => setPage('report') }] : []),
     ];
     return (

@@ -48,9 +48,12 @@ async function cardsOf(customer: string | null) {
   const [list, cust]: any[] = await Promise.all([listCards(customer), retrieveCustomer(customer)]);
   const def = typeof cust?.invoice_settings?.default_payment_method === 'string' ? cust.invoice_settings.default_payment_method : cust?.invoice_settings?.default_payment_method?.id ?? null;
   const rows: any[] = Array.isArray(list?.data) ? list.data : [];
-  return rows.map((m, i) => ({
+  // No default chosen yet: the card saved first stands as the default (Stripe lists the newest first), so the badge does
+  // not vanish when a second card is added.
+  const oldest = rows.reduce<any>((o, m) => (o === null || (Number(m.created) || 0) < (Number(o.created) || 0) ? m : o), null)?.id;
+  return rows.map(m => ({
     id: String(m.id), brand: String(m.card?.brand ?? 'card'), last4: String(m.card?.last4 ?? '').slice(-4), expMonth: Number(m.card?.exp_month) || 0, expYear: Number(m.card?.exp_year) || 0,
-    isDefault: def ? m.id === def : i === 0 && rows.length === 1,
+    isDefault: def ? m.id === def : m.id === oldest,
   }));
 }
 
@@ -132,7 +135,7 @@ app.post('/api/circles/:id/pay-cards/subscribe', async c => {
       const product = typeof item.price?.product === 'string' ? item.price.product : item.price?.product?.id ?? null;
       if (!pid && !product) return c.json({ error: 'invalid_value' }, 400);
       await changeSubscription({ subscriptionId: liveSub, itemId: item.id, product, circleId: a.circleId, plan: b.plan, interval, amountCents, currency: def.currency, priceId: pid });
-      setSubscription(a.circleId, b.plan as PlanId, null);
+      setSubscription(a.circleId, b.plan as PlanId, null, undefined, { provider: 'stripe' });   // still Stripe's: without it the plan read as granted by hand
       return c.json({ changed: true, plan: b.plan });
     }
     const product = pid ? null : String((await createProduct(`Tamtim ${b.plan}`) as any).id);

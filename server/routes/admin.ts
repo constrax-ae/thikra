@@ -6,6 +6,7 @@ import { online } from '../live.ts';
 import { activityWindows, statsSeries, totals } from '../lib/rollups.ts';
 import { ROLES, audit, notesOf, can, endSessions, isBanned, maskPhone, phoneHash, requireAdmin, roleOf, staff, type Role } from '../lib/admin.ts';
 import { tellReporter } from '../lib/safety.ts';
+import { normPhone } from '../lib/helpers.ts';
 import { eraseMessage } from '../lib/deletes.ts';
 import { smsInfo } from '../lib/auth.ts';
 import { FLAGS, blockedCodes, flag, isFlag, setBlockedCodes, setFlag, type FlagName } from '../lib/ops.ts';
@@ -215,6 +216,22 @@ app.post('/api/admin/users/:id/role', requireAdmin('roles'), async c => {
   if (!role) endSessions(id);
   audit(c, 'staff.set_role', { type: 'user', id }, { from: target.admin_role ?? null, to: role });
   return c.json({ ok: true });
+});
+
+// Adding someone to the team by their phone number (the super admin's "Admins" page, web and phone). The person must have
+// signed in to Tamtim once, so the number is a real account; nobody is created here.
+app.post('/api/admin/staff', requireAdmin('roles'), async c => {
+  const b = await json(c);
+  const phone = normPhone(b.phone);
+  const role = String(b.role ?? '') as Role;
+  if (!phone) return c.json({ error: 'invalid_phone' }, 400);
+  if (!ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
+  const target = one('SELECT id, admin_role FROM users WHERE phone = ?', phone);
+  if (!target) return c.json({ error: 'no_account' }, 404);
+  if (target.admin_role === 'owner' && role !== 'owner' && one("SELECT COUNT(*) n FROM users WHERE admin_role = 'owner'")!.n <= 1) return c.json({ error: 'last_owner' }, 409);
+  run('UPDATE users SET admin_role = ?, is_admin = 1 WHERE id = ?', role, target.id);
+  audit(c, 'staff.set_role', { type: 'user', id: target.id }, { from: target.admin_role ?? null, to: role, by: 'phone' });
+  return c.json({ ok: true, id: target.id });
 });
 
 // ---- usage, without content (A-07) -----------------------------------------------------------------------------------------

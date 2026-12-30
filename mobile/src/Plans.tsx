@@ -76,8 +76,10 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
   }
   // Saved cards (PayCards.tsx): when the server offers them, a manager pays with a card kept with Stripe, on any phone.
   const cardPay = cardsAvailable() && manager;
-  const { on: cardsOn, cards, reload: reloadCards, wallet, test, country } = useCards(circleId, open && cardPay);
+  const { on: cardsOn, cards, loaded: cardsLoaded, reload: reloadCards, reloadUntil: reloadCardsUntil, wallet, test, country } = useCards(circleId, open && cardPay);
   const byCard = cardPay && cardsOn;
+  // Until the server has said whether cards are on, the foot of the page waits: it used to say "not switched on" for a few seconds.
+  const cardsWait = cardPay && !cardsLoaded;
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [methods, setMethods] = useState(false);
@@ -268,7 +270,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
             {/* One action, always at the thumb: request the plan chosen above. */}
             <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: Math.max(inset.bottom, space.md), gap: 8,
               backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line }}>
-              {byCard ? (
+              {cardsWait ? <View style={{ height: 52, justifyContent: 'center' }}><ActivityIndicator color={p.green} /></View> : byCard ? (
                 <>
                   {canGrow && wallet && !!pick && (
                     <>
@@ -335,7 +337,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
                   </View>
                 </View>
               ) : byCard ? <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.payTerms}</Muted>
-              : !(store && paidOnWeb) && <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>}
+              : !(store && paidOnWeb) && !cardsWait && <Muted style={{ fontSize: 11, lineHeight: 16, textAlign: 'center' }}>{t.storNoPayments}</Muted>}
             </View>
           </>
         )}
@@ -343,7 +345,7 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
           <>
             <CardPickerSheet open={picking} cards={cards} busy={busy} payLabel={pick ? `${t.payWithCard} · ${t.plans[pick.id] ?? pick.id}` : t.payWithCard}
               onClose={() => setPicking(false)} onPay={id => { void payCard(id); }} onAdd={() => { setPicking(false); setAdding(true); }} />
-            <AddCardSheet circleId={circleId} open={adding} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void reloadCards().then(list => { if (list.length) setPicking(true); }); }} />
+            <AddCardSheet circleId={circleId} open={adding} onClose={() => setAdding(false)} onAdded={id => { setAdding(false); void reloadCardsUntil(id).then(list => { if (list.length) setPicking(true); }); }} />
             <PaymentMethodsScreen circleId={circleId} open={methods} onClose={() => { setMethods(false); void reloadCards(); }} />
           </>
         )}

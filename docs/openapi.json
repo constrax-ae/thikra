@@ -11867,6 +11867,34 @@
       }
      }
     }
+   },
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "POST /api/admin/staff",
+    "description": "Platform administrators only.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/admin/users/{id}/role": {

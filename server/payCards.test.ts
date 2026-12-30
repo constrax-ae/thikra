@@ -59,7 +59,7 @@ setStripeFetch((async (url: any, init: any) => {
   if (method === 'POST' && path === '/subscriptions') {
     const id = `sub_${stripe.subs.size + 1}aaaaaa`;
     const sub = { id, status: 'incomplete', customer: body.get('customer'), metadata: { circle_id: body.get('metadata[circle_id]'), plan: body.get('metadata[plan]'), interval: body.get('metadata[interval]') },
-      items: { data: [{ id: 'si_1', current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400 }] }, latest_invoice: { confirmation_secret: { client_secret: `pi_${id}_secret_x` } } };
+      items: { data: [{ id: 'si_1', price: { product: 'prod_1' }, current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400 }] }, latest_invoice: { confirmation_secret: { client_secret: `pi_${id}_secret_x` } } };
     stripe.subs.set(id, sub); return json(sub);
   }
   if ((m = /^\/subscriptions\/(sub_\w+)$/.exec(path))) { const s = stripe.subs.get(m[1]); return s ? json(s) : json({ error: { code: 'resource_missing' } }, 404); }
@@ -97,7 +97,7 @@ test('only a manager of the family adds, lists, chooses and removes cards', asyn
   assert.equal(customerOf(fam), cus); assert.equal(stripe.customers.size, 1);
   assert.deepEqual((await call(bob.cookie, `/api/circles/${fam}/pay-cards`)).json.cards, []);   // a member who is not a manager sees none
   let cards = (await call(alice.cookie, `/api/circles/${fam}/pay-cards`)).json.cards;
-  assert.deepEqual(cards.map((x: any) => [x.id, x.brand, x.last4, x.expMonth, x.expYear, x.isDefault]), [['pm_first111', 'visa', '4242', 4, 2031, false], ['pm_second22', 'visa', '5556', 4, 2031, false]]);
+  assert.deepEqual(cards.map((x: any) => [x.id, x.brand, x.last4, x.expMonth, x.expYear, x.isDefault]), [['pm_first111', 'visa', '4242', 4, 2031, true], ['pm_second22', 'visa', '5556', 4, 2031, false]]);   // no default chosen: the card saved first stands as it
   cards = (await call(alice.cookie, `/api/circles/${fam}/pay-cards/pm_second22/default`, {})).json.cards;
   assert.deepEqual(cards.map((x: any) => x.isDefault), [false, true]);
   assert.equal((await call(bob.cookie, `/api/circles/${fam}/pay-cards/pm_second22/default`, {})).status, 403);
@@ -146,4 +146,9 @@ test('a plan is paid with a saved card: the amount is ours, and the plan changes
   assert.equal(sub.plan, 'family'); assert.equal(sub.status, 'active'); assert.ok(sub.periodEnd);
   assert.equal(one('SELECT stripe_subscription s FROM subscriptions WHERE circle_id = ?', fam)!.s, r.json.subscription);
   assert.equal((await call(alice.cookie, `/api/circles/${fam}/pay-cards/subscribe`, { plan: 'family', interval: 'month', card: 'pm_second22' })).json.error, 'already_subscribed');
+  // A bigger plan changes the same subscription, and the plan stays Stripe's (it once read as granted by hand).
+  const up = await call(alice.cookie, `/api/circles/${fam}/pay-cards/subscribe`, { plan: 'heritage', interval: 'month', card: 'pm_second22' });
+  assert.deepEqual(up.json, { changed: true, plan: 'heritage' });
+  assert.equal(subscription(fam).plan, 'heritage');
+  assert.equal(one('SELECT provider p FROM subscriptions WHERE circle_id = ?', fam)!.p, 'stripe');
 });

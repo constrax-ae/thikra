@@ -22,7 +22,7 @@ class TamtimPushModule : Module() {
     Function("callIncoming") { circle: Int, name: String, answered: Boolean -> CallSystem.incoming(ctx, circle, name, android.os.Bundle(), inApp = true, answered = answered) }
     Function("callOutgoing") { circle: Int, name: String -> CallSystem.outgoing(ctx, circle, name) }
     Function("callActive") { circle: Int -> CallSystem.active(ctx, circle) }
-    Function("callEnd") { circle: Int, reason: String -> CallSystem.end(circle, reason) }
+    Function("callEnd") { circle: Int, reason: String -> ChatNotifier.clearCall(ctx, circle, reason = reason) }   // the ring notice too
     Function("callRoute") { to: String -> CallSystem.route(to) }
     Function("showOngoingCall") { circle: Int, name: String, since: Double -> OngoingCallService.show(ctx, circle, name, since.toLong()) }
     Function("hideOngoingCall") { OngoingCallService.hide(ctx) }

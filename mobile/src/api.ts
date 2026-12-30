@@ -123,8 +123,11 @@ export interface Msg {
 /** A member of the chat open on screen, with how far they have received and read (for the ticks). */
 export interface Member { id: number; name: string; role: string; deliveredSeq: number; readSeq: number | null; /** Set when they have a profile picture; changes with each new one. */ avatarAt?: string | null;
   /** Their profile line (none for someone who blocked you). */ about?: string | null }
+/** One line of the frozen text excerpt of an event. `anchor`: the line that announced the event; `hidden`: its author or a manager hid it from the others. */
+export interface ExcerptLine { messageId: number; author: string; body: string; sentAt: string; anchor: boolean; hidden: boolean; mine: boolean }
 export interface CircleDetail {
   id: number; kind: 'circle' | 'group' | 'direct'; name: string; role: string; agentActive: number;
+  /** When the agent documents: as it is written, or once after the circle's own midnight (its time zone). */ agentMode?: 'live' | 'nightly'; timezone?: string | null;
   sensitivity: 'strict' | 'medium' | 'lenient'; inviteCode?: string; invitePolicy: 'admins' | 'members'; inviteEnabled: boolean;
   /** When the invite link stops working (UTC, "YYYY-MM-DD HH:MM:SS"); null = no end. What a newcomer may read (groups only). */
   inviteExpiresAt?: string | null; historyPolicy?: 'all' | 'since_join';
@@ -154,6 +157,8 @@ export interface Me {
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's own. */
   wallpaper?: string | null;
   is_admin?: number; has_pin?: number; email?: string | null;
+  /** Set for someone on the admin team: 'owner' is the super admin, who alone gives and takes roles. */
+  admin_role?: 'owner' | 'moderator' | 'support' | null;
   about?: string | null; last_seen_privacy?: Audience; photo_privacy?: Audience; about_privacy?: Audience; group_add_privacy?: Audience; keep_archived?: number;
   /** Set when there is a profile picture; changes with each new one (so a cached old one is not shown). */
   avatar_at?: string | null;

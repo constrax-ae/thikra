@@ -66,7 +66,13 @@ export function useCards(circleId: number, active: boolean) {
     } catch { setLoaded(true); return [] as SavedCard[]; }
   }, [circleId]);
   useEffect(() => { if (active) void load(); }, [active, load]);
-  return { on, cards, loaded, reload: load, setCards, wallet, test, country };
+  /** After a card was saved: Stripe can take a moment to list it, so it is looked for again, twice, before giving up. */
+  const reloadUntil = useCallback(async (id: string) => {
+    let list: SavedCard[] = [];
+    for (const wait of [0, 1200, 2500]) { if (wait) await new Promise(r => setTimeout(r, wait)); list = await load(); if (list.some(c => c.id === id)) break; }
+    return list;
+  }, [load]);
+  return { on, cards, loaded, reload: load, reloadUntil, setCards, wallet, test, country };
 }
 
 const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express', discover: 'Discover', diners: 'Diners Club', jcb: 'JCB', unionpay: 'UnionPay' };
@@ -267,7 +273,7 @@ export function WalletButton({ onPress, disabled }: { onPress: () => void; disab
 export function PaymentMethodsScreen({ circleId, open, onClose }: { circleId: number; open: boolean; onClose: () => void }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
-  const { cards, loaded, reload, setCards } = useCards(circleId, open);
+  const { cards, loaded, reloadUntil, setCards } = useCards(circleId, open);
   const [adding, setAdding] = useState(false);
   const [menu, setMenu] = useState<SavedCard | null>(null);
   const [busy, setBusy] = useState(false);
@@ -313,7 +319,7 @@ export function PaymentMethodsScreen({ circleId, open, onClose }: { circleId: nu
         <View style={{ paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: Math.max(inset.bottom, space.md), gap: 8, backgroundColor: p.card, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg }}>
           <Button label={t.payAddCard} icon="plus" disabled={busy} onPress={() => setAdding(true)} style={{ height: 52 }} />
         </View>
-        <AddCardSheet circleId={circleId} open={adding} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); void reload(); }} />
+        <AddCardSheet circleId={circleId} open={adding} onClose={() => setAdding(false)} onAdded={id => { setAdding(false); void reloadUntil(id); }} />
         <Sheet open={!!menu} onClose={() => setMenu(null)} title={menu ? ltr(`${brandName(menu.brand)} •••• ${menu.last4}`) : undefined}>
           {menu && !menu.isDefault && <SheetRow icon="check" label={t.paySetDefault} onPress={() => { void makeDefault(menu); }} />}
           {menu && <SheetRow icon="trash" label={t.payRemoveCard} danger onPress={() => { void remove(menu); }} />}

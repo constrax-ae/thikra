@@ -401,7 +401,7 @@ function TodayBanner({ circleId, onOpen }: { circleId: number; onOpen: () => voi
   if (!data || hidden || data.items.length === 0) return null;
   const it = data.items[0], more = data.items.length - 1;
   const text = it.type === 'birthday' ? t.todayBirthday.replace('{name}', it.name).replace('{age}', String(it.age))
-    : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', it.title);
+    : t.todayMemory.replace('{n}', String(it.years)).replace('{title}', shownTitle(it.title, t.archMediaTitle));
   return (
     <div role="status" className="mb-2 flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-3 py-2 text-body">
       <Icon name={it.type === 'birthday' ? 'cake' : 'memory'} className="w-4 h-4 text-gold-dark shrink-0" />
@@ -2195,10 +2195,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
           ...(!m.deleted && m.kind !== 'system' && !m.pending && m.id > 0 ? [{ icon: 'bell' as const, label: remindedHere.has(m.id) ? t.rem.at.replace('{when}', '\u2068' + new Date(remindedHere.get(m.id)!.at).toLocaleString(intlLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '\u2069') : t.rem.title, onSelect: () => setReminding(m) }] : []),
           ...(m.kind === 'voice' && !!m.transcript ? [{ icon: 'file' as const, label: transcribed.has(m.id) ? t.hideTranscript : t.showTranscript, onSelect: () => setTranscribed(p => { const n = new Set(p); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; }) }] : []),
           // Documenting on request: the author of the message (text, photo, video or voice note) or a manager; the same person takes it back.
-          ...(circle.kind === 'circle' && !!circle.agentActive && !m.deleted && m.kind !== 'system' && m.id > 0 && !m.pending && (m.userId === me.id || manager)
-            ? [m.archiveStatus === 'archived'
-              ? { icon: 'memory' as const, label: t.archiveWithdraw, onSelect: () => withdrawArchive(m) }
-              : { icon: 'memory' as const, label: t.archiveThis, onSelect: () => archiveManually(m) }] : []),
+          // An author who is not a manager takes back only what was documented at their own request (the server refuses the agent's own memories).
+          ...(circle.kind === 'circle' && !!circle.agentActive && !m.deleted && m.kind !== 'system' && m.id > 0 && !m.pending && !m.viewOnce && (m.userId === me.id || manager)
+            ? m.archiveStatus === 'archived'
+              ? (manager || String(m.reason ?? '').startsWith('agent:archivedManual') ? [{ icon: 'memory' as const, label: t.archiveWithdraw, onSelect: () => withdrawArchive(m) }] : [])
+              : [{ icon: 'memory' as const, label: t.archiveThis, onSelect: () => archiveManually(m) }] : []),
           ...(m.userId !== me.id && m.kind !== 'system' && !m.deleted ? [{ icon: 'alert' as const, label: t.report, onSelect: () => { setReporting(m); setReported(false); } }] : []),
           'sep',
           { icon: 'trash', label: t.deleteWord, onSelect: () => setChosen(new Set([m.id])) },

@@ -264,6 +264,8 @@
  "GET /api/admin/staff",
  "POST /api/admin/users/:id/role",
  "POST /api/admin/users/:id/role",
+ "POST /api/admin/staff",
+ "POST /api/admin/staff",
  "GET /api/admin/analytics",
  "GET /api/admin/analytics",
  "GET /api/admin/sms",

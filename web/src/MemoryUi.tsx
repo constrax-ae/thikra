@@ -94,7 +94,7 @@ export function MemoryEditor({ entry, people, circle, onClose, onSaved }: { entr
   const { t, lang } = useI18n();
   const primary0 = entry.people?.find(p => p.role === 'primary')?.id ?? 0;
   const [f, setF] = useState({
-    title: entry.title, summary: entry.summary, eventDate: entry.eventDate, location: entry.location ?? '',
+    title: shownTitle(entry.title, t.archMediaTitle), summary: entry.summary, eventDate: entry.eventDate, location: entry.location ?? '',
     category: entry.category ?? 'family_news', primary: primary0,
     participants: (entry.people ?? []).filter(p => p.role === 'participant').map(p => p.id),
   });
@@ -108,7 +108,7 @@ export function MemoryEditor({ entry, people, circle, onClose, onSaved }: { entr
     ev.preventDefault(); setBusy(true); setError('');
     try {
       await api(`/archive/${entry.id}`, { method: 'PATCH', body: {
-        title: f.title, summary: f.summary, eventDate: f.eventDate, location: f.location.trim() || null, category: f.category,
+        title: f.title === shownTitle(entry.title, t.archMediaTitle) ? entry.title : f.title /* the words shown for a photo's marker, left as they were, keep the marker */, summary: f.summary, eventDate: f.eventDate, location: f.location.trim() || null, category: f.category,
         primary: f.primary || null, participants: f.participants.filter(id => id !== f.primary),
       } });
       onSaved(); onClose();
@@ -307,7 +307,7 @@ function MemoryMerge({ entry, circleId, onMerged }: { entry: ArchiveEntry; circl
       <h3 className="font-bold text-ink">{t.mem.merge}</h3>
       <p className="text-preview text-muted">{t.mem.mergeNote}</p>
       <Picker label={t.mem.merge} icon="link" value={into} onChange={setInto} className="w-full" fit
-        options={[{ value: 0, label: t.mem.mergePick }, ...choices.map(o => ({ value: o.id, label: `${dayText(o.eventDate, lang)} · ${o.title}` }))]} />
+        options={[{ value: 0, label: t.mem.mergePick }, ...choices.map(o => ({ value: o.id, label: `${dayText(o.eventDate, lang)} · ${shownTitle(o.title, t.archMediaTitle)}` }))]} />
       <button type="button" className="btn btn-ghost w-full" disabled={!into} onClick={merge}>{t.mem.mergeDo}</button>
       {error && <p role="alert" className="text-body text-danger">{error}</p>}
     </section>
@@ -383,7 +383,7 @@ export function MemoryWaiting({ circleId, people, onChanged, lit = 0 }: { circle
       <ul className="divide-y divide-line">
         {w.pending.map(e => (
           <li key={`p${e.id}`} id={`mem-${e.id}`} className={`py-3 space-y-2 rounded-lg transition-shadow duration-[var(--dur-base)] ${lit === e.id ? 'ring-2 ring-green px-2' : ''}`}>
-            <p className="text-ink"><bdi className="font-bold">{e.title}</bdi></p>
+            <p className="text-ink"><bdi className="font-bold">{shownTitle(e.title, t.archMediaTitle)}</bdi></p>
             <p className="text-preview text-muted">{t.mem.planFor.replace('{day}', '\u2068' + memoryDay(e, lang, t.mem.dateUnknown) + '\u2069')}</p>
             <div className="flex flex-wrap gap-2">
               <button className={`${small} bg-green-soft text-green hover:bg-green-soft/70`} onClick={() => act(`/archive/${e.id}/confirm`)}><Icon name="check" className="w-3.5 h-3.5" />{t.mem.happened}</button>
@@ -405,7 +405,7 @@ function Question({ e, people, onAnswer, lit = false }: { e: ArchiveEntry; peopl
   return (
     <li id={`mem-${e.id}`} className={`py-3 space-y-2 rounded-lg transition-shadow duration-[var(--dur-base)] ${lit ? 'ring-2 ring-green px-2' : ''}`}>
       {/* The title is isolated, so an English title inside an Arabic sentence keeps its own order. */}
-      <p className="text-ink">{fill(e.question === 'who' ? t.mem.askWho : t.mem.askWhen, { title: `\u2068${e.title}\u2069` })}</p>
+      <p className="text-ink">{fill(e.question === 'who' ? t.mem.askWho : t.mem.askWhen, { title: `\u2068${shownTitle(e.title, t.archMediaTitle)}\u2069` })}</p>
       <div className="flex flex-wrap items-center gap-2">
         {e.question === 'who'
           ? <Picker label={t.mem.main} icon="star" value={who} onChange={setWho} className="flex-1 min-w-40"

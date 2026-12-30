@@ -379,7 +379,8 @@ export function Group({ children, title, note, style }: { children: ReactNode; t
 }
 
 /** One plain row: a line icon (none for a red action without one), the label, what it is set to, and a chevron when it opens something. */
-export function Row({ icon, label, sub, value, onPress, danger, action, right }: { icon?: IconName; label: string; sub?: string; value?: string; onPress?: () => void; danger?: boolean;
+export function Row({ icon, label, sub, value, onPress, danger, action, right, a11y }: { icon?: IconName; label: string; sub?: string; value?: string; onPress?: () => void; danger?: boolean;
+  /** What a screen reader says for a row whose meaning is partly in `right` (a badge). */ a11y?: string;
   /** Does something rather than opens something: green words, no chevron. */ action?: boolean; right?: ReactNode }) {
   const p = usePalette();
   const ink = danger ? p.danger : action ? p.green : p.ink;
@@ -397,8 +398,8 @@ export function Row({ icon, label, sub, value, onPress, danger, action, right }:
       {right ?? (!android && onPress && !danger && !action ? <Icon name="chevron" size={17} color={p.muted} rotate={FORWARD} /> : null)}
     </View>
   );
-  if (!onPress) return inner;
-  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}: ${value}` : label} style={({ pressed }) => pressed && { backgroundColor: p.pressed }}>{inner}</Pressable>;
+  if (!onPress) return a11y ? <View accessible accessibilityLabel={a11y}>{inner}</View> : inner;
+  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y ?? (value ? `${label}: ${value}` : label)} style={({ pressed }) => pressed && { backgroundColor: p.pressed }}>{inner}</Pressable>;
 }
 
 /** The bar over an inner page: back, and what the page is. */

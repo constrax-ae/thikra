@@ -89,6 +89,13 @@ const CLOSE: Record<Lang, Record<Tone, string>> = {
 };
 
 /** The built-in narrator: a warm, honest draft made only from the family's own words, with the right tone for each kind of event and bridges between them. */
+/** A memory documented on request from a photo, a video or a voice note with no words has a marker for a title ("media:image"): the book says what it is in words. */
+const told = (title: string, lang: Lang) => {
+  if (!title.startsWith('media:')) return title;
+  const k = title.slice(6);
+  return lang === 'ar' ? ({ image: 'صورة', video: 'مقطع فيديو', voice: 'رسالة صوتية' } as Record<string, string>)[k] ?? 'صور وتسجيلات'
+    : ({ image: 'a photo', video: 'a video', voice: 'a voice note' } as Record<string, string>)[k] ?? 'photos and recordings';
+};
 export function narrateByRules(f: ChapterFacts, lang: Lang): { title: string; paragraphs: string[] } {
   const ord = (lang === 'ar' ? ORD_AR : ORD_EN)[f.idx - 1] ?? String(f.idx);
   const a = monthName(f.from, lang), b = monthName(f.to, lang);
@@ -98,7 +105,7 @@ export function narrateByRules(f: ChapterFacts, lang: Lang): { title: string; pa
   f.events.forEach((e, i) => {
     const key = e.kind === 'funny' ? 'funny' : e.category && OPEN[lang][e.category] ? e.category : 'plain';
     const opens = OPEN[lang][key];
-    const open = opens[(e.id + i) % opens.length].replace('{d}', dayLabel(e.date, lang)).replace('{t}', e.title);
+    const open = opens[(e.id + i) % opens.length].replace('{d}', dayLabel(e.date, lang)).replace('{t}', told(e.title, lang));
     const parts: string[] = [];
     if (prev) {
       const gap = (Date.parse(e.date) - Date.parse(prev.date)) / 86400_000;
@@ -108,7 +115,7 @@ export function narrateByRules(f: ChapterFacts, lang: Lang): { title: string; pa
       if (prev.tone === 'joy' && e.tone === 'grave') parts.push(SHIFT[lang].toGrave);
       parts.push(bridge.endsWith('.') ? open : `${bridge} ${open.replace(/^(وفي|On) /, lang === 'ar' ? 'في ' : 'on ')}`);
     } else parts.push(open);
-    if (e.summary && e.summary.trim() !== e.title.trim()) parts.push(lang === 'ar' ? `وكما رُوي في الدفتر: «${e.summary.trim()}»` : `As the record says: “${e.summary.trim()}”`);
+    if (e.summary && e.summary.trim() !== e.title.trim() && !e.summary.startsWith('media:')) parts.push(lang === 'ar' ? `وكما رُوي في الدفتر: «${e.summary.trim()}»` : `As the record says: “${e.summary.trim()}”`);
     paragraphs.push(parts.join(' '));
     prev = e;
   });
@@ -138,7 +145,7 @@ export async function narrateByModel(f: ChapterFacts, lang: Lang, storyTitle: st
     system: SYSTEM[lang],
     maxTokens: 2500,
     json: true,
-    messages: [{ role: 'user', text: JSON.stringify({ story: storyTitle, chapter: f.idx, people, events: f.events.map(e => ({ date: e.date, title: e.title, summary: e.summary, category: e.category, funny: e.kind === 'funny', tone: e.tone })) }) }],
+    messages: [{ role: 'user', text: JSON.stringify({ story: storyTitle, chapter: f.idx, people, events: f.events.map(e => ({ date: e.date, title: told(e.title, lang), summary: e.summary, category: e.category, funny: e.kind === 'funny', tone: e.tone })) }) }],
   }, aiFetch);
   // Count the tokens against the month's cost like the ops agent does: writing a book is the costlier of the two features and
   // used to be invisible on the owner's budget screen.

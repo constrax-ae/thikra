@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { alignOwn } from './textDir';
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { api, mediaSource, openBook, type Chat, type CircleDetail } from './api';
+import { api, ApiError, mediaSource, openBook, type Chat, type CircleDetail, type ExcerptLine } from './api';
 import { lang, locale, num, t } from './i18n';
+import { toast } from './feedback';
 import { FORWARD, Icon, type IconName } from './icons';
 import { Avatar, Badge, Button, EmptyState, Eyebrow, FadeIn, Field, IconTile, TimelineSkeleton, Muted, Picker, Txt } from './ui';
 import { ExampleTimeline, Summary } from './Memory';
 import { AlbumsSection } from './Albums';
 import { ImportScreen } from './Import';
 import { cardEdge, font, radius, space, useIsDark, usePalette } from './theme';
-import { MemoryEditSheet, MemoryFacts, MemoryFilterBar, MemoryWaiting, NO_FILTER, byHeading, filterQuery, headingOf, whenText, type MemoryFields, type MemoryFilter, type TreePerson } from './MemoryUi';
+import { MemoryEditSheet, MemoryFacts, MemoryFilterBar, MemoryWaiting, NO_FILTER, byHeading, filterQuery, headingOf, shownTitle, whenText, type MemoryFields, type MemoryFilter, type TreePerson } from './MemoryUi';
 
 export interface Entry extends MemoryFields {
   id: number; title: string; summary: string; category: string | null;
@@ -43,6 +44,7 @@ export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; deta
   const [yearOpen, setYearOpen] = useState(false);
   const manager = detail?.role === 'owner' || detail?.role === 'admin';
   const [importing, setImporting] = useState(false);
+  const [indexOpen, setIndexOpen] = useState(false);   // the index of the book, folded until asked for (a long family history is a long list)
   const [albumsKey, setAlbumsKey] = useState(0);   // bumped after an import so the albums list reloads
   // The Memory keeper, switched on from here by a manager (the page shows it at once; the info page has the same switch).
   const [agentOn, setAgentOn] = useState<boolean | null>(null);
@@ -218,6 +220,26 @@ export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; deta
       {/* Search only once there is something to search. */}
       {(rows.length > 0 || !!q || filtered) && <Field icon="search" onCard value={q} onChange={setQ} placeholder={t.searchArchive} returnKeyType="search" />}
       {(rows.length > 0 || filtered) && <MemoryFilterBar tree={tree} value={filter} onChange={setFilter} />}
+      {/* The index of the book: every memory's day and title in order; a tap brings it into view. */}
+      {rows.length > 3 && !q.trim() && !loadingFilter && (
+        <View style={{ borderRadius: 18, backgroundColor: p.card, ...cardEdge(p) }}>
+          <Pressable onPress={() => setIndexOpen(v => !v)} accessibilityRole="button" accessibilityState={{ expanded: indexOpen }} accessibilityLabel={t.archIndex}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 14, minHeight: 48 }}>
+            <Icon name="book" size={17} color={p.goldDark} />
+            <Txt weight="bold" style={{ flex: 1, fontSize: 15 }}>{t.archIndex}</Txt>
+            <Muted style={{ fontSize: 13 }}>{num(rows.length)}</Muted>
+            <View style={{ transform: [{ rotate: indexOpen ? '180deg' : '0deg' }] }}><Icon name="chevron" size={16} color={p.muted} /></View>
+          </Pressable>
+          {indexOpen && rows.map((e, index) => (
+            <Pressable key={e.id} accessibilityRole="button"
+              onPress={() => { setLit(e.id); listRef.current?.scrollToIndex({ index, viewPosition: 0.15, animated: true }); setTimeout(() => setLit(v => (v === e.id ? null : v)), 2500); }}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 14, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line, backgroundColor: pressed ? p.pressed : undefined })}>
+              <Muted style={{ fontSize: 12.5, fontVariant: ['tabular-nums'] }}>{whenText(e, 'card')}</Muted>
+              <Txt numberOfLines={1} style={{ flex: 1, fontSize: 14.5, ...alignOwn(shownTitle(e.title)) }}>{shownTitle(e.title) || e.summary}</Txt>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {/* Plans to confirm and the agent's questions: what waits for the family. */}
       <MemoryWaiting circleId={chat.id} tree={tree} refreshKey={waitKey} lit={lit} onChanged={() => { void load(); }} />
     </View>
@@ -265,9 +287,10 @@ export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; deta
           const first = index === 0 || monthOf(rows[index - 1]) !== m;
           const last = index === rows.length - 1 || monthOf(rows[index + 1]) !== m;
           // The summary is "Author: what was said"; show the words once and the author quietly below.
-          const split = /^([^:：]{1,40})[:：]\s*([\s\S]+)$/.exec(e.summary || e.title || '');
+          const title = shownTitle(e.title);   // a photo or a voice note with no words: "Photo", not its marker
+          const split = /^([^:：]{1,40})[:：]\s*([\s\S]+)$/.exec(e.summary || title || '');
           const author = split?.[1] ?? '';
-          const text = split?.[2] ?? (e.summary || e.title);
+          const text = split?.[2] ?? (e.summary || title);
           const when = whenText(e, 'card');   // no more exact than the date is known (a month, a year, or only its words)
           return (
             <FadeIn delay={Math.min(index, 8) * 40}>
@@ -307,9 +330,10 @@ export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; deta
                     )}
                   </View>
                   {/* A memory's own title, when it says more than the words below (a named person's birthday). */}
-                  {e.kind === 'event' && !!e.title && !text.includes(e.title.replace(/…$/, '')) && <Txt weight="bold" style={{ fontSize: 16, ...alignOwn(e.title) }}>{e.title}</Txt>}
+                  {e.kind === 'event' && !!title && !text.includes(title.replace(/…$/, '')) && <Txt weight="bold" style={{ fontSize: 16, ...alignOwn(title) }}>{title}</Txt>}
                   <Txt weight="medium" style={{ lineHeight: 23, ...alignOwn(text) }}>{text}</Txt>
                   <MemoryFacts e={{ ...e, kind: e.kind }} />
+                  {e.kind === 'event' && <Excerpt entryId={e.id} manager={manager} fresh={list} />}
                   {!!e.media?.length && (
                     <View style={{ flexDirection: 'row', gap: space.xs }}>
                       {e.media.slice(0, 4).map(md => (
@@ -333,6 +357,47 @@ export function Archive({ chat, detail, focus, onFocusDone }: { chat: Chat; deta
       {!!detail && <ImportScreen circle={detail} open={importing} onClose={() => setImporting(false)} onDone={() => { setAlbumsKey(k => k + 1); void load(); }} />}
       <Picker open={yearOpen} onClose={() => setYearOpen(false)} title={t.bookYear} value={year} columns={3}
         options={years.map(y => ({ value: y, label: num(y) }))} onPick={y => { yearPicked.current = true; setYear(y); }} />
+    </View>
+  );
+}
+
+/** The frozen text excerpt of an event: the conversation around it, kept as text and drawn as chat bubbles (the line that
+ *  announced the event has a gold edge). Its author or a manager can hide a line from the others, and show it again. */
+function Excerpt({ entryId, manager, fresh }: { entryId: number; manager: boolean; /** Changes when the list was loaded again (pull to refresh, an edit): the lines are read again. */ fresh?: unknown }) {
+  const p = usePalette();
+  const [lines, setLines] = useState<ExcerptLine[] | null>(null);
+  const [all, setAll] = useState(false);
+  const load = useCallback(() => api<ExcerptLine[]>(`/archive/${entryId}/excerpt`).then(setLines).catch(() => setLines([])), [entryId]);
+  useEffect(() => { void load(); }, [load, fresh]);
+  if (!lines?.length) return null;
+  const SHOWN = 6;   // the announcing line is never further than the fifth, so it is always in view
+  const shown = all ? lines : lines.slice(0, SHOWN);
+  const hide = async (l: ExcerptLine) => { await api(`/archive/${entryId}/excerpt/${l.messageId}`, { method: 'PATCH', body: { hidden: !l.hidden } }).catch(err => toast((err instanceof ApiError ? (t.errors as Record<string, string>)[err.code] : undefined) ?? t.failed)); void load(); };
+  return (
+    <View accessibilityLabel={t.archExcerpt} style={{ gap: 6, padding: space.sm + 2, borderRadius: radius.md, backgroundColor: p.inset, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line }}>
+      <Muted style={{ fontSize: 12, ...font.heavy }}>{t.archExcerpt}</Muted>
+      {shown.map(l => (
+        <View key={l.messageId} style={{ alignItems: 'flex-start', opacity: l.hidden ? 0.6 : 1 }}>
+          <Muted numberOfLines={1} style={{ fontSize: 11, paddingHorizontal: 4 }}>{l.hidden ? `${l.author} · ${t.archLineHidden}` : l.author}</Muted>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
+            <View style={{ flexShrink: 1, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderTopStartRadius: 6, backgroundColor: p.card, borderWidth: l.anchor ? 1.5 : StyleSheet.hairlineWidth, borderColor: l.anchor ? p.gold : p.line }}>
+              <Txt style={{ fontSize: 14, lineHeight: 20, ...alignOwn(l.body) }}>{l.body}</Txt>
+            </View>
+            {/* Not the line that announced the event: its words are the memory's own, and the server keeps it. */}
+            {(l.mine || manager) && !l.anchor && (
+              <Pressable onPress={() => { void hide(l); }} hitSlop={10} accessibilityRole="button" accessibilityLabel={l.hidden ? t.archLineShow : t.archLineHide}
+                style={({ pressed }) => ({ width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? p.pressed : undefined })}>
+                <Icon name={l.hidden ? 'eye' : 'eye-off'} size={15} color={p.muted} />
+              </Pressable>
+            )}
+          </View>
+        </View>
+      ))}
+      {lines.length > SHOWN && (
+        <Pressable onPress={() => setAll(v => !v)} hitSlop={8} accessibilityRole="button">
+          <Txt weight="bold" color="green" style={{ fontSize: 12.5 }}>{all ? t.archExcerptLess : t.archExcerptMore.replace('{n}', num(lines.length - SHOWN))}</Txt>
+        </Pressable>
+      )}
     </View>
   );
 }

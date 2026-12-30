@@ -129,3 +129,14 @@ test('an author can take back only what they asked for; an event the agent wrote
   assert.equal((await api(owner, `/api/messages/${m.id}/archive`, 'DELETE')).status, 200);
   assert.equal((await entries(owner, id)).length, 0);
 });
+
+test('a view-once photo cannot be documented: it is never kept, so no empty memory is made', async () => {
+  const { id, owner, a } = await family();
+  const fd = new FormData();
+  fd.append('file', new Blob([bytes(jpeg())]), 'p.jpg'); fd.append('view_once', '1');
+  const sent = await app.request(`/api/circles/${id}/attachments`, { method: 'POST', headers: { cookie: a }, body: fd });
+  const mid = ((await sent.json()) as any).id as number;
+  const r = await api(a, `/api/messages/${mid}/archive`, 'POST', {});
+  assert.equal(r.status, 409); assert.equal(r.json.error, 'view_once');
+  assert.equal((await entries(owner, id)).length, 0);
+});

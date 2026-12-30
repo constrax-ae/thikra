@@ -48,10 +48,11 @@ app.get('/api/circles/:id/deletions', c => {
 // Documenting on request. The author of the message, or a manager, asks; the agent never refuses (no minimum score, text or a file); only a manager can
 // refuse, by removing the entry. The entry appears at once and its short explanation is written in the night review.
 app.post('/api/messages/:mid/archive', c => {
-  const m = one('SELECT id, circle_id, user_id, kind FROM messages WHERE id = ? AND deleted_at IS NULL', Number(c.req.param('mid')));
+  const m = one('SELECT id, circle_id, user_id, kind, view_once FROM messages WHERE id = ? AND deleted_at IS NULL', Number(c.req.param('mid')));
   const member = m && membership(m.circle_id, c.get('user').id);
   if (!m || !member || m.kind === 'system') return c.json({ error: 'not_found' }, 404);
   if (m.user_id !== c.get('user').id && !isManager(member.role)) return c.json({ error: 'forbidden' }, 403);
+  if (m.view_once) return c.json({ error: 'view_once' }, 409);   // a view-once photo is never kept, so it cannot become a memory
   if (isEncrypted(m.circle_id)) return c.json({ error: 'encrypted_chat' }, 409);   // nothing is read from an encrypted chat
   if (isReadOnly(m.circle_id)) return c.json({ error: 'archive_readonly' }, 402);
   const r = archiveByRequest(m.circle_id, m.id, c.get('user').id);

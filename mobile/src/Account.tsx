@@ -28,9 +28,10 @@ import { Avatar, Badge, Button, Card, ChoiceRows, Group, Muted, PageBar, PlainGr
 import { askConfirm, toast } from './feedback';
 import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 import { openReminders } from './RemindersPage';
+import { AdminsPage } from './Admins';
 
 type Field = 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy';
-type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help';
+type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help' | 'admins';
 /** The page each one goes back to, where that is not the list itself. */
 const PARENT: Partial<Record<Page, Page>> = { about: 'profile', email: 'account', number: 'account', data: 'account', last_seen_privacy: 'privacy', photo_privacy: 'privacy', about_privacy: 'privacy', group_add_privacy: 'privacy', blocked: 'privacy' };
 interface Case { id: number; subject: string; status: 'open' | 'answered' | 'closed'; messages: Array<{ fromStaff: number; body: string }> }
@@ -160,6 +161,8 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
             {deleted.map(d => <Row key={d.id} label={d.name} sub={`${d.daysLeft} ${t.daysLeftWord}`} onPress={() => { void restore(d.id); }} right={<Txt color="green">{t.restore}</Txt>} />)}
           </Group>
         )}
+        {/* Only for the admin team (the server sets admin_role); everyone else never sees the row. */}
+        {!!me.admin_role && <Group><Row icon="shield" label={t.admTabStaff} sub={droid ? t.admRoles[me.admin_role] : undefined} value={droid ? undefined : t.admRoles[me.admin_role]} onPress={() => setPage('admins')} /></Group>}
         <Group>
           <Row icon="help" label={t.rowHelp} sub={droid ? t.setSub.help : undefined} onPress={() => setPage('help')} />
           <Row icon="heart" label={t.rowInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
@@ -193,6 +196,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
         </Group>
       </>
     )],
+    admins: [t.admTabStaff, () => <AdminsPage me={me} onPin={() => setPinOpen(true)} onChanged={onChanged} />],
     email: [t.emailLabel, () => <EmailCard me={me} onChanged={onChanged} />],
     number: [t.changeMyNumber, () => <ChangeNumber onDone={onChanged} />],
     data: [t.rowRights, () => <DataRights />],

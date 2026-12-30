@@ -12,6 +12,7 @@ import { PhotoViewer } from './CircleSettings';
 import { toast } from './feedback';
 import { fmtDate } from './fmt';
 import { t } from './i18n';
+import { shownTitle } from './MemoryUi';
 import { Icon, type IconName } from './icons';
 import { font, space, usePalette } from './theme';
 import { NetImage } from './NetImage';
@@ -24,7 +25,7 @@ export interface MediaItem { id: number; kind: 'image' | 'video' | 'file'; name:
 
 /** On a gallery photo kept with a memory: says so, and a tap opens that memory in the archive (the web's "Event" badge). */
 export function EventBadge({ title, onOpen }: { title?: string | null; onOpen?: () => void }) {
-  const label = title ? `${t.galleryEvent}: ${title}` : t.galleryEvent;
+  const label = title ? `${t.galleryEvent}: ${shownTitle(title)}` : t.galleryEvent;
   return (
     <Pressable onPress={() => (onOpen ? onOpen() : toast(label))} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}
       style={{ position: 'absolute', top: 4, start: 4, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 10, backgroundColor: '#000000a6' }}>
