@@ -673,6 +673,12 @@ html[data-theme="dark"] .wa-row[data-selected="true"] { background: rgb(255 255 
 /* The admin fills the window so its tables and lists have room, but explanatory prose
    still needs a readable measure — a muted hint running 1400px wide is unreadable. */
 .admin-pane p { max-width: 82ch; }
+/* A card inside a panel is a sub-tile: smaller corners and a faint tint, so the levels read apart
+   instead of a box drawn inside an identical box. */
+.admin-pane .card .card { border-radius: 0.75rem; background: color-mix(in srgb, var(--color-ink) 2.5%, var(--color-card)); backdrop-filter: none; }
+/* Tables in the admin read by scanning a column: steady numerals, a quiet header. */
+.admin-pane table { font-variant-numeric: tabular-nums; }
+.admin-pane th { font-weight: 500; }
 
 /* Elevation helpers for anything that floats above the page. */
 .elevated-1 { box-shadow: var(--shadow-e1); }
