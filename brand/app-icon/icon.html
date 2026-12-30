@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>Tamtim app icon builder</title>
+<body style="font-family:sans-serif"><pre id="log">building…</pre><script>
+// Draws the Tamtim app icons from the real logo (the smiling speech bubble), at the sizes the stores and phones ask for. See README.md.
+const GREEN = '#1f4d3f', AMBER = '#e8a33d', CREAM = '#f5f1e8';
+const BASE_STROKE = 44;   // extra outline (logo units) so the bubble still reads at 60 px; small sizes get more (`bold`)
+const JOBS = [
+  // name, size, background, glyph share of the canvas, colour mode, extra boldness
+  ['apple-touch-icon.png', 180, CREAM, 0.64, 'full', 1.1],
+  ['favicon-32.png', 32, null, 0.96, 'full', 1.9],
+  ['icon-192.png', 192, CREAM, 0.64, 'full', 1.1],
+  ['icon-512.png', 512, CREAM, 0.64, 'full', 1],
+  ['icon-maskable-512.png', 512, CREAM, 0.50, 'full', 1],
+  ['icon-mono-96.png', 96, null, 0.84, 'white', 1.5],
+  ['ios-icon.png', 1024, CREAM, 0.64, 'full', 1],
+  ['android-icon-foreground.png', 1024, null, 0.54, 'full', 1],
+  ['android-icon-background.png', 1024, CREAM, 0, 'none', 1],
+  ['android-icon-monochrome.png', 1024, null, 0.54, 'black', 1],
+  ['mobile-favicon.png', 48, null, 0.96, 'full', 1.7],
+];
+(async () => {
+  const doc = new DOMParser().parseFromString(await (await fetch('/logo.svg')).text(), 'image/svg+xml');
+  const [bubbleD, faceD] = [...doc.querySelectorAll('path')].slice(0, 2).map(p => p.getAttribute('d'));
+  const probe = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  probe.innerHTML = `<path d="${bubbleD}"/><path d="${faceD}"/>`; document.body.appendChild(probe);
+  const bb = probe.getBBox(); probe.remove();
+  const out = [];
+  for (const [name, size, bg, share, mode, bold] of JOBS) {
+    const sw = BASE_STROKE * bold, w = bb.width + sw, h = bb.height + sw;
+    const s = share ? (share * size) / Math.max(w, h) : 1;
+    const tx = size / 2 - s * (bb.x + bb.width / 2), ty = size / 2 - s * (bb.y + bb.height / 2);
+    const g = mode === 'full' ? GREEN : mode === 'black' ? '#000' : '#fff', a = mode === 'full' ? AMBER : g;
+    const art = mode === 'none' ? '' : `<g transform="translate(${tx} ${ty}) scale(${s})"><path d="${bubbleD}" fill="${g}" stroke="${g}" stroke-width="${sw}" stroke-linejoin="round" fill-rule="evenodd"/><path d="${faceD}" fill="${a}" stroke="${a}" stroke-width="${sw * 0.7}" stroke-linejoin="round" fill-rule="evenodd"/></g>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${bg ? `<rect width="${size}" height="${size}" fill="${bg}"/>` : ''}${art}</svg>`;
+    const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
+    const c = document.createElement('canvas'); c.width = c.height = size; c.getContext('2d').drawImage(img, 0, 0, size, size);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const res = await fetch('/save?name=' + encodeURIComponent(name), { method: 'POST', body: blob });
+    out.push(name + ' ' + res.status);
+  }
+  document.getElementById('log').textContent = out.join('\n') + '\ndone';
+})();
+</script>

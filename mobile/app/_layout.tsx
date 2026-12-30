@@ -20,7 +20,8 @@ import { FeedbackHost } from '../src/feedback';
 import { useIsDark, usePalette } from '../src/theme';
 import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
-import { AnimatedSplash, SplashPage } from '../src/AnimatedSplash';
+import { SplashPage } from '../src/AnimatedSplash';
+import { Intro } from '../src/Intro';
 import { CallScreen } from '../src/calls';
 import { OngoingCall } from '../src/OngoingCall';
 import { GroupCallScreen } from '../src/groupCalls';
@@ -123,7 +124,8 @@ function Shell() {
       {/* Android: the pinned "Ongoing voice call" and the microphone kept off screen (nothing on iPhone). */}
       {!!me && <OngoingCall />}
       {!!me && <GroupCallScreen />}
-      {cover && <AnimatedSplash onDone={() => setCover(false)} />}
+      {/* The brand opening (Naser): the logo pieces fly in and settle; a tap skips it. */}
+      {cover && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}><Intro dark={dark} onDone={() => setCover(false)} /></View>}
     </View>
   );
 }

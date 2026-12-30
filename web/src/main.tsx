@@ -25,6 +25,7 @@ import { Icon, Wordmark, type IconName } from './icons';
 import { ReminderAlarm } from './RemindersUi';
 import { startReminders } from './reminderSync';
 import { FindContacts } from './FindContacts';
+import { Intro } from './Intro';
 import { resumeShares, stopWatching } from './livelocation';
 // After an update, a browser that still holds the OLD app asks for a screen file the server no longer has ("Failed to fetch dynamically
 // imported module") and would show a blank page. Reload once to pick up the new app; the flag stops a loop if the file is really missing.
@@ -335,5 +336,5 @@ function App() {
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><I18nProvider><CallProvider><GroupCallProvider><App /></GroupCallProvider></CallProvider></I18nProvider></StrictMode>,
+  <StrictMode><I18nProvider><CallProvider><GroupCallProvider><App /></GroupCallProvider></CallProvider><Intro /></I18nProvider></StrictMode>,
 );
