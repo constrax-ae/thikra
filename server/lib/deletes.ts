@@ -33,6 +33,7 @@ export async function eraseMessage(m: Row, deletedBy: number | null, quiet = fal
     run('DELETE FROM polls WHERE message_id = ?', m.id);              // its options and votes go with it (cascade)
     run('DELETE FROM message_mentions WHERE message_id = ?', m.id);
     run('DELETE FROM message_cards WHERE message_id = ?', m.id);
+    run('DELETE FROM archive_excerpt WHERE message_id = ?', m.id);       // a message deleted for everyone leaves every event's excerpt
     run('DELETE FROM voice_plays WHERE message_id = ?', m.id);
     run("UPDATE messages SET ciphertext = NULL, ctl_target = NULL, body = '', transcript = NULL, audio_path = NULL, archive_status = 'none', score = NULL, category = NULL, reason = NULL, search_text = NULL, deleted_at = datetime('now'), deleted_by = ? WHERE id = ?", deletedBy, m.id);
     run("UPDATE archive_entries SET deleted_at = datetime('now') WHERE message_id = ? AND deleted_at IS NULL", m.id);

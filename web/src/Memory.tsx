@@ -3,7 +3,7 @@ import { api, type CircleSummary } from './api';
 import { useI18n, intlLocale } from './i18n';
 import { TimelineSkeleton, ErrorState, useReveal } from './States';
 import { Icon } from './icons';
-import { KeepPhotosSwitch, memoryDay } from './MemoryUi';
+import { KeepPhotosSwitch, memoryDay, shownTitle } from './MemoryUi';
 
 interface Entry { id: number; title: string; summary: string; category: string | null; eventDate: string; kind: string; circleId: number; circleName: string; people?: Array<{ id: number; name: string; role: string }>; photos?: Array<{ id: number; kind: string; thumb: number | null }>; location?: string | null;
   memoryStatus?: 'upcoming' | 'completed' | 'postponed' | 'cancelled'; datePrecision?: 'day' | 'month' | 'year' | 'none'; eventDateText?: string | null }
@@ -161,7 +161,7 @@ function Event({ e, onOpen }: { e: Entry; onOpen: () => void }) {
             {e.memoryStatus && e.memoryStatus !== 'completed' && <span className={`px-1.5 rounded-full font-bold shrink-0 ${e.memoryStatus === 'cancelled' ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'}`}>{t.mem.status[e.memoryStatus]}</span>}
             {exact === 'none' && <span className="truncate"><bdi>{memoryDay(e, lang, t.mem.dateUnknown)}</bdi></span>}
           </span>
-          <b className="block mt-0.5 font-medium text-ink"><bdi>{e.title}</bdi></b>
+          <b className="block mt-0.5 font-medium text-ink"><bdi>{shownTitle(e.title, t.archMediaTitle)}</bdi></b>
           <span className="block text-body text-muted line-clamp-2"><bdi>{e.summary}</bdi></span>
           {/* Event memories: who it belongs to and where, from the family tree. */}
           {(!!e.people?.some(p => p.role !== 'relative') || e.location) && (

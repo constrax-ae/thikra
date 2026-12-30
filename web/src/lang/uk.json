@@ -1869,5 +1869,21 @@
 "cat.retirement": "Вихід на пенсію",
 "cat.quran": "Хатм Корану",
 "cat.relocation": "Переїзд",
-"inEvent": "Подія"
+"inEvent": "Подія",
+"archiveWithdraw": "Прибрати з архіву",
+"archStorageFull": "Подію додано, але деякі файли не вмістилися у сховище архіву.",
+"archMediaTitle.image": "Фото",
+"archMediaTitle.video": "Відео",
+"archMediaTitle.voice": "Голосове повідомлення",
+"archMediaTitle.mixed": "Фото і записи",
+"archIndex": "Зміст",
+"archExcerpt": "З чату",
+"archExcerptMore": "Показати решту чату ({n})",
+"archExcerptLess": "Згорнути",
+"archLineHide": "Приховати від інших",
+"archLineShow": "Показати всім",
+"archLineHidden": "приховано",
+"agentNightly": "Документувати вночі",
+"agentNightlyHelp": "Замість документування в момент написання агент переглядає день після півночі й документує те, що на це заслуговує.",
+"timezoneLabel": "Часовий пояс цього кола"
 }

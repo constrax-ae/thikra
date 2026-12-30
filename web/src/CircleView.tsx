@@ -1,11 +1,11 @@
 import { shareOrCopy } from './share';
 import { AlbumsSection } from './Album';
-import { FamilyLinksFields, MemoryEditor, MemoryFacts, MemoryFilters, MemoryNotes, MemorySuggestions, MemoryWaiting, dayText, memoryDay, PersonFilter, filterQuery, type ArchiveFilter, type TreePerson } from './MemoryUi';
+import { FamilyLinksFields, MemoryEditor, MemoryFacts, MemoryFilters, MemoryNotes, MemorySuggestions, MemoryWaiting, dayText, memoryDay, shownTitle, PersonFilter, filterQuery, type ArchiveFilter, type TreePerson } from './MemoryUi';
 import { Picker } from './Picker';
 import { chime, prefOn } from './prefs';
 import { createPortal } from 'react-dom';
 import { Fragment, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState, Suspense, lazy } from 'react';
-import { api, ApiError, toDate, type Attachment, type GalleryItem, type ArchiveEntry, type Billing, type CircleDetail, type CircleSummary, type Me, type Message, type MessageInfo } from './api';
+import { api, ApiError, toDate, type Attachment, type ExcerptLine, type GalleryItem, type ArchiveEntry, type Billing, type CircleDetail, type CircleSummary, type Me, type Message, type MessageInfo } from './api';
 import { countText, fill, useI18n, intlLocale, speechLocale, systemText, LANG_INFO, type Lang } from './i18n';
 import { Dialog, SheetHead } from './Dialog';
 import { Menu, Popover, ReactBar, type Anchor, type MenuItem } from './Menu';
@@ -1401,7 +1401,15 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
   }
 
   async function archiveManually(m: Message) {
-    try { await api(`/messages/${m.id}/archive`, { method: 'POST' }); await refresh(true); }
+    try {
+      const r = await api<{ storageFull?: boolean }>(`/messages/${m.id}/archive`, { method: 'POST', body: {} });
+      if (r?.storageFull) setError(t.archStorageFull);   // the entry is written; the files that did not fit were left out
+      await refresh(true);
+    }
+    catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
+  }
+  async function withdrawArchive(m: Message) {
+    try { await api(`/messages/${m.id}/archive`, { method: 'DELETE' }); await refresh(true); }
     catch (err) { setError(t.errors[err instanceof ApiError ? err.code : 'generic'] ?? t.errors.generic); }
   }
 
@@ -1499,7 +1507,7 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
                             onClick={() => { setPanel(null); setTimeout(() => jumpTo(g.messageId), 120); }}>
                             <img alt={g.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(g, '(min-width: 1024px) 12vw, 33vw')} />
                           </button>
-                          {g.entryId && onOpenMemory && <MemoryBadge title={g.entryTitle ?? ''} onOpen={() => { setPanel(null); onOpenMemory(g.entryId!); }} />}
+                          {g.entryId && onOpenMemory && <MemoryBadge title={shownTitle(g.entryTitle ?? '', t.archMediaTitle)} onOpen={() => { setPanel(null); onOpenMemory(g.entryId!); }} />}
                         </div>}
                   </li>
                 ))}
@@ -1809,24 +1817,15 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         {failed}
                         {meta}
-                        {b && <button onClick={() => setOpen(open === m.id ? null : m.id)} className={`text-caption px-1.5 rounded-full ${b[1]}`}>{b[0]}</button>}
+                        {b && (m.archiveStatus === 'archived' && circle.kind === 'circle'
+                          // a small mark in the corner: this message is in the family archive; a tap opens the archive
+                          ? <button type="button" onClick={onOpenArchive} title={t.archivedBadge} aria-label={t.archivedBadge} className="inline-flex items-center text-gold-dark opacity-80 hover:opacity-100"><Icon name="book" className="w-3.5 h-3.5" /></button>
+                          : <button onClick={() => setOpen(open === m.id ? null : m.id)} className={`text-caption px-1.5 rounded-full ${b[1]}`}>{b[0]}</button>)}
                       </div>
                     </>
                   );
                 })()}
 
-                {m.archiveStatus === 'archived' && circle.kind === 'circle' && (
-                  <div className="agent-card mt-2 ps-2.5 pe-1.5 py-1.5 flex items-center gap-2.5">
-                    <span className="agent-orb !w-7 !h-7 text-gold-dark shrink-0" aria-hidden><Icon name="sparkle" className="w-3.5 h-3.5" /></span>
-                    <b className="flex-1 min-w-0 truncate text-preview font-medium text-gold-dark">{t.agentCardTitle}</b>
-                    <button type="button" onClick={onOpenArchive}
-                      className="shrink-0 h-7 px-2.5 rounded-full text-preview font-medium text-gold-dark
-                        hover:bg-[color-mix(in_srgb,var(--color-gold)_18%,transparent)]
-                        transition-colors duration-[var(--dur-instant)]">
-                      {t.viewInArchive}
-                    </button>
-                  </div>
-                )}
                 {/* WhatsApp hangs the reactions on the bubble's bottom edge, at its inline-end, as one small pill. */}
                 {!!m.reactions?.length && (() => {
                   const groups = Object.entries(m.reactions.reduce<Record<string, number[]>>((acc, r) => ((acc[r.e] ??= []).push(r.u), acc), {}));
@@ -2195,7 +2194,11 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
           ...(!m.deleted && m.id > 0 && !m.pending ? [{ icon: 'check-double' as const, label: t.pick.start, onSelect: () => setChosen(new Set([m.id])) }] : []),
           ...(!m.deleted && m.kind !== 'system' && !m.pending && m.id > 0 ? [{ icon: 'bell' as const, label: remindedHere.has(m.id) ? t.rem.at.replace('{when}', '\u2068' + new Date(remindedHere.get(m.id)!.at).toLocaleString(intlLocale(lang), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '\u2069') : t.rem.title, onSelect: () => setReminding(m) }] : []),
           ...(m.kind === 'voice' && !!m.transcript ? [{ icon: 'file' as const, label: transcribed.has(m.id) ? t.hideTranscript : t.showTranscript, onSelect: () => setTranscribed(p => { const n = new Set(p); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; }) }] : []),
-          ...(!!circle.agentActive && !m.deleted && !!m.body && m.archiveStatus !== 'archived' && m.archiveStatus !== 'rejected' ? [{ icon: 'memory' as const, label: t.archiveThis, onSelect: () => archiveManually(m) }] : []),
+          // Documenting on request: the author of the message (text, photo, video or voice note) or a manager; the same person takes it back.
+          ...(circle.kind === 'circle' && !!circle.agentActive && !m.deleted && m.kind !== 'system' && m.id > 0 && !m.pending && (m.userId === me.id || manager)
+            ? [m.archiveStatus === 'archived'
+              ? { icon: 'memory' as const, label: t.archiveWithdraw, onSelect: () => withdrawArchive(m) }
+              : { icon: 'memory' as const, label: t.archiveThis, onSelect: () => archiveManually(m) }] : []),
           ...(m.userId !== me.id && m.kind !== 'system' && !m.deleted ? [{ icon: 'alert' as const, label: t.report, onSelect: () => { setReporting(m); setReported(false); } }] : []),
           'sep',
           { icon: 'trash', label: t.deleteWord, onSelect: () => setChosen(new Set([m.id])) },
@@ -2227,6 +2230,12 @@ function Chat({ circle, me, panel, setPanel, onOpenArchive, onOpenMemory, onLeav
 }
 
 // ---- archive -----------------------------------------------------------------
+
+/** The time zone of this device, so a circle in another country gets its own midnight without anyone choosing it. */
+const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+
+/** The time zones offered for a circle's night review; the first families are in the Gulf. */
+const ZONES = ['Asia/Dubai', 'Asia/Riyadh', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Baghdad', 'Asia/Amman', 'Asia/Beirut', 'Africa/Cairo', 'Europe/Istanbul', 'Asia/Karachi', 'Asia/Kolkata', 'Asia/Manila', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Los_Angeles'];
 
 function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus?: number; onFocused?: () => void }) {
   const { t, lang } = useI18n();
@@ -2269,6 +2278,8 @@ function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus
 
   async function remove(id: number) { await api(`/archive/${id}`, { method: 'DELETE' }); load(); }
   async function act(id: number, what: 'decline' | 'resolve') { await api(`/archive/${id}/${what}`, { method: 'POST', body: {} }); load(); }
+  // An entry made from a photo, a video or a voice note with no words has a marker as its title; the reader's own language says what it is.
+  const titleOf = (e: ArchiveEntry) => shownTitle(e.title, t.archMediaTitle);
   const label = (e: ArchiveEntry) => e.kind === 'event' ? t.cat[e.category ?? 'other']
     : e.kind === 'conflict' ? (e.status === 'resolved' ? t.kinds.conflictResolved : e.status === 'faded' ? t.kinds.conflictFaded : t.kinds.conflict)
     : t.kinds[e.kind];
@@ -2351,6 +2362,23 @@ function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus
         </div>
       ) : (
         <div className="space-y-6">
+          {rows.length > 3 && !q.trim() && (
+            // The index of the book: every event's title in order; a tap brings the event into view.
+            <section aria-label={t.archIndex} className="rounded-2xl bg-card border border-line elevated-1 p-4">
+              <h3 className="text-preview font-medium text-muted">{t.archIndex}</h3>
+              <ol className="mt-2 space-y-1">
+                {rows.map(e => (
+                  <li key={e.id}>
+                    <button type="button" className="w-full flex items-baseline gap-2 text-start py-1 text-body hover:text-green"
+                      onClick={() => document.getElementById(`mem-${e.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+                      <bdi className="tabular-nums text-muted shrink-0">{e.eventDate}</bdi>
+                      <bdi className="truncate">{titleOf(e)}</bdi>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           <h3 className="text-preview font-medium text-muted">{t.archEntries}</h3>
           {groups.map(([ym, list]) => (
             <section key={ym} className="space-y-3">
@@ -2376,6 +2404,7 @@ function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus
                       <MemoryFacts e={e} />
                       <p className="mt-2 text-ink leading-relaxed whitespace-pre-wrap break-words"><bdi>{e.summary}</bdi></p>
                       <MemoryNotes e={e} />
+                      {e.kind === 'event' && <Excerpt entryId={e.id} manager={manager} />}
                       {!!e.media?.length && (
                         <div className="mt-3 space-y-2">
                           <div className="flex gap-2 overflow-x-auto">{e.media.filter(m => m.kind !== 'voice').map(m => <a key={m.id} href={`/api/album-items/${m.id}/file`} target="_blank" rel="noopener" className="shrink-0"><img alt="" loading="lazy" className="w-20 h-20 object-cover rounded-xl bg-line" src={`/api/album-items/${m.id}/file?thumb=1`} /></a>)}</div>
@@ -2400,6 +2429,39 @@ function Archive({ circle, focus = 0, onFocused }: { circle: CircleDetail; focus
       )}
       {editing && <MemoryEditor entry={editing} people={tree} circle={circle} onClose={() => setEditing(null)} onSaved={() => { load(); setWaitKey(k => k + 1); }} />}
     </div>
+  );
+}
+
+/** The frozen text excerpt of an event: the conversation around it, kept as text and drawn as chat bubbles. Its author or a manager can hide a line from the others. */
+function Excerpt({ entryId, manager }: { entryId: number; manager: boolean }) {
+  const { t } = useI18n();
+  const [lines, setLines] = useState<ExcerptLine[] | null>(null);
+  const [all, setAll] = useState(false);
+  const load = useCallback(() => api<ExcerptLine[]>(`/archive/${entryId}/excerpt`).then(setLines).catch(() => setLines([])), [entryId]);
+  useEffect(() => { load(); }, [load]);
+  if (!lines?.length) return null;
+  const SHOWN = 6;   // the announcing line is never further than the fifth, so it is always in view
+  const shown = all ? lines : lines.slice(0, SHOWN);
+  async function hide(l: ExcerptLine) { await api(`/archive/${entryId}/excerpt/${l.messageId}`, { method: 'PATCH', body: { hidden: !l.hidden } }).catch(() => {}); load(); }
+  return (
+    <section aria-label={t.archExcerpt} className="mt-3 rounded-xl bg-paper/60 border border-line p-2.5 space-y-1.5">
+      <p className="text-caption font-bold text-muted">{t.archExcerpt}</p>
+      {shown.map(l => (
+        <div key={l.messageId} className={`flex flex-col items-start ${l.hidden ? 'opacity-60' : ''}`}>
+          <span className="text-[11px] text-muted px-1">{l.author}{l.hidden && ` · ${t.archLineHidden}`}</span>
+          <div className="flex items-center gap-1.5 max-w-full">
+            <div dir="auto" className={`rounded-2xl rounded-ss-md px-3 py-1.5 text-sm bg-card border whitespace-pre-wrap break-words min-w-0 ${l.anchor ? 'border-gold' : 'border-line'}`}>{l.body}</div>
+            {(l.mine || manager) && !l.anchor && (   // the line that announced the event is its title and cannot be hidden (the server refuses it)
+              <button type="button" className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-muted hover:bg-line/60" onClick={() => hide(l)}
+                title={l.hidden ? t.archLineShow : t.archLineHide} aria-label={l.hidden ? t.archLineShow : t.archLineHide}><Icon name={l.hidden ? 'eye' : 'mute'} className="w-3.5 h-3.5" /></button>
+            )}
+          </div>
+        </div>
+      ))}
+      {lines.length > SHOWN && (
+        <button type="button" className="text-xs text-green font-bold" onClick={() => setAll(v => !v)}>{all ? t.archExcerptLess : t.archExcerptMore.replace('{n}', String(lines.length - SHOWN))}</button>
+      )}
+    </section>
   );
 }
 
@@ -3024,6 +3086,18 @@ function Settings({ circle, me, reload, onLeft, openArchive, narrow, onOption, b
       {manager && !direct && (
         <section className="rounded-2xl bg-card border border-line elevated-1 p-4 sm:p-5 space-y-4">
           {circle.kind === 'circle' && <Toggle checked={!!circle.agentActive} onChange={v => patch({ agentActive: v })} label={t.agentMode} note={<span className="text-body">{t.agentModeHelp}</span>} />}
+          {circle.kind === 'circle' && !!circle.agentActive && (
+            <>
+              <Toggle checked={circle.agentMode === 'nightly'} onChange={v => patch({ agentMode: v ? 'nightly' : 'live', ...(v && !circle.timezone && deviceZone() ? { timezone: deviceZone() } : {}) })} label={t.agentNightly} note={<span className="text-body">{t.agentNightlyHelp}</span>} />
+              {circle.agentMode === 'nightly' && (
+                <div>
+                  <span className="block text-body font-medium mb-1.5">{t.timezoneLabel}</span>
+                  <Picker label={t.timezoneLabel} value={circle.timezone ?? 'Asia/Dubai'} onChange={v => patch({ timezone: v })}
+                    options={[...new Set([circle.timezone ?? 'Asia/Dubai', ...ZONES])].map(z => ({ value: z, label: z.replace('_', ' ') }))} />
+                </div>
+              )}
+            </>
+          )}
           <div className={`grid gap-4 ${narrow ? '' : 'md:grid-cols-2'}`}>
             {circle.kind === 'circle' && <div>
               <span className="block text-body font-medium mb-1.5">{t.sensitivity}</span>
@@ -3373,7 +3447,7 @@ function MediaPanel({ gallery, msgs, onJump, onMemory }: { gallery: GalleryItem[
                   <img alt={it.name ?? ''} loading="lazy" decoding="async" className="w-full h-full object-cover" {...sharpSrc(it, '120px')} />
                   {it.kind === 'video' && <span className="absolute bottom-1 start-1 w-6 h-6 rounded-full bg-black/50 text-white flex items-center justify-center"><Icon name="play" className="w-3 h-3" /></span>}
                 </button>
-                {it.entryId && onMemory && <MemoryBadge title={it.entryTitle ?? ''} onOpen={() => onMemory(it.entryId!)} />}
+                {it.entryId && onMemory && <MemoryBadge title={shownTitle(it.entryTitle ?? '', t.archMediaTitle)} onOpen={() => onMemory(it.entryId!)} />}
               </li>
             ))}
           </ul>

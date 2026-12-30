@@ -60,7 +60,7 @@ export async function joinGroupMesh(call: string, me: number, track: MediaStream
     const stream = new MediaStream([mine]);
     pc.addTrack(mine, stream);
     pc.onicecandidate = e => { void send(id, { kind: 'ice', candidate: e.candidate ? e.candidate.toJSON() : null }); };
-    pc.ontrack = e => { audio.srcObject = e.streams[0] ?? new MediaStream([e.track]); audio.play().catch(() => {}); };
+    pc.ontrack = e => { audio.srcObject = new MediaStream([e.track]); audio.play().catch(() => {}); };   // our own stream: a changed msid on a restart cannot empty it
     pc.onconnectionstatechange = () => {
       if (closed || peers.get(id) !== p) return;
       clearTimeout(p.drop);

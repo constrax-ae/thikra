@@ -5,6 +5,8 @@ import { circleAccess, circleChanged, ensurePerson, isFrozen, isManager, limited
 import { addMember, chatIsFull, tellManagers } from '../lib/groups.ts';
 import { randomBytes } from 'node:crypto';
 import { toMs } from '../lib/deletes.ts';
+import { isValidTimeZone } from '../../core/review.ts';
+import { flushFlagged } from '../lib/nightly.ts';
 import { e2eeEnabled, isEncrypted, requireRekey } from '../lib/e2ee.ts';
 import { evict, memberJoined } from '../live.ts';
 import { droppedFromCircle } from '../lib/groupCalls.ts';
@@ -218,7 +220,7 @@ app.get('/api/circles/:id', c => {
   const a = circleAccess(c);
   if (!a) return c.json({ error: 'not_found' }, 404);
   const circle = one(
-    `SELECT id, kind, encrypted, e2ee_epoch AS e2eeEpoch, e2ee_min_epoch AS e2eeMinEpoch, CASE WHEN kind = 'direct' THEN (SELECT u.name FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = circles.id AND o.user_id != ?) ELSE name END AS name, sensitivity, agent_active AS agentActive, owner_id AS ownerId, invite_code AS inviteCode,
+    `SELECT id, kind, encrypted, e2ee_epoch AS e2eeEpoch, e2ee_min_epoch AS e2eeMinEpoch, CASE WHEN kind = 'direct' THEN (SELECT u.name FROM circle_members o JOIN users u ON u.id = o.user_id WHERE o.circle_id = circles.id AND o.user_id != ?) ELSE name END AS name, sensitivity, agent_active AS agentActive, agent_mode AS agentMode, timezone, owner_id AS ownerId, invite_code AS inviteCode,
        invite_policy AS invitePolicy, invite_enabled AS inviteEnabled, invite_expires_at AS inviteExpiresAt, history_policy AS historyPolicy, created_at AS createdAt, story_title AS storyTitle,
        description, photo_media_id AS photo, disappear_seconds AS disappearSeconds, send_policy AS sendPolicy, edit_policy AS editPolicy, join_approval AS joinApproval FROM circles WHERE id = ?`, a.user.id, a.circleId)!;
   const pref = one(`SELECT locked, wallpaper, notify, CASE WHEN muted = 1 AND (muted_until IS NULL OR muted_until > datetime('now')) THEN 1 ELSE 0 END AS muted, muted_until AS mutedUntil, favourite FROM chat_prefs WHERE user_id = ? AND circle_id = ?`, a.user.id, a.circleId);
@@ -245,7 +247,7 @@ app.patch('/api/circles/:id', async c => {
   const a = circleAccess(c);
   if (!a) return c.json({ error: 'not_found' }, 404);
   const b = await c.req.json().catch(() => ({}));
-  const cur = one('SELECT name, sensitivity, agent_active, invite_policy, invite_enabled, kind, story_title, description, send_policy, edit_policy, join_approval, history_policy FROM circles WHERE id = ?', a.circleId)!;
+  const cur = one('SELECT name, sensitivity, agent_active, agent_mode, timezone, invite_policy, invite_enabled, kind, story_title, description, send_policy, edit_policy, join_approval, history_policy FROM circles WHERE id = ?', a.circleId)!;
   if (cur.kind === 'direct') return c.json({ error: 'forbidden' }, 403); // a one-to-one chat has nothing to configure
   // Two kinds of change. The group's face (name, description) is for managers, or for every member when the group says so.
   // Everything else (who sends, who invites, approval, the agent…) is for managers only: sent by a member, it is ignored.
@@ -257,6 +259,11 @@ app.patch('/api/circles/:id', async c => {
   const sensitivity = only(['strict', 'medium', 'lenient'].includes(b.sensitivity) ? b.sensitivity : cur.sensitivity, cur.sensitivity);
   // The memory agent exists only in circles; a plain group never gets it.
   const agent = only(cur.kind !== 'circle' ? 0 : typeof b.agentActive === 'boolean' ? (b.agentActive ? 1 : 0) : cur.agent_active, cur.agent_active);
+  // The nightly review (owner decision, 2026-12-30): "live" judges each message when it arrives, "nightly" reviews the day after the circle's midnight.
+  if (manager && b.agentMode !== undefined && b.agentMode !== 'live' && b.agentMode !== 'nightly') return c.json({ error: 'invalid_value' }, 400);
+  if (manager && b.timezone !== undefined && b.timezone !== null && !isValidTimeZone(b.timezone)) return c.json({ error: 'invalid_value' }, 400);
+  const agentMode = only(b.agentMode === 'live' || b.agentMode === 'nightly' ? b.agentMode : cur.agent_mode, cur.agent_mode);
+  const timezone = only(b.timezone === undefined ? (cur.timezone ?? null) : (b.timezone || null), cur.timezone ?? null);
   const invitePolicy = only(b.invitePolicy === 'admins' || b.invitePolicy === 'members' ? b.invitePolicy : cur.invite_policy, cur.invite_policy);
   const inviteEnabled = only(typeof b.inviteEnabled === 'boolean' ? (b.inviteEnabled ? 1 : 0) : cur.invite_enabled, cur.invite_enabled);
   const sendPolicy = only(b.sendPolicy === 'all' || b.sendPolicy === 'admins' ? b.sendPolicy : cur.send_policy, cur.send_policy);
@@ -269,6 +276,8 @@ app.patch('/api/circles/:id', async c => {
   const history = only(cur.kind === 'circle' ? 'all' : (b.historyPolicy === 'since_join' || b.historyPolicy === 'all' ? b.historyPolicy : cur.history_policy), cur.history_policy);
   run(`UPDATE circles SET name = ?, sensitivity = ?, agent_active = ?, invite_policy = ?, invite_enabled = ?, story_title = ?, description = ?, send_policy = ?, edit_policy = ?, join_approval = ?, history_policy = ? WHERE id = ?`,
     name, sensitivity, agent, invitePolicy, inviteEnabled, storyTitle, description, sendPolicy, editPolicy, joinApproval, history, a.circleId);
+  run('UPDATE circles SET agent_mode = ?, timezone = ? WHERE id = ?', agentMode, timezone, a.circleId);
+  if (cur.agent_mode === 'nightly' && agentMode === 'live' && agent) flushFlagged(a.circleId);   // what was flagged and not yet reviewed is documented now, by the rules
   // Members must be told when the agent starts/stops reading new messages (report §3.2).
   if (agent !== cur.agent_active) {
     const noticeId = systemMessage(a.circleId, agent ? 'agentOn' : 'agentOff', { by: a.user.id, name: a.user.name });

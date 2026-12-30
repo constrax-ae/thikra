@@ -1869,5 +1869,21 @@
 "cat.retirement": "Ruhestand",
 "cat.quran": "Koran-Abschluss",
 "cat.relocation": "Umzug",
-"inEvent": "Ereignis"
+"inEvent": "Ereignis",
+"archiveWithdraw": "Aus dem Archiv entfernen",
+"archStorageFull": "Das Ereignis wurde hinzugefügt, aber einige Dateien passten nicht mehr in den Archivspeicher.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Sprachnachricht",
+"archMediaTitle.mixed": "Fotos und Aufnahmen",
+"archIndex": "Inhaltsverzeichnis",
+"archExcerpt": "Aus dem Chat",
+"archExcerptMore": "Rest des Chats anzeigen ({n})",
+"archExcerptLess": "Weniger anzeigen",
+"archLineHide": "Vor anderen verbergen",
+"archLineShow": "Allen zeigen",
+"archLineHidden": "verborgen",
+"agentNightly": "Nachts dokumentieren",
+"agentNightlyHelp": "Statt im Moment des Schreibens zu dokumentieren, sieht der Agent den Tag nach Mitternacht durch und dokumentiert, was es wert ist.",
+"timezoneLabel": "Zeitzone dieses Kreises"
 }

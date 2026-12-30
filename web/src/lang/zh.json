@@ -1869,5 +1869,21 @@
 "cat.retirement": "退休",
 "cat.quran": "诵读完《古兰经》",
 "cat.relocation": "搬家",
-"inEvent": "事件"
+"inEvent": "事件",
+"archiveWithdraw": "从档案中移除",
+"archStorageFull": "事件已添加，但有些文件超出了档案存储空间。",
+"archMediaTitle.image": "照片",
+"archMediaTitle.video": "视频",
+"archMediaTitle.voice": "语音消息",
+"archMediaTitle.mixed": "照片和录音",
+"archIndex": "目录",
+"archExcerpt": "聊天摘录",
+"archExcerptMore": "显示其余聊天内容（{n}）",
+"archExcerptLess": "收起",
+"archLineHide": "对其他人隐藏",
+"archLineShow": "向所有人显示",
+"archLineHidden": "已隐藏",
+"agentNightly": "夜间记录",
+"agentNightlyHelp": "助手不在写下的那一刻记录，而是在午夜之后回顾当天，记录值得保存的内容。",
+"timezoneLabel": "此圈子的时区"
 }

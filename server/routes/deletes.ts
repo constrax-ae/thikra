@@ -1,6 +1,6 @@
 import { eraseMessage, DELETE_WINDOW_MS, MANAGER_DELETE_WINDOW_MS, dropBlobIfUnused, toMs } from '../lib/deletes.ts';
 import { all, one, run } from '../db.ts';
-import { analyze } from '../lib/messages.ts';
+import { archiveByRequest, withdrawArchive } from '../lib/messages.ts';
 import { app } from '../app.ts';
 import { circleAccess, isManager, membership, poke, tx } from '../lib/helpers.ts';
 import { isReadOnly } from '../billing.ts';
@@ -45,17 +45,30 @@ app.get('/api/circles/:id/deletions', c => {
   const items = all('SELECT id, deleted_by AS by FROM messages WHERE circle_id = ? AND deleted_at >= ?', a.circleId, since);
   return c.json({ items, now });
 });
-// Manual archive request by any member. Still rejected below the absolute floor.
+// Documenting on request. The author of the message, or a manager, asks; the agent never refuses (no minimum score, text or a file); only a manager can
+// refuse, by removing the entry. The entry appears at once and its short explanation is written in the night review.
 app.post('/api/messages/:mid/archive', c => {
-  const m = one('SELECT id, circle_id, kind, body, transcript FROM messages WHERE id = ?', Number(c.req.param('mid')));
-  if (!m || !membership(m.circle_id, c.get('user').id) || m.kind === 'system') return c.json({ error: 'not_found' }, 404);
+  const m = one('SELECT id, circle_id, user_id, kind FROM messages WHERE id = ? AND deleted_at IS NULL', Number(c.req.param('mid')));
+  const member = m && membership(m.circle_id, c.get('user').id);
+  if (!m || !member || m.kind === 'system') return c.json({ error: 'not_found' }, 404);
+  if (m.user_id !== c.get('user').id && !isManager(member.role)) return c.json({ error: 'forbidden' }, 403);
   if (isEncrypted(m.circle_id)) return c.json({ error: 'encrypted_chat' }, 409);   // nothing is read from an encrypted chat
-  const text = m.kind === 'voice' ? m.transcript : m.body;
-  if (!text) return c.json({ error: 'no_text' }, 409);
   if (isReadOnly(m.circle_id)) return c.json({ error: 'archive_readonly' }, 402);
-  analyze(m.circle_id, m.id, text, true);
+  const r = archiveByRequest(m.circle_id, m.id, c.get('user').id);
+  if ('error' in r) return c.json({ error: r.error }, 409);
   poke(m.circle_id);
-  return c.json(one('SELECT archive_status AS archiveStatus, score, reason FROM messages WHERE id = ?', m.id));
+  return c.json({ ...one('SELECT archive_status AS archiveStatus, score, reason FROM messages WHERE id = ?', m.id), entryId: r.entryId, storageFull: r.storageFull });
+});
+// Taking the request back: the author or a manager.
+app.delete('/api/messages/:mid/archive', c => {
+  const m = one('SELECT id, circle_id, user_id FROM messages WHERE id = ?', Number(c.req.param('mid')));
+  const member = m && membership(m.circle_id, c.get('user').id);
+  if (!m || !member) return c.json({ error: 'not_found' }, 404);
+  if (m.user_id !== c.get('user').id && !isManager(member.role)) return c.json({ error: 'forbidden' }, 403);
+  const r = withdrawArchive(m.id, isManager(member.role));
+  if (r.removed === 0 && r.refused > 0) return c.json({ error: 'forbidden' }, 403);
+  poke(m.circle_id);
+  return c.json({ ok: true });
 });
 
 /**

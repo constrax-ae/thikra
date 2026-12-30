@@ -1869,5 +1869,21 @@
 "cat.retirement": "Aposentadoria",
 "cat.quran": "Alcorão concluído",
 "cat.relocation": "Mudança",
-"inEvent": "Evento"
+"inEvent": "Evento",
+"archiveWithdraw": "Remover do arquivo",
+"archStorageFull": "O evento foi adicionado, mas alguns ficheiros não couberam no espaço do arquivo.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Vídeo",
+"archMediaTitle.voice": "Mensagem de voz",
+"archMediaTitle.mixed": "Fotos e gravações",
+"archIndex": "Índice",
+"archExcerpt": "Da conversa",
+"archExcerptMore": "Mostrar o resto da conversa ({n})",
+"archExcerptLess": "Mostrar menos",
+"archLineHide": "Ocultar dos outros",
+"archLineShow": "Mostrar a todos",
+"archLineHidden": "oculto",
+"agentNightly": "Documentar à noite",
+"agentNightlyHelp": "Em vez de documentar no momento em que é escrito, o agente revê o dia depois da meia-noite e documenta o que merece.",
+"timezoneLabel": "Fuso horário deste círculo"
 }

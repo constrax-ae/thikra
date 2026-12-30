@@ -1869,5 +1869,21 @@
 "cat.retirement": "Συνταξιοδότηση",
 "cat.quran": "Ολοκλήρωση Κορανίου",
 "cat.relocation": "Μετακόμιση",
-"inEvent": "Γεγονός"
+"inEvent": "Γεγονός",
+"archiveWithdraw": "Αφαίρεση από το αρχείο",
+"archStorageFull": "Το γεγονός προστέθηκε, αλλά ορισμένα αρχεία δεν χώρεσαν στον χώρο του αρχείου.",
+"archMediaTitle.image": "Φωτογραφία",
+"archMediaTitle.video": "Βίντεο",
+"archMediaTitle.voice": "Φωνητικό μήνυμα",
+"archMediaTitle.mixed": "Φωτογραφίες και ηχογραφήσεις",
+"archIndex": "Ευρετήριο",
+"archExcerpt": "Από τη συνομιλία",
+"archExcerptMore": "Εμφάνιση της υπόλοιπης συνομιλίας ({n})",
+"archExcerptLess": "Λιγότερα",
+"archLineHide": "Απόκρυψη από τους άλλους",
+"archLineShow": "Εμφάνιση σε όλους",
+"archLineHidden": "κρυφό",
+"agentNightly": "Καταγραφή τη νύχτα",
+"agentNightlyHelp": "Αντί να καταγράφει τη στιγμή που γράφεται κάτι, ο βοηθός ελέγχει τη μέρα μετά τα μεσάνυχτα και καταγράφει ό,τι αξίζει.",
+"timezoneLabel": "Ζώνη ώρας αυτού του κύκλου"
 }

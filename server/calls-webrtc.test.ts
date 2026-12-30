@@ -23,6 +23,7 @@ const { attachCalls } = await import('./lib/calls.ts');
 const { callProvider, setTurnFetch } = await import('./lib/callProvider.ts');
 const { callQualitySummary, rememberCall } = await import('./lib/callQuality.ts');
 const { resetGroupCalls } = await import('./lib/groupCalls.ts');
+const { one } = await import('./db.ts');
 
 let n = 0;
 async function person(name: string) {
@@ -190,6 +191,12 @@ test('call reports: one per device per call, checked, and summed for the Ops pag
   assert.equal((await b.call('/api/calls/report', { call: 'call-dddddddd4', platform: 'web', path: 'relay', proto: 'tcp', outcome: 'ok', secs: 10, relayBytes: 1e12 })).status, 200);
   assert.ok(callQualitySummary(30).relayGB - g0 <= 0.001, '10 s may carry at most 640 kB, not 1 TB');
   assert.ok(s.setupP95Ms! >= 15000);
+  // Someone who leaves a group call and joins again reports each stretch: both are counted, not only the first.
+  rememberCall('call-eeeeeeee5', [b.id]);
+  await b.call('/api/calls/report', { call: 'call-eeeeeeee5', group: true, platform: 'ios', path: 'direct', outcome: 'ok', secs: 7, reconnects: 1, reconnectsOk: 1 });
+  await b.call('/api/calls/report', { call: 'call-eeeeeeee5', group: true, platform: 'ios', path: 'direct', outcome: 'ok', secs: 41 });
+  const row = one('SELECT secs, reconnects FROM call_quality WHERE call_id = ? AND user_id = ?', 'call-eeeeeeee5', b.id)!;
+  assert.equal(row.secs, 48); assert.equal(row.reconnects, 1);
 });
 
 test('reconnecting an answered call: the caller re-offers with an ICE restart, the callee re-answers or asks for one; nobody else can', async () => {

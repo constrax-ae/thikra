@@ -1869,5 +1869,21 @@
 "cat.retirement": "Jubilación",
 "cat.quran": "Corán completado",
 "cat.relocation": "Mudanza",
-"inEvent": "Evento"
+"inEvent": "Evento",
+"archiveWithdraw": "Quitar del archivo",
+"archStorageFull": "Se añadió el evento, pero algunos archivos no cupieron en el espacio del archivo.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Vídeo",
+"archMediaTitle.voice": "Nota de voz",
+"archMediaTitle.mixed": "Fotos y grabaciones",
+"archIndex": "Índice",
+"archExcerpt": "Del chat",
+"archExcerptMore": "Mostrar el resto del chat ({n})",
+"archExcerptLess": "Mostrar menos",
+"archLineHide": "Ocultar a los demás",
+"archLineShow": "Mostrar a todos",
+"archLineHidden": "oculto",
+"agentNightly": "Documentar por la noche",
+"agentNightlyHelp": "En lugar de documentar en el momento en que se escribe, el agente revisa el día después de medianoche y documenta lo que lo merece.",
+"timezoneLabel": "Zona horaria de este círculo"
 }

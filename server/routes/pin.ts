@@ -141,6 +141,7 @@ app.delete('/api/me', async c => {
   // Their statuses and the files behind them go first (the rows would go with the account; the files would stay).
   await removeStatuses(all('SELECT id, blob_hash, thumb_hash FROM statuses WHERE user_id = ?', u.id));
   run('DELETE FROM persons WHERE user_id = ?', u.id);
+  run("UPDATE archive_excerpt SET user_id = NULL, author = '' WHERE user_id = ?", u.id);   // the name goes from every event's frozen copy too
   run('DELETE FROM users WHERE id = ?', u.id);
   if (avatar) await dropBlobIfUnused(avatar);   // the profile picture goes with the account
   deleteCookie(c, 'thikra_session', { path: '/' });

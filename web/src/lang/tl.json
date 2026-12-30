@@ -1869,5 +1869,21 @@
 "cat.retirement": "Pagreretiro",
 "cat.quran": "Natapos ang Quran",
 "cat.relocation": "Paglipat ng tirahan",
-"inEvent": "Pangyayari"
+"inEvent": "Pangyayari",
+"archiveWithdraw": "Alisin sa archive",
+"archStorageFull": "Naidagdag ang pangyayari, pero may ilang file na hindi nagkasya sa espasyo ng archive.",
+"archMediaTitle.image": "Larawan",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Voice note",
+"archMediaTitle.mixed": "Mga larawan at recording",
+"archIndex": "Talaan",
+"archExcerpt": "Mula sa usapan",
+"archExcerptMore": "Ipakita ang natitirang usapan ({n})",
+"archExcerptLess": "Ipakita nang mas kaunti",
+"archLineHide": "Itago sa iba",
+"archLineShow": "Ipakita sa lahat",
+"archLineHidden": "nakatago",
+"agentNightly": "Idokumento sa gabi",
+"agentNightlyHelp": "Sa halip na idokumento sa sandaling isinulat, sinusuri ng agent ang araw pagkalipas ng hatinggabi at idinodokumento ang karapat-dapat.",
+"timezoneLabel": "Time zone ng circle na ito"
 }

@@ -1869,5 +1869,21 @@
 "cat.retirement": "بازنشستگی",
 "cat.quran": "ختم قرآن",
 "cat.relocation": "جابه‌جایی",
-"inEvent": "رویداد"
+"inEvent": "رویداد",
+"archiveWithdraw": "حذف از آرشیو",
+"archStorageFull": "رویداد افزوده شد، اما برخی فایل‌ها در فضای آرشیو جا نشدند.",
+"archMediaTitle.image": "عکس",
+"archMediaTitle.video": "ویدیو",
+"archMediaTitle.voice": "پیام صوتی",
+"archMediaTitle.mixed": "عکس‌ها و صداها",
+"archIndex": "فهرست",
+"archExcerpt": "از گفتگو",
+"archExcerptMore": "نمایش بقیهٔ گفتگو ({n})",
+"archExcerptLess": "نمایش کمتر",
+"archLineHide": "پنهان از دیگران",
+"archLineShow": "نمایش برای همه",
+"archLineHidden": "پنهان",
+"agentNightly": "ثبت در شب",
+"agentNightlyHelp": "به‌جای ثبت در لحظهٔ نوشتن، دستیار پس از نیمه‌شب روز را مرور می‌کند و آنچه ارزش دارد را ثبت می‌کند.",
+"timezoneLabel": "منطقهٔ زمانی این حلقه"
 }

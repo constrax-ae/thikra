@@ -27,6 +27,10 @@ export const memoryDay = (e: Pick<ArchiveEntry, 'eventDate' | 'datePrecision' | 
 };
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+/** A memory documented on request from a photo, a video or a voice note with no words has a marker for a title ("media:image"); the reader's own language says what it is. */
+export const shownTitle = (title: string, words: { image: string; video: string; voice: string; mixed: string }) =>
+  title.startsWith('media:') ? (words[title.slice(6) as keyof typeof words] ?? words.mixed) : title;
+
 /** The title, place, people and photos of one memory, under its chips line. */
 export function MemoryFacts({ e }: { e: ArchiveEntry }) {
   const { t } = useI18n();
@@ -35,7 +39,7 @@ export function MemoryFacts({ e }: { e: ArchiveEntry }) {
   return (
     <>
       {/* A memory with no person to name keeps the message's own words as its title: then the description already says it. */}
-      {e.kind === 'event' && e.title && !e.summary.includes(e.title.replace(/…$/, '')) && <h5 className="mt-2 font-bold text-ink break-words"><bdi>{e.title}</bdi></h5>}
+      {e.kind === 'event' && e.title && !e.summary.includes(e.title.replace(/…$/, '')) && <h5 className="mt-2 font-bold text-ink break-words"><bdi>{shownTitle(e.title, t.archMediaTitle)}</bdi></h5>}
       {(e.location || people.length > 0 || e.restricted) && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {e.restricted && <span className={`${chip} bg-gold/20 text-gold-dark font-bold`} title={t.mem.restrictedNote}><Icon name="lock" className="w-3.5 h-3.5" />{t.mem.restricted}</span>}
@@ -464,7 +468,7 @@ export function MemorySuggestions({ personId, onDone }: { personId: number; onDo
         {list.map(e => { const on = picked.includes(e.id); return (
           <li key={e.id}><label className="flex items-center gap-2 text-preview cursor-pointer">
             <input type="checkbox" className="w-4 h-4 accent-[var(--color-brand)]" checked={on} onChange={() => setPicked(v => on ? v.filter(x => x !== e.id) : [...v, e.id])} />
-            <bdi className="text-muted whitespace-nowrap shrink-0">{dayText(e.eventDate, lang)}</bdi><bdi className="text-ink min-w-0">{e.title}</bdi>
+            <bdi className="text-muted whitespace-nowrap shrink-0">{dayText(e.eventDate, lang)}</bdi><bdi className="text-ink min-w-0">{shownTitle(e.title, t.archMediaTitle)}</bdi>
           </label></li>
         ); })}
       </ul>

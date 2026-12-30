@@ -10,6 +10,7 @@ import { excerpt } from '../../core/excerpt.ts';
 import { type Category } from '../../core/agent.ts';
 import { eventDay, eventTense, familyOf, memoryTitle, namedPeople, plannedDay, questionFor, sameEvent, travelPlace, writerSpeaksOfSelf, writerTookPart, type EventShape, type MemoryCategory, type PersonLink, type TreePerson } from '../../core/memory.ts';
 import { scheduleMemoryAgent } from './memoryAgent.ts';
+import { freezeExcerpt } from './excerpt.ts';
 import { flag } from './ops.ts';
 import { isEncrypted } from './e2ee.ts';
 import { isManager, systemMessage } from './helpers.ts';
@@ -79,8 +80,8 @@ export const MEDIA_CAPS = { standard: { image: 6, video: 2 }, major: { image: 20
 const MAJOR_EVENTS = new Set(['marriage', 'engagement', 'birth', 'graduation']);
 export const capsOf = (category: string | null | undefined) => MEDIA_CAPS[category && MAJOR_EVENTS.has(category) ? 'major' : 'standard'];
 
-/** A message becomes a source of the memory, and its photos and videos join it, up to the memory's limit. */
-function attachMessage(entryId: number, messageId: number) {
+/** A message becomes a source of the memory, and its photos and videos join it, up to the memory's limit. A person who asked for it by hand (`aboveCap`) gets every one. */
+export function attachMessage(entryId: number, messageId: number, aboveCap = false) {
   run('INSERT OR IGNORE INTO memory_sources (entry_id, message_id) VALUES (?, ?)', entryId, messageId);
   const ids = keepableMedia(messageId);
   if (!ids.length) return;
@@ -90,7 +91,7 @@ function attachMessage(entryId: number, messageId: number) {
   const marks = ids.map(() => '?').join(',');
   for (const f of all(`SELECT id, kind FROM media WHERE id IN (${marks}) ORDER BY id`, ...ids)) {
     const k = f.kind as 'image' | 'video';
-    if (have[k] >= cap[k]) continue;
+    if (!aboveCap && have[k] >= cap[k]) continue;
     if (run('INSERT OR IGNORE INTO memory_media (entry_id, media_id) VALUES (?, ?)', entryId, f.id).changes) have[k]++;
   }
 }
@@ -174,6 +175,7 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
     if (same.question === 'who' && primary) run('UPDATE archive_entries SET question = NULL WHERE id = ?', same.id);
     if (place && !same.location) run('UPDATE archive_entries SET location = ? WHERE id = ?', place, same.id);
     note(same.id, 'agent', 'merged', null, messageId);
+    freezeExcerpt(same.id, circleId, messageId);   // this telling's conversation joins the memory's frozen excerpt
     linkRelatives(same.id);
     scheduleMemoryAgent(circleId, messageId, null);   // the model reads it with this memory among the ones it may update
     return { entryId: same.id, merged: true };
@@ -190,6 +192,7 @@ export function recordEvent(circleId: number, messageId: number, text: string, c
     pending ? 'pending' : 'confirmed', until, question, place).lastInsertRowid);
   attachMessage(entryId, messageId);
   attachEarlierPhotos(entryId, circleId, msg);
+  freezeExcerpt(entryId, circleId, messageId);   // the conversation around it, kept as text (docs/FAMILY-AGENT-NIGHTLY-DESIGN.md, 3a)
   for (const id of people) linkPerson(entryId, id, id === primary ? 'primary' : 'participant');
   linkRelatives(entryId);
   if (question) askInChat(circleId, entryId, title);

@@ -218,3 +218,30 @@ app.delete('/api/archive/:eid', c => {
   run("UPDATE archive_entries SET deleted_at = datetime('now') WHERE id = ?", e.id);
   return c.json({ ok: true });
 });
+
+// ---- the frozen text excerpt of an event ----------------------------------------------------
+// The conversation around the event, kept as text. Everyone in the circle reads it; a line its author or a manager hid is shown only to them (marked hidden).
+app.get('/api/archive/:eid/excerpt', c => {
+  const r = memoryFor(c);
+  if ('error' in r && r.error) return r.error;
+  const o = r as Found;
+  const uid = c.get('user').id, manager = isManager(o.m.role);
+  const lines = all('SELECT message_id AS messageId, user_id AS userId, author, body, sent_at AS sentAt, anchor, hidden FROM archive_excerpt WHERE entry_id = ? ORDER BY message_id', o.e.id);
+  return c.json(lines
+    .filter(l => !l.hidden || manager || l.userId === uid)
+    .map(l => ({ messageId: l.messageId, author: l.author, body: l.body, sentAt: l.sentAt, anchor: !!l.anchor, hidden: !!l.hidden, mine: l.userId === uid })));
+});
+// Hide a line from the others, or bring it back: the author of the line, or a manager of the circle.
+app.patch('/api/archive/:eid/excerpt/:mid', async c => {
+  const r = memoryFor(c);
+  if ('error' in r && r.error) return r.error;
+  const o = r as Found;
+  const line = one('SELECT user_id, anchor FROM archive_excerpt WHERE entry_id = ? AND message_id = ?', o.e.id, Number(c.req.param('mid')));
+  if (!line) return c.json({ error: 'not_found' }, 404);
+  if (isReadOnly(o.e.circle_id)) return c.json({ error: 'archive_readonly' }, 402);
+  if (line.anchor) return c.json({ error: 'anchor_locked' }, 409);   // its words are the entry's own title; to take them out, remove the entry
+  if (line.user_id !== c.get('user').id && !isManager(o.m.role)) return c.json({ error: 'forbidden' }, 403);
+  const b = await c.req.json().catch(() => ({}));
+  run('UPDATE archive_excerpt SET hidden = ? WHERE entry_id = ? AND message_id = ?', b.hidden ? 1 : 0, o.e.id, Number(c.req.param('mid')));
+  return c.json({ ok: true });
+});

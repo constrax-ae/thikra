@@ -1869,5 +1869,21 @@
 "cat.retirement": "Pension",
 "cat.quran": "Koranen avslutad",
 "cat.relocation": "Flytt",
-"inEvent": "Händelse"
+"inEvent": "Händelse",
+"archiveWithdraw": "Ta bort från arkivet",
+"archStorageFull": "Händelsen lades till, men vissa filer fick inte plats i arkivets lagring.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Röstmeddelande",
+"archMediaTitle.mixed": "Foton och inspelningar",
+"archIndex": "Innehåll",
+"archExcerpt": "Från chatten",
+"archExcerptMore": "Visa resten av chatten ({n})",
+"archExcerptLess": "Visa mindre",
+"archLineHide": "Dölj för andra",
+"archLineShow": "Visa för alla",
+"archLineHidden": "dold",
+"agentNightly": "Dokumentera på natten",
+"agentNightlyHelp": "I stället för att dokumentera i samma stund som något skrivs går agenten igenom dagen efter midnatt och dokumenterar det som förtjänar det.",
+"timezoneLabel": "Tidszon för den här kretsen"
 }

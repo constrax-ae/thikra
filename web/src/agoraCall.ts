@@ -15,9 +15,13 @@ import { api } from './api';
 
 export const AGORA_ATTR = 'a=x-tamtim-agora:';
 
-let configured: Promise<boolean> | null = null;
-/** Does this server hand out Agora tokens (keys set)? Asked once per page. */
-export const agoraOn = () => (configured ??= api<{ configured: boolean }>('/calls/agora').then(r => !!r.configured).catch(() => { configured = null; return false; }));
+let configured: Promise<boolean> | null = null, askedAt = 0;
+/** Does this server hand out Agora tokens (keys set)? Asked again after a minute, so a page left open across the switch to
+ *  peer-to-peer calls stops offering Agora (a stale "yes" made its calls fail with 503 until a reload). */
+export const agoraOn = () => {
+  if (!configured || Date.now() - askedAt > 60_000) { askedAt = Date.now(); configured = api<{ configured: boolean }>('/calls/agora').then(r => !!r.configured).catch(() => { configured = null; return false; }); }
+  return configured;
+};
 
 /** A fresh call key: 16 random bytes as 32 hex characters. */
 export const newAgoraKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');

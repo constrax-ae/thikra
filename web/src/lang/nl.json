@@ -1869,5 +1869,21 @@
 "cat.retirement": "Pensioen",
 "cat.quran": "Koran uitgelezen",
 "cat.relocation": "Verhuizing",
-"inEvent": "Gebeurtenis"
+"inEvent": "Gebeurtenis",
+"archiveWithdraw": "Uit het archief halen",
+"archStorageFull": "De gebeurtenis is toegevoegd, maar sommige bestanden pasten niet meer in de archiefopslag.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Spraakbericht",
+"archMediaTitle.mixed": "Foto's en opnames",
+"archIndex": "Inhoud",
+"archExcerpt": "Uit de chat",
+"archExcerptMore": "De rest van de chat tonen ({n})",
+"archExcerptLess": "Minder tonen",
+"archLineHide": "Verbergen voor anderen",
+"archLineShow": "Aan iedereen tonen",
+"archLineHidden": "verborgen",
+"agentNightly": "'s Nachts documenteren",
+"agentNightlyHelp": "In plaats van te documenteren op het moment dat het geschreven wordt, bekijkt de agent de dag na middernacht en documenteert wat het waard is.",
+"timezoneLabel": "Tijdzone van deze kring"
 }

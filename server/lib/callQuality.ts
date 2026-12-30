@@ -33,7 +33,12 @@ export function saveCallReport(userId: number, b: Record<string, unknown>): bool
   const relayMax = Math.max(1, secs) * 64_000;
   run(`INSERT INTO call_quality (call_id, user_id, grp, platform, provider, path, proto, outcome, setup_ms, secs, rtt_ms, jitter_ms, loss_pct, relay_bytes, reconnects, reconnects_ok)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (call_id, user_id) DO NOTHING`,
+       ON CONFLICT (call_id, user_id) DO UPDATE SET   -- left a group call and joined again: the later stretch is added, not dropped
+         secs = MIN(86400, call_quality.secs + excluded.secs), relay_bytes = MIN(5529600000, call_quality.relay_bytes + excluded.relay_bytes),
+         reconnects = MIN(1000, call_quality.reconnects + excluded.reconnects), reconnects_ok = MIN(1000, call_quality.reconnects_ok + excluded.reconnects_ok),
+         path = CASE WHEN call_quality.path = 'none' THEN excluded.path ELSE call_quality.path END,
+         outcome = CASE WHEN call_quality.outcome = 'ok' THEN 'ok' ELSE excluded.outcome END
+       WHERE excluded.grp = 1   -- a one-to-one call is reported once; a repeat of it is not counted twice`,
     call, userId, b.group === true ? 1 : 0, platform, path === 'agora' ? 'agora' : callProvider(), path, pick(b.proto, ['udp', 'tcp', 'tls'] as const), outcome,
     int(b.setupMs, 600_000), secs, int(b.rttMs, 60_000), int(b.jitterMs, 60_000), num(b.lossPct, 100),
     int(b.relayBytes, relayMax) ?? 0, int(b.reconnects, 1000) ?? 0, int(b.reconnectsOk, 1000) ?? 0);

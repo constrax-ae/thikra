@@ -61,6 +61,7 @@ app.patch('/api/messages/:mid', async c => {
   if (!body) return c.json({ error: 'empty' }, 400);
   if (body.length > MAX_TEXT) return c.json({ error: 'too_long', max: MAX_TEXT }, 413);
   run("UPDATE messages SET body = ?, search_text = ?, edited_at = datetime('now') WHERE id = ?", body, searchable(body), m.id);
+  run('UPDATE archive_excerpt SET body = ? WHERE message_id = ?', body, m.id);   // the event's frozen copy follows the edit
   pruneMentions(m.id, body);
   pruneLinkCard(m.id, body);
   announceUpdate(m.circle_id, m.id);

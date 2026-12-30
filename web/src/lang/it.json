@@ -1869,5 +1869,21 @@
 "cat.retirement": "Pensione",
 "cat.quran": "Corano completato",
 "cat.relocation": "Trasloco",
-"inEvent": "Evento"
+"inEvent": "Evento",
+"archiveWithdraw": "Rimuovi dall'archivio",
+"archStorageFull": "L'evento è stato aggiunto, ma alcuni file non sono entrati nello spazio dell'archivio.",
+"archMediaTitle.image": "Foto",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Messaggio vocale",
+"archMediaTitle.mixed": "Foto e registrazioni",
+"archIndex": "Indice",
+"archExcerpt": "Dalla chat",
+"archExcerptMore": "Mostra il resto della chat ({n})",
+"archExcerptLess": "Mostra meno",
+"archLineHide": "Nascondi agli altri",
+"archLineShow": "Mostra a tutti",
+"archLineHidden": "nascosto",
+"agentNightly": "Documenta di notte",
+"agentNightlyHelp": "Invece di documentare nel momento in cui si scrive, l'agente rivede la giornata dopo mezzanotte e documenta ciò che lo merita.",
+"timezoneLabel": "Fuso orario di questa cerchia"
 }

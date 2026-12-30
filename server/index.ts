@@ -8,6 +8,7 @@ import { startOffsite } from './offsite.ts';
 import { checkQuotaAlerts } from './lib/capacity.ts';
 import { isFrozen, limited, markRead, membership } from './lib/helpers.ts';
 import { maintenanceNow, runBroadcasts } from './lib/announce.ts';
+import { runNightlyReviews } from './lib/nightly.ts';
 import { trackJob } from './lib/jobs.ts';
 import { attachCalls, callFrame } from './lib/calls.ts';
 import { briefTick } from './lib/briefs.ts';
@@ -107,6 +108,7 @@ export { setSmsProvider } from './lib/auth.ts';
 export { purgeDeletedCircles } from './lib/circles.ts';
 export { sendText, SYNC_PAGE, messagesSince, messagesChanged, messagesAfter } from './lib/moments.ts';
 export { releaseDueSealed } from './lib/sealed.ts';
+export { runNightlyReviews } from './lib/nightly.ts';
 
 // ---- static web app -----------------------------------------------------------
 
@@ -148,6 +150,10 @@ export function startServer(port: number, onListening?: (port: number) => void, 
   const brief = trackJob('agent.brief', 30 * 60_000, () => briefTick());
   setTimeout(brief, 3 * 60_000).unref();
   setInterval(brief, 30 * 60_000).unref();
+  // Circles set to "nightly" have their previous day counted and, when it is worth it, reviewed after their own midnight (checked every 15 minutes; a day is dealt with once).
+  const nightlyReview = trackJob('agent.nightly', 15 * 60_000, async () => { const r = await runNightlyReviews(); if (r.length) console.log(`[agent.nightly] ${r.length} circle(s) dealt with`); });
+  setTimeout(nightlyReview, 4 * 60_000).unref();
+  setInterval(nightlyReview, 15 * 60_000).unref();
   // The numbers the admin screen shows (daily rows, archive size per family, totals) are rebuilt in the background every hour, so opening it never scans the big tables.
   const rollups = trackJob('rollups', 3600_000, () => refreshAll());
   setTimeout(rollups, 20_000).unref();

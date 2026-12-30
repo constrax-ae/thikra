@@ -51,6 +51,9 @@ import { eventMemory } from './0049_event_memory.ts';
 import { memoryDecisions } from './0050_memory_decisions.ts';
 import { callQuality } from './0051_call_quality.ts';
 import { sealedConfirmations } from './0052_sealed_confirmations.ts';
+import { nightlyReview } from './0053_nightly_review.ts';
+import { archiveExcerpt } from './0054_archive_excerpt.ts';
+import { reviewTokens } from './0055_review_tokens.ts';
 
 /**
  * Numbered, ordered, applied once. Every schema change is a new entry here (a new file, a new number); an applied one is never edited.
@@ -111,6 +114,9 @@ export const MIGRATIONS: Migration[] = [
   { version: 50, name: 'memory_decisions', up: memoryDecisions },
   { version: 51, name: 'call_quality', up: callQuality },
   { version: 52, name: 'sealed_confirmations', up: sealedConfirmations },
+  { version: 53, name: 'nightly_review', up: nightlyReview },
+  { version: 54, name: 'archive_excerpt', up: archiveExcerpt },
+  { version: 55, name: 'review_tokens', up: reviewTokens },
 ];
 
 /** Bring a database to the latest version. Safe on a fresh file, on a database from before versioning (the baseline is idempotent), and when already current. Returns the versions applied now. */

@@ -1869,5 +1869,21 @@
 "cat.retirement": "Retraite",
 "cat.quran": "Coran terminé",
 "cat.relocation": "Déménagement",
-"inEvent": "Événement"
+"inEvent": "Événement",
+"archiveWithdraw": "Retirer de l'archive",
+"archStorageFull": "L'événement a été ajouté, mais certains fichiers n'ont pas tenu dans l'espace de l'archive.",
+"archMediaTitle.image": "Photo",
+"archMediaTitle.video": "Vidéo",
+"archMediaTitle.voice": "Message vocal",
+"archMediaTitle.mixed": "Photos et enregistrements",
+"archIndex": "Index",
+"archExcerpt": "Extrait de la discussion",
+"archExcerptMore": "Afficher le reste de la discussion ({n})",
+"archExcerptLess": "Afficher moins",
+"archLineHide": "Masquer aux autres",
+"archLineShow": "Afficher à tous",
+"archLineHidden": "masqué",
+"agentNightly": "Documenter la nuit",
+"agentNightlyHelp": "Au lieu de documenter au moment où c'est écrit, l'agent relit la journée après minuit et documente ce qui le mérite.",
+"timezoneLabel": "Fuseau horaire de ce cercle"
 }

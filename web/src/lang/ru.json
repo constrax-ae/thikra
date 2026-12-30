@@ -1869,5 +1869,21 @@
 "cat.retirement": "Выход на пенсию",
 "cat.quran": "Хатм Корана",
 "cat.relocation": "Переезд",
-"inEvent": "Событие"
+"inEvent": "Событие",
+"archiveWithdraw": "Убрать из архива",
+"archStorageFull": "Событие добавлено, но некоторые файлы не поместились в хранилище архива.",
+"archMediaTitle.image": "Фото",
+"archMediaTitle.video": "Видео",
+"archMediaTitle.voice": "Голосовое сообщение",
+"archMediaTitle.mixed": "Фото и записи",
+"archIndex": "Оглавление",
+"archExcerpt": "Из чата",
+"archExcerptMore": "Показать остальную часть чата ({n})",
+"archExcerptLess": "Свернуть",
+"archLineHide": "Скрыть от других",
+"archLineShow": "Показать всем",
+"archLineHidden": "скрыто",
+"agentNightly": "Документировать ночью",
+"agentNightlyHelp": "Вместо того чтобы документировать в момент написания, агент просматривает день после полуночи и документирует то, что этого заслуживает.",
+"timezoneLabel": "Часовой пояс этого круга"
 }

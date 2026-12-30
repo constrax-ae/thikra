@@ -1869,5 +1869,21 @@
 "cat.retirement": "ریٹائرمنٹ",
 "cat.quran": "ختمِ قرآن",
 "cat.relocation": "منتقلی",
-"inEvent": "تقریب"
+"inEvent": "تقریب",
+"archiveWithdraw": "آرکائیو سے ہٹائیں",
+"archStorageFull": "واقعہ شامل ہو گیا، لیکن کچھ فائلیں آرکائیو کی جگہ میں نہیں سما سکیں۔",
+"archMediaTitle.image": "تصویر",
+"archMediaTitle.video": "ویڈیو",
+"archMediaTitle.voice": "صوتی پیغام",
+"archMediaTitle.mixed": "تصاویر اور ریکارڈنگز",
+"archIndex": "فہرست",
+"archExcerpt": "گفتگو سے",
+"archExcerptMore": "باقی گفتگو دکھائیں ({n})",
+"archExcerptLess": "کم دکھائیں",
+"archLineHide": "دوسروں سے چھپائیں",
+"archLineShow": "سب کو دکھائیں",
+"archLineHidden": "چھپا ہوا",
+"agentNightly": "رات کو محفوظ کریں",
+"agentNightlyHelp": "لکھے جانے کے لمحے محفوظ کرنے کے بجائے، ایجنٹ آدھی رات کے بعد دن کا جائزہ لیتا ہے اور جو قابلِ ذکر ہو اسے محفوظ کرتا ہے۔",
+"timezoneLabel": "اس حلقے کا ٹائم زون"
 }

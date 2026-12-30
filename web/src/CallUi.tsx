@@ -74,7 +74,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const agoraJoin = useRef<Promise<AgoraSession | null> | null>(null);
   const agoraStop = useRef<AbortController | null>(null);   // stops a join that is still on its way when the call ends
   const viaAgora = useRef(false);
-  const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; guard?: ReturnType<typeof setTimeout>; ended?: ReturnType<typeof setTimeout> }>({});
+  const timers = useRef<{ tick?: ReturnType<typeof setInterval>; stats?: ReturnType<typeof setInterval>; statsFirst?: ReturnType<typeof setTimeout>; guard?: ReturnType<typeof setTimeout>; ended?: ReturnType<typeof setTimeout> }>({});
   // This side made the offer (it also makes the ICE-restart offers when the connection drops).
   const isCaller = useRef(false);
   // Reconnecting: whether it is under way, how many restarts were tried, and its timers (gives up after 20 s).
@@ -93,7 +93,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     sendReport();
     const r = reconn.current; clearTimeout(r.retry); clearTimeout(r.giveUp); clearTimeout(r.wait); reconn.current = { active: false, attempts: 0 };
     stopRing.current?.(); stopRing.current = null;
-    clearInterval(timers.current.tick); clearInterval(timers.current.stats); clearTimeout(timers.current.guard);
+    clearInterval(timers.current.tick); clearInterval(timers.current.stats); clearTimeout(timers.current.statsFirst); clearTimeout(timers.current.guard);
     dc.current = null;
     pc.current?.close(); pc.current = null;
     agora.current?.leave(); agora.current = null;
@@ -128,7 +128,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const u = uiRef.current;
     if (u.phase === 'idle') return;
     release();
-    put({ ...u, phase: 'ended', note, ok, rung: false });
+    put({ ...u, phase: 'ended', note, ok, rung: false, reconnecting: false });   // a call that ended while reconnecting says why it ended
     clearTimeout(timers.current.ended);
     timers.current.ended = setTimeout(() => { if (uiRef.current.phase === 'ended') put(IDLE); }, ok ? 2500 : 12_000);
   }, [release, put]);
@@ -187,7 +187,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       dc.current = ch;
     } catch { /* no data channels here */ }
     p.onicecandidate = e => { send({ t: 'call_ice', call, candidate: e.candidate ? e.candidate.toJSON() : null }); };
-    p.ontrack = e => { if (audio.current) { audio.current.srcObject = e.streams[0] ?? new MediaStream([e.track]); audio.current.play().catch(() => {}); } };
+    // Our own stream around the track: the sender's stream id (msid) can change on an ICE restart, and the browser then moves the
+    // track out of e.streams[0], which left the audio element playing an empty stream (silence after the second restart).
+    p.ontrack = e => { if (audio.current) { audio.current.srcObject = new MediaStream([e.track]); audio.current.play().catch(() => {}); } };
     p.onconnectionstatechange = () => {
       if (pc.current !== p || viaAgora.current) return;   // over Agora the voice does not depend on this connection (it only carries reactions)
       const st = p.connectionState, live = uiRef.current.phase === 'active';
@@ -211,13 +213,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const t0 = Date.now();
     timers.current.tick = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 1000);
     let mark: StatsMark | null = null;
-    if (!viaAgora.current) timers.current.stats = setInterval(async () => {
+    const readStats = async () => {
       try {
         const st = await pc.current!.getStats();
         const r = readQuality(st.values(), mark); mark = r.next; setQuality(gradeQuality(r));
-        rep.current.snap = readPath(st.values());
+        const snap = readPath(st.values()); if (snap.path !== 'none' || !rep.current.snap) rep.current.snap = snap;   // a reading after the line dropped keeps the path the call had
       } catch { /* the call may be closing */ }
-    }, 3000);
+    };
+    if (!viaAgora.current) {
+      timers.current.statsFirst = setTimeout(readStats, 500);   // the path is known at once, so even a very short call reports it
+      timers.current.stats = setInterval(readStats, 3000);
+    }
   }
   /** A connection that has not come up 25 s after the answer is given up on, with the reason shown. */
   /** Join this call's Agora channel with the microphone (sending only after publish). Its events only touch this call. */

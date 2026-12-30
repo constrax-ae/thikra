@@ -1869,5 +1869,21 @@
 "cat.retirement": "Emerytura",
 "cat.quran": "Ukończenie Koranu",
 "cat.relocation": "Przeprowadzka",
-"inEvent": "Wydarzenie"
+"inEvent": "Wydarzenie",
+"archiveWithdraw": "Usuń z archiwum",
+"archStorageFull": "Wydarzenie zostało dodane, ale niektóre pliki nie zmieściły się w miejscu archiwum.",
+"archMediaTitle.image": "Zdjęcie",
+"archMediaTitle.video": "Film",
+"archMediaTitle.voice": "Wiadomość głosowa",
+"archMediaTitle.mixed": "Zdjęcia i nagrania",
+"archIndex": "Spis treści",
+"archExcerpt": "Z czatu",
+"archExcerptMore": "Pokaż resztę czatu ({n})",
+"archExcerptLess": "Pokaż mniej",
+"archLineHide": "Ukryj przed innymi",
+"archLineShow": "Pokaż wszystkim",
+"archLineHidden": "ukryte",
+"agentNightly": "Dokumentuj nocą",
+"agentNightlyHelp": "Zamiast dokumentować w chwili napisania, agent przegląda dzień po północy i dokumentuje to, co na to zasługuje.",
+"timezoneLabel": "Strefa czasowa tego kręgu"
 }

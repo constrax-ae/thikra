@@ -79,11 +79,11 @@ test('full circle flow: agent off by default, notice on activation, archive, own
   const hala = (await call(`/api/circles/${id}/messages`, { cookie: member })).json.at(-1);
   assert.equal(hala.archiveStatus, 'none', 'small talk is stopped at the AI gate and stays ordinary chat');
   const manual = await call(`/api/messages/${hala.id}/archive`, { method: 'POST', cookie: member });
-  assert.equal(manual.json.archiveStatus, 'rejected', 'floor holds even for manual requests');
+  assert.equal(manual.json.archiveStatus, 'archived', 'a request by the author is never refused, however small the message');
 
   assert.equal((await call(`/api/archive/${archive[0].id}`, { method: 'DELETE', cookie: member })).res.status, 403);
   assert.equal((await call(`/api/archive/${archive[0].id}`, { method: 'DELETE', cookie: owner })).res.status, 200);
-  assert.equal((await call(`/api/circles/${id}/archive`, { cookie: owner })).json.length, 0);
+  assert.equal((await call(`/api/circles/${id}/archive`, { cookie: owner })).json.length, 1, 'only the entry the member asked for is left');
   assert.ok(sent.res.status === 201);
 });
 

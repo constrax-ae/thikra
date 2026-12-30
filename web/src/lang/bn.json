@@ -1869,5 +1869,21 @@
 "cat.retirement": "অবসর",
 "cat.quran": "কুরআন খতম",
 "cat.relocation": "স্থানান্তর",
-"inEvent": "ইভেন্ট"
+"inEvent": "ইভেন্ট",
+"archiveWithdraw": "আর্কাইভ থেকে সরান",
+"archStorageFull": "ঘটনাটি যোগ হয়েছে, তবে কিছু ফাইল আর্কাইভের জায়গায় আঁটেনি।",
+"archMediaTitle.image": "ছবি",
+"archMediaTitle.video": "ভিডিও",
+"archMediaTitle.voice": "ভয়েস নোট",
+"archMediaTitle.mixed": "ছবি ও রেকর্ডিং",
+"archIndex": "সূচি",
+"archExcerpt": "আলাপ থেকে",
+"archExcerptMore": "বাকি আলাপ দেখান ({n})",
+"archExcerptLess": "কম দেখান",
+"archLineHide": "অন্যদের থেকে লুকান",
+"archLineShow": "সবাইকে দেখান",
+"archLineHidden": "লুকানো",
+"agentNightly": "রাতে নথিভুক্ত করুন",
+"agentNightlyHelp": "লেখার মুহূর্তে নথিভুক্ত করার বদলে, এজেন্ট মধ্যরাতের পরে দিনটি পর্যালোচনা করে এবং যা যোগ্য তা নথিভুক্ত করে।",
+"timezoneLabel": "এই চক্রের সময় অঞ্চল"
 }

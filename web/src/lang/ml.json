@@ -1869,5 +1869,21 @@
 "cat.retirement": "വിരമിക്കൽ",
 "cat.quran": "ഖുർആൻ പൂർത്തീകരണം",
 "cat.relocation": "താമസം മാറ്റം",
-"inEvent": "പരിപാടി"
+"inEvent": "പരിപാടി",
+"archiveWithdraw": "ആർക്കൈവിൽ നിന്ന് നീക്കുക",
+"archStorageFull": "സംഭവം ചേർത്തു, പക്ഷേ ചില ഫയലുകൾ ആർക്കൈവ് സംഭരണത്തിൽ ഉൾക്കൊണ്ടില്ല.",
+"archMediaTitle.image": "ഫോട്ടോ",
+"archMediaTitle.video": "വീഡിയോ",
+"archMediaTitle.voice": "വോയ്സ് നോട്ട്",
+"archMediaTitle.mixed": "ഫോട്ടോകളും റെക്കോർഡിംഗുകളും",
+"archIndex": "ഉള്ളടക്കം",
+"archExcerpt": "ചാറ്റിൽ നിന്ന്",
+"archExcerptMore": "ബാക്കി ചാറ്റ് കാണിക്കുക ({n})",
+"archExcerptLess": "കുറച്ച് കാണിക്കുക",
+"archLineHide": "മറ്റുള്ളവരിൽ നിന്ന് മറയ്ക്കുക",
+"archLineShow": "എല്ലാവർക്കും കാണിക്കുക",
+"archLineHidden": "മറച്ചത്",
+"agentNightly": "രാത്രിയിൽ രേഖപ്പെടുത്തുക",
+"agentNightlyHelp": "എഴുതുന്ന നിമിഷം രേഖപ്പെടുത്തുന്നതിനു പകരം, അർദ്ധരാത്രിക്കു ശേഷം ഏജന്റ് ആ ദിവസം പരിശോധിച്ച് അർഹമായത് രേഖപ്പെടുത്തുന്നു.",
+"timezoneLabel": "ഈ വൃത്തത്തിന്റെ സമയമേഖല"
 }

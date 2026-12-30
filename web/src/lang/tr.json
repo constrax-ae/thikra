@@ -1869,5 +1869,21 @@
 "cat.retirement": "Emeklilik",
 "cat.quran": "Hatim",
 "cat.relocation": "Taşınma",
-"inEvent": "Etkinlik"
+"inEvent": "Etkinlik",
+"archiveWithdraw": "Arşivden kaldır",
+"archStorageFull": "Etkinlik eklendi, ancak bazı dosyalar arşiv alanına sığmadı.",
+"archMediaTitle.image": "Fotoğraf",
+"archMediaTitle.video": "Video",
+"archMediaTitle.voice": "Sesli mesaj",
+"archMediaTitle.mixed": "Fotoğraflar ve kayıtlar",
+"archIndex": "Dizin",
+"archExcerpt": "Sohbetten",
+"archExcerptMore": "Sohbetin kalanını göster ({n})",
+"archExcerptLess": "Daha az göster",
+"archLineHide": "Diğerlerinden gizle",
+"archLineShow": "Herkese göster",
+"archLineHidden": "gizli",
+"agentNightly": "Gece belgele",
+"agentNightlyHelp": "Yazıldığı anda belgelemek yerine asistan günü gece yarısından sonra gözden geçirir ve hak edeni belgeler.",
+"timezoneLabel": "Bu çemberin saat dilimi"
 }

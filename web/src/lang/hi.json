@@ -1869,5 +1869,21 @@
 "cat.retirement": "सेवानिवृत्ति",
 "cat.quran": "कुरान पूरा",
 "cat.relocation": "स्थानांतरण",
-"inEvent": "कार्यक्रम"
+"inEvent": "कार्यक्रम",
+"archiveWithdraw": "संग्रह से हटाएँ",
+"archStorageFull": "घटना जोड़ दी गई, लेकिन कुछ फ़ाइलें संग्रह की जगह में नहीं समा सकीं।",
+"archMediaTitle.image": "फ़ोटो",
+"archMediaTitle.video": "वीडियो",
+"archMediaTitle.voice": "वॉइस नोट",
+"archMediaTitle.mixed": "फ़ोटो और रिकॉर्डिंग",
+"archIndex": "सूची",
+"archExcerpt": "बातचीत से",
+"archExcerptMore": "बाकी बातचीत दिखाएँ ({n})",
+"archExcerptLess": "कम दिखाएँ",
+"archLineHide": "दूसरों से छिपाएँ",
+"archLineShow": "सबको दिखाएँ",
+"archLineHidden": "छिपा हुआ",
+"agentNightly": "रात में दर्ज करें",
+"agentNightlyHelp": "लिखे जाने के समय दर्ज करने के बजाय, एजेंट आधी रात के बाद दिन की समीक्षा करता है और जो दर्ज करने लायक हो उसे दर्ज करता है।",
+"timezoneLabel": "इस समूह का समय क्षेत्र"
 }

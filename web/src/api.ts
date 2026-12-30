@@ -51,7 +51,7 @@ export interface CircleSummary {
   lastKind: 'call' | 'text' | 'voice' | 'image' | 'video' | 'file' | 'deleted' | 'gif' | 'sticker' | 'contact' | 'location' | 'encrypted' | null; lastText: string; /** The newest message is an old encrypted one (encryption switched off since). */ lastEncrypted?: boolean; lastAt: string; lastAuthor: string | null; lastFromMe: boolean; /** The newest item is a call I missed: the list draws it red. */ lastCallMissed?: boolean;
 }
 export interface CircleDetail {
-  id: number; kind: Kind; name: string; sensitivity: 'strict' | 'medium' | 'lenient'; agentActive: number; role: string; ownerId: number;
+  id: number; kind: Kind; name: string; sensitivity: 'strict' | 'medium' | 'lenient'; agentActive: number; agentMode?: 'live' | 'nightly'; timezone?: string | null; role: string; ownerId: number;
   /** End-to-end encrypted: set once at creation, never changes. */
   encrypted?: boolean;
   /** A message request, or an invitation into this group, waiting for YOUR answer (see CircleSummary.request). */
@@ -87,6 +87,8 @@ export interface MessageHit {
 /** `skipped`: how many of your chats the server could not look inside — encrypted (ciphertext only) or locked by you. */
 export interface Across { results: MessageHit[]; skipped: number }
 export interface GalleryItem extends Attachment { messageId: number; seq: number; createdAt: string; author: string | null; entryId?: number | null; entryTitle?: string | null }
+/** One line of the frozen text excerpt of an event. `anchor`: the line that announced the event; `hidden`: its author or a manager hid it from the others. */
+export interface ExcerptLine { messageId: number; author: string; body: string; sentAt: string; anchor: boolean; hidden: boolean; mine: boolean }
 export interface ArchiveEntry {
   id: number; title: string; summary: string; category: string | null; eventDate: string; source: 'auto' | 'manual';
   kind: 'event' | 'funny' | 'debate' | 'conflict'; media?: Array<{ id: number; kind: 'image' | 'voice' | 'video' }>; status: 'open' | 'resolved' | 'faded' | null; pending: boolean; canAct: boolean; protected?: boolean;
