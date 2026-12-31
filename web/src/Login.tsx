@@ -236,6 +236,12 @@ export function Login({ onDone }: { onDone: () => void }) {
             </div>
             <div className="flex justify-center mt-6 lg:hidden"><LangPicker /></div>
             <MachineNote className="mt-3" />
+            {/* Staff sign in with an email and a password on the admin page. */}
+            <p className="mt-6 text-center">
+              <a href="#/admin" className="text-caption text-muted hover:text-ink inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 hover:bg-[var(--color-selected)] transition-colors duration-[var(--dur-instant)]">
+                <Icon name="key" className="w-3.5 h-3.5" />{t.admSignInLink}
+              </a>
+            </p>
           </div>
         </div>
       </section>

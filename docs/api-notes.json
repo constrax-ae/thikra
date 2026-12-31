@@ -1584,5 +1584,49 @@
    "payment_provider_error",
    "invalid_value"
   ]
+ },
+ "POST /api/auth/admin-login": {
+  "summary": "Staff sign-in by email and password (no WhatsApp code). One error, bad_login, for an unknown address, a wrong password or someone no longer staff; 5 misses lock the address for 15 minutes (login_locked). With a PIN on the account it answers needPin and a ticket for POST /api/auth/pin; otherwise it starts the session.",
+  "request": {
+   "email": "string",
+   "password": "string"
+  },
+  "response": {
+   "ok": "true",
+   "mustChange": "boolean: a new password is due (POST /api/admin/me/password)",
+   "needPin": "boolean, optional",
+   "ticket": "string, optional"
+  }
+ },
+ "POST /api/admin/me/password": {
+  "summary": "An email admin changes their own password; clears the 'new password due' state (password_change_required on every other admin route). Ends the person's other sessions.",
+  "request": {
+   "current": "string",
+   "next": "string: 10 to 200 characters"
+  },
+  "response": {
+   "ok": "true"
+  }
+ },
+ "POST /api/admin/staff/:id/reset-password": {
+  "summary": "Owner only: a new temporary password for an email admin, returned once; a new password is due at the next sign-in and every session of theirs ends.",
+  "response": {
+   "ok": "true",
+   "tempPassword": "string: 16 characters, shown once"
+  }
+ },
+ "POST /api/admin/staff": {
+  "summary": "Owner only: add an admin by phone ({phone, role}; the number must have an account) or by email ({email, name, role}). A new address gets a staff account and a temporary password returned once; a known address only gets the role.",
+  "request": {
+   "phone": "string, or",
+   "email": "string",
+   "name": "string (email, new address)",
+   "role": "owner | moderator | support"
+  },
+  "response": {
+   "ok": "true",
+   "id": "number",
+   "tempPassword": "string, only for a new (or re-enabled) email login"
+  }
  }
 }

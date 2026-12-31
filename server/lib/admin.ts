@@ -4,6 +4,7 @@ import { all, one, run, type Row } from '../db.ts';
 import { callerIp } from './auth.ts';
 import { getCookie } from 'hono/cookie';
 import { closeUserSockets } from './sockets.ts';
+import { isPlaceholderPhone, maskEmail, mustChange } from './staffLogin.ts';
 
 // ---- platform admin -----------------------------------------------------------
 
@@ -24,15 +25,16 @@ export const can = (u: Row, perm: Perm) => { const r = roleOf(u); return !!r && 
 const adminIps = () => (process.env.THIKRA_ADMIN_IPS ?? '').split(',').map(x => x.trim()).filter(Boolean);
 const adminNeedsPin = () => process.env.THIKRA_ADMIN_REQUIRE_PIN === '1' || (PROD && process.env.THIKRA_ADMIN_REQUIRE_PIN !== '0');
 
+/** Is the caller on the staff address list (when there is one)? */
+export const adminIpOk = (c: Context<Env>) => { const ips = adminIps(); if (!ips.length) return true; const ip = callerIp(c); return !!ip && ips.includes(ip); };
+
 /** `requireAdmin('reports.act')`: the signed-in person must be staff whose role includes the permission. */
 export const requireAdmin = (perm: Perm, opts: { stepUp?: boolean } = {}) => async (c: Context<Env>, next: () => Promise<void>) => {
   const u = c.get('user');
   if (!can(u, perm)) return c.json({ error: 'forbidden' }, 403);
-  const ips = adminIps();
-  if (ips.length) {
-    const ip = callerIp(c);
-    if (!ip || !ips.includes(ip)) return c.json({ error: 'forbidden' }, 403);
-  }
+  if (!adminIpOk(c)) return c.json({ error: 'forbidden' }, 403);
+  // A first (or reset) password must be replaced before anything else: password, then PIN, then the authenticator code.
+  if (mustChange(u.id)) return c.json({ error: 'password_change_required' }, 403);
   if (adminNeedsPin() && !u.has_pin) return c.json({ error: 'admin_requires_pin' }, 403);
   // An authenticator code (TOTP): once a staff member switched it on, admin actions need a code verified in the last 30 minutes on THIS session.
   // The security routes themselves (to verify, to switch it on) are exempt, otherwise nobody could ever get in.
@@ -50,12 +52,15 @@ export const requireAdmin = (perm: Perm, opts: { stepUp?: boolean } = {}) => asy
 
 /** Every staff action is written here, append-only (the table refuses updates and deletes). `detail` never holds message text or a full phone number. */
 export function audit(c: Context<Env>, action: string, target?: { type: string; id: string | number }, detail?: Record<string, unknown>) {
-  const u = c.get('user');
+  auditAs(c.get('user'), action, target, detail);
+}
+/** The same, for a step taken before there is a signed-in user on the request (an email sign-in). */
+export function auditAs(u: Row, action: string, target?: { type: string; id: string | number }, detail?: Record<string, unknown>) {
   run('INSERT INTO admin_audit (actor_id, actor_role, action, target_type, target_id, detail) VALUES (?, ?, ?, ?, ?, ?)',
     u.id, roleOf(u), action, target?.type ?? null, target ? String(target.id) : null, detail ? JSON.stringify(detail) : null);
 }
 
-export const maskPhone = (p: string) => (p.length > 4 ? '•'.repeat(Math.max(3, p.length - 4)) + p.slice(-4) : p);
+export const maskPhone = (p: string) => (isPlaceholderPhone(p) ? '' : p.length > 4 ? '•'.repeat(Math.max(3, p.length - 4)) + p.slice(-4) : p);
 export const phoneHash = (p: string) => sha(`ban:${p}`);
 export const isBanned = (phone: string) => !!one('SELECT 1 FROM banned_phones WHERE phone_hash = ?', phoneHash(phone));
 
@@ -72,7 +77,10 @@ export function suspension(userId: number): { reason: string | null; until: stri
 
 // Ending every session (suspend, ban, sign out everywhere) also stops notifications to this person's devices.
 export const endSessions = (userId: number) => { run('DELETE FROM sessions WHERE user_id = ?', userId); run('DELETE FROM push_subscriptions WHERE user_id = ?', userId); closeUserSockets(userId); };
-export const staff = () => all("SELECT id, name, phone, admin_role AS role, pin_hash IS NOT NULL AS hasPin FROM users WHERE admin_role IS NOT NULL ORDER BY id").map(u => ({ id: u.id, name: u.name, phone: maskPhone(String(u.phone)), role: u.role, hasPin: !!u.hasPin }));
+/** The team. An email login shows its address masked ("i**@tamtim.com") and `signIn` says how the person gets in. */
+export const staff = () => all(`SELECT u.id, u.name, u.phone, u.admin_role AS role, u.pin_hash IS NOT NULL AS hasPin, l.email FROM users u
+    LEFT JOIN staff_logins l ON l.user_id = u.id AND l.disabled_at IS NULL WHERE u.admin_role IS NOT NULL ORDER BY u.id`)
+  .map(u => ({ id: u.id, name: u.name, phone: maskPhone(String(u.phone)), email: u.email ? maskEmail(String(u.email)) : null, signIn: u.email ? 'email' as const : 'phone' as const, role: u.role, hasPin: !!u.hasPin }));
 
 /** Private staff notes on a person or a family (never shown to them), newest first. */
 export const notesOf = (type: 'user' | 'circle', id: number) =>

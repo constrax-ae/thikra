@@ -191,6 +191,62 @@
     }
    }
   },
+  "/api/auth/admin-login": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Staff sign-in by email and password (no WhatsApp code). One error, bad_login, for an unknown address, a wrong password or someone no longer staff; 5 misses lock the address for 15 minutes (login_locked). With a PIN on the account it answers needPin and a ticket for POST /api/auth/pin; otherwise it starts the session.",
+    "parameters": [],
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "email": {
+          "type": "string",
+          "description": "string"
+         },
+         "password": {
+          "type": "string",
+          "description": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "description": "true"
+          },
+          "mustChange": {
+           "description": "boolean: a new password is due (POST /api/admin/me/password)"
+          },
+          "needPin": {
+           "description": "boolean, optional"
+          },
+          "ticket": {
+           "description": "string, optional"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/auth/pin": {
    "post": {
     "tags": [
@@ -11872,12 +11928,57 @@
     "tags": [
      "admin"
     ],
-    "summary": "POST /api/admin/staff",
+    "summary": "Owner only: add an admin by phone ({phone, role}; the number must have an account) or by email ({email, name, role}). A new address gets a staff account and a temporary password returned once; a known address only gets the role.",
     "description": "Platform administrators only.",
     "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "phone": {
+          "description": "string, or"
+         },
+         "email": {
+          "type": "string",
+          "description": "string"
+         },
+         "name": {
+          "type": "string",
+          "description": "string (email, new address)"
+         },
+         "role": {
+          "description": "owner | moderator | support"
+         }
+        }
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
-      "description": "OK"
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "description": "true"
+          },
+          "id": {
+           "type": "number",
+           "description": "number"
+          },
+          "tempPassword": {
+           "description": "string, only for a new (or re-enabled) email login"
+          }
+         }
+        }
+       }
+      }
      },
      "401": {
       "description": "Not signed in",
@@ -11959,6 +12060,121 @@
           "error": {
            "type": "string",
            "description": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/staff/{id}/reset-password": {
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Owner only: a new temporary password for an email admin, returned once; a new password is due at the next sign-in and every session of theirs ends.",
+    "description": "Platform administrators only.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "description": "true"
+          },
+          "tempPassword": {
+           "description": "string: 16 characters, shown once"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/me/password": {
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "An email admin changes their own password; clears the 'new password due' state (password_change_required on every other admin route). Ends the person's other sessions.",
+    "description": "Platform administrators only.",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "current": {
+          "type": "string",
+          "description": "string"
+         },
+         "next": {
+          "description": "string: 10 to 200 characters"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "description": "true"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
           }
          }
         }
@@ -13750,6 +13966,36 @@
      "admin"
     ],
     "summary": "GET /api/admin/payments",
+    "description": "Platform administrators only.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "401": {
+      "description": "Not signed in",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "error": {
+           "description": "string: \"unauthorized\""
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/earnings": {
+   "get": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "GET /api/admin/earnings",
     "description": "Platform administrators only.",
     "parameters": [],
     "responses": {

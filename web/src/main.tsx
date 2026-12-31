@@ -44,6 +44,7 @@ const You = lazy(() => import('./You').then(m => ({ default: m.You })));
 const Memory = lazy(() => import('./Memory').then(m => ({ default: m.Memory })));
 const Plans = lazy(() => import('./Plans').then(m => ({ default: m.Plans })));
 const Admin = lazy(() => import('./Admin').then(m => ({ default: m.Admin })));
+const AdminSignIn = lazy(() => import('./AdminSignIn').then(m => ({ default: m.AdminSignIn })));
 const SealedPage = lazy(() => import('./Sealed').then(m => ({ default: m.SealedPage })));
 const Updates = lazy(() => import('./Status').then(m => ({ default: m.Updates })));
 const StatusWelcome = lazy(() => import('./Status').then(m => ({ default: m.StatusWelcome })));
@@ -164,7 +165,8 @@ function App() {
   const [findOpen, setFindOpen] = useState(false);
 
   if (me === undefined) return null;
-  if (me === null) return <Suspense fallback={null}><Login onDone={loadMe} /></Suspense>;
+  // Signed out at #/admin: staff sign in with an email and a password there (no WhatsApp code). Everyone else gets the phone sign-in.
+  if (me === null) return <Suspense fallback={null}>{route.name === 'admin' ? <AdminSignIn onDone={loadMe} /> : <Login onDone={loadMe} />}</Suspense>;
   if (route.name === 'join') return <JoinByLink code={route.code} onDone={id => go(id ? `/circle/${id}` : '/')} />;
 
   async function logout() { forgetSavedList(); clearChatCache(); stopE2ee(); endSending(); stopWatching(); deviceLock.clear(); await dropPush(); await api('/auth/logout', { method: 'POST', body: {} }); setMe(null); go('/'); }

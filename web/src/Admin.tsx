@@ -9,6 +9,7 @@ import { Dialog } from './Dialog';
 import { TableSkeleton, Badge, Toggle, Skeleton, Spinner } from './States';
 import { PageHead, Panel, Stat, Empty, Hint, Status, PinSetup, CodeGate, Initial, SearchBar, Facts } from './AdminUi';
 import { Picker } from './Picker';
+import { NewPassword, TempPasswordBox, adminErrText } from './AdminSignIn';
 import { excerpt } from '../../core/excerpt.ts';
 
 interface Stats { users: number; circles: number; activeCircles: number; messages: number; archived: number; byCategory: Array<{ category: string; n: number }> }
@@ -16,6 +17,61 @@ interface Lat { n: number; p50: number | null; p95: number | null }
 interface Health { uptimeSeconds: number; gauges: { connections: number }; latency: Record<string, Lat> }
 interface Backup { id: string; createdAt: string; dbBytes: number; counts: { messages: number }; files: number }
 interface AdminCircle { id: number; name: string; sensitivity: string; agentActive: number; members: number; archived: number }
+
+interface Money { currency: string; amount: number; count: number }
+interface EarningsData { mode: 'test' | 'live'; total: Money[]; thisMonth: Money[]; last30: Money[]; today: Money[]; refunded: Money[]; monthly: Array<Money & { month: string }>; byPlan: Array<Money & { plan: string }>; apple: { active: number; monthlyAtListPrice: number; currency: string }; paidFamilies: number }
+/** Total earnings for the super admin: Stripe card / Google Pay payments by currency, a 12-month bar strip, and Apple's subscriptions counted. */
+function Earnings() {
+  const { t, lang } = useI18n();
+  const [d, setD] = useState<EarningsData>();
+  useEffect(() => { api<EarningsData>('/admin/earnings').then(setD).catch(() => {}); }, []);
+  const money = (rows: Money[] | undefined) => !rows?.length ? '0' : rows.map(r => new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: r.currency }).format(r.amount)).join(' · ');
+  const count = (rows: Money[] | undefined) => (rows ?? []).reduce((n, r) => n + r.count, 0);
+  if (!d) return <div className="grid grid-cols-2 md:grid-cols-4 gap-3" aria-hidden>{Array.from({ length: 4 }, (_, i) => <div key={i} className="card px-4 py-3.5 space-y-3"><Skeleton className="h-3 w-20" /><Skeleton className="h-6 w-24" /></div>)}</div>;
+  const main = d.monthly.length ? d.monthly[0].currency : 'USD';
+  const months = Array.from({ length: 12 }, (_, i) => { const x = new Date(); x.setUTCDate(1); x.setUTCMonth(x.getUTCMonth() - 11 + i); return x.toISOString().slice(0, 7); });
+  const per = months.map(m => d.monthly.filter(r => r.month === m && r.currency === main).reduce((n, r) => n + r.amount, 0));
+  const top = Math.max(...per, 0);
+  const fmt = (n: number) => new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: main, maximumFractionDigits: 0 }).format(n);
+  return (
+    <Panel title={t.admEarnTitle} note={t.admEarnNote}>
+      {d.mode === 'test' && <p role="status" className="mb-3 text-body rounded-xl px-3 py-2 bg-warn-soft text-warn">{t.admEarnTest}</p>}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Stat label={t.admEarnTotal} value={<span dir="ltr">{money(d.total)}</span>} icon="star" tone="good" hint={`${count(d.total)} ${t.admEarnPayments}`} />
+        <Stat label={t.admEarnMonth} value={<span dir="ltr">{money(d.thisMonth)}</span>} hint={`${count(d.thisMonth)} ${t.admEarnPayments}`} />
+        <Stat label={t.admEarn30} value={<span dir="ltr">{money(d.last30)}</span>} hint={`${t.admEarnToday}: ${money(d.today)}`} />
+        <Stat label={t.admEarnFamilies} value={d.paidFamilies.toLocaleString(intlLocale(lang))} icon="group" hint={count(d.refunded) ? `${t.admEarnRefunded}: ${money(d.refunded)}` : undefined} />
+      </div>
+      <div className="mt-5">
+        <p className="text-caption text-ink-3 mb-2">{t.admEarnByMonth}</p>
+        {top === 0 ? <Empty>{t.admEarnNone}</Empty> : (
+          <div className="flex items-end gap-1.5 h-32" dir="ltr" role="img" aria-label={t.admEarnByMonth}>
+            {months.map((m, i) => (
+              <div key={m} className="flex-1 flex flex-col items-center gap-1 min-w-0" title={`${m}: ${fmt(per[i])}`}>
+                <span className="text-[10px] text-ink-3 tabular-nums">{per[i] ? fmt(per[i]) : ''}</span>
+                <div className="w-full rounded-t-md bg-green/80" style={{ height: `${top ? Math.max(per[i] / top * 88, per[i] ? 4 : 1) : 1}px` }} />
+                <span className="text-[10px] text-ink-3">{new Date(`${m}-01T00:00:00Z`).toLocaleDateString(intlLocale(lang), { month: 'short', timeZone: 'UTC' })}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="mt-5 grid md:grid-cols-2 gap-3">
+        <div className="card px-4 py-3">
+          <p className="text-caption text-ink-3 mb-1.5">{t.admEarnByPlan}</p>
+          {d.byPlan.length === 0 ? <p className="text-body text-ink-3">{t.admEarnNone}</p> : d.byPlan.map(r => (
+            <p key={r.plan + r.currency} className="text-body flex justify-between gap-3"><span className="capitalize">{r.plan || '–'}</span><span dir="ltr" className="tabular-nums">{money([r])} · {r.count}</span></p>
+          ))}
+        </div>
+        <div className="card px-4 py-3">
+          <p className="text-caption text-ink-3 mb-1.5">{t.admEarnApple}</p>
+          <p className="text-body"><b className="tabular-nums">{d.apple.active.toLocaleString(intlLocale(lang))}</b> · <span dir="ltr">{new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: d.apple.currency }).format(d.apple.monthlyAtListPrice)}</span> {t.admEarnPerMonth}</p>
+          <p className="text-caption text-ink-3 mt-1">{t.admEarnAppleNote}</p>
+        </div>
+      </div>
+    </Panel>
+  );
+}
 
 function Overview({ role }: { role: Role }) {
   const { t, lang } = useI18n();
@@ -52,6 +108,7 @@ function Overview({ role }: { role: Role }) {
         {tiles.map(([label, n, icon], i) => <Stat key={label} label={label} value={num(n)} icon={icon} tone={i === 0 ? 'good' : 'plain'} />)}
       </div>
       <Hint>{t.adminNote}</Hint>
+      {role === 'owner' && <Earnings />}
       {health && (
         <Panel title={t.healthTitle} note={t.healthNote}>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
@@ -436,59 +493,99 @@ function AuditTab() {
   );
 }
 
-type StaffRow = { id: number; name: string; phone: string; role: Role; hasPin: boolean };
-/** The admin team. A super admin (owner) adds someone by the phone number they signed in with, changes their role, or removes them. */
+type StaffRow = { id: number; name: string; phone: string; email?: string | null; signIn?: 'email' | 'phone'; role: Role; hasPin: boolean };
+/** The admin team. A super admin (owner) adds someone by an email address (a staff account with a temporary password) or by the
+ *  phone number they signed in with, changes their role, resets an email login's password, or removes them. */
 function StaffTab({ role }: { role: Role }) {
   const { t } = useI18n();
-  const fail = useFail();
   const boss = role === 'owner';
   const [list, setList] = useState<StaffRow[] | null>(null);
   const [meId, setMeId] = useState(0);
+  const [by, setBy] = useState<'email' | 'phone'>('email');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
   const [newRole, setNewRole] = useState<Role>('moderator');
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<StaffRow | null>(null);
+  const [resetting, setResetting] = useState<StaffRow | null>(null);
+  // A temporary password, shown once: in the add form, or under the row it was reset for.
+  const [temp, setTemp] = useState<{ password: string; name: string; rowId?: number } | null>(null);
   const load = () => api<StaffRow[]>('/admin/staff').then(setList).catch(() => setList(l => l ?? []));
   useEffect(() => { load(); api<Me>('/me').then(m => setMeId(m.id)).catch(() => {}); }, []);
+  const fail = (err: unknown) => (err instanceof ApiError && err.code === 'no_account' ? t.admNoAccount : adminErrText(t, err));
   async function add(e: React.FormEvent) {
     e.preventDefault(); if (busy) return;
-    setBusy(true); setMsg(null);
-    try { await api('/admin/staff', { body: { phone: phone.trim(), role: newRole } }); setPhone(''); setMsg({ text: t.admStaffAdded, ok: true }); load(); }
-    catch (err) { setMsg({ text: err instanceof ApiError && err.code === 'no_account' ? t.admNoAccount : fail(err), ok: false }); }
+    setBusy(true); setMsg(null); setTemp(null);
+    try {
+      if (by === 'email') {
+        const r = await api<{ ok: true; id: number; tempPassword?: string }>('/admin/staff', { body: { email: email.trim(), name: name.trim(), role: newRole } });
+        if (r.tempPassword) setTemp({ password: r.tempPassword, name: name.trim() || email.trim() });
+        setMsg({ text: r.tempPassword ? t.admEmailAdded : t.admStaffAdded, ok: true });
+        setEmail(''); setName('');
+      } else {
+        await api('/admin/staff', { body: { phone: phone.trim(), role: newRole } }); setPhone(''); setMsg({ text: t.admStaffAdded, ok: true });
+      }
+      load();
+    } catch (err) { setMsg({ text: fail(err), ok: false }); }
     finally { setBusy(false); }
   }
   async function setRole(s: StaffRow, r: Role | null) {
     setMsg(null);
     try { await api(`/admin/users/${s.id}/role`, { body: { role: r } }); setRemoving(null); load(); } catch (err) { setMsg({ text: fail(err), ok: false }); }
   }
+  async function resetPassword(s: StaffRow) {
+    setMsg(null);
+    try { const r = await api<{ tempPassword: string }>(`/admin/staff/${s.id}/reset-password`, { body: {} }); setResetting(null); setTemp({ password: r.tempPassword, name: s.name, rowId: s.id }); }
+    catch (err) { setResetting(null); setMsg({ text: fail(err), ok: false }); }
+  }
   const roles: Role[] = ['owner', 'moderator', 'support'];
   const roleOptions = roles.map(r => ({ value: r, label: t.admRoles[r] }));
   const tone = (r: Role) => (r === 'owner' ? 'good' : r === 'moderator' ? 'warn' : 'neutral') as 'good' | 'warn' | 'neutral';
   const sorted = list && [...list].sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || roles.indexOf(a.role) - roles.indexOf(b.role) || a.name.localeCompare(b.name));
+  const ready = by === 'email' ? !!email.trim() && !!name.trim() : !!phone.trim();
+  const field = (label: string, icon: IconName, input: React.ReactNode) => (
+    <label className="block space-y-1.5 min-w-0">
+      <span className="block text-preview font-medium text-ink">{label}</span>
+      <span className="relative block">
+        <Icon name={icon} className="w-4.5 h-4.5 text-muted absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+        {input}
+      </span>
+    </label>
+  );
   return (
     <section className="space-y-5">
       <Hint>{t.admStaffNote}</Hint>
       {boss && (
-        <Panel title={t.admAddStaff} note={t.admStaffHint}>
-          <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto] sm:items-end" onSubmit={add}>
-            <label className="block space-y-1.5 min-w-0">
-              <span className="block text-preview font-medium text-ink">{t.admStaffPhone}</span>
-              <span className="relative block">
-                <Icon name="phone" className="w-4.5 h-4.5 text-muted absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-                <input className="field !ps-10" dir="ltr" inputMode="tel" autoComplete="off" placeholder="+9665…" value={phone} onChange={e => { setPhone(e.target.value); setMsg(null); }} required />
-              </span>
-            </label>
+        <Panel title={t.admAddStaff} note={by === 'email' ? t.admStaffEmailHint : t.admStaffHint}>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-preview font-medium text-ink">{t.admAddBy}</span>
+            <div role="radiogroup" aria-label={t.admAddBy} className="inline-flex rounded-full border border-line p-0.5 text-preview">
+              {([['email', t.admByEmail, 'envelope'], ['phone', t.admByPhone, 'phone']] as const).map(([k, label, ic]) => (
+                <button key={k} type="button" role="radio" aria-checked={by === k} onClick={() => { setBy(k); setMsg(null); setTemp(null); }}
+                  className={`px-3.5 py-1.5 rounded-full inline-flex items-center gap-1.5 transition-colors duration-[var(--dur-instant)] ${by === k ? 'bg-green text-white font-semibold' : 'text-muted hover:text-ink'}`}>
+                  <Icon name={ic} className="w-4 h-4" />{label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <form key={by} className={`grid gap-3 sm:items-end animate-fade-in ${by === 'email' ? 'sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_11rem_auto]' : 'sm:grid-cols-[minmax(0,1fr)_12rem_auto]'}`} onSubmit={add}>
+            {by === 'email' ? (<>
+              {field(t.admStaffName, 'you', <input className="field !ps-10" autoComplete="off" maxLength={60} value={name} onChange={e => { setName(e.target.value); setMsg(null); }} required />)}
+              {field(t.admStaffEmail, 'envelope', <input className="field !ps-10" dir="ltr" type="email" inputMode="email" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="name@tamtim.com" maxLength={254} value={email} onChange={e => { setEmail(e.target.value); setMsg(null); }} required />)}
+            </>) : field(t.admStaffPhone, 'phone', <input className="field !ps-10" dir="ltr" inputMode="tel" autoComplete="off" placeholder="+9665…" value={phone} onChange={e => { setPhone(e.target.value); setMsg(null); }} required />)}
             <div className="space-y-1.5 min-w-0">
               <span className="block text-preview font-medium text-ink">{t.admRole}</span>
               <Picker label={t.admRole} value={newRole} onChange={v => setNewRole(v as Role)} options={roleOptions} />
             </div>
-            <button className="btn !py-[0.7rem] px-5" disabled={busy || !phone.trim()} aria-busy={busy || undefined}>
+            <button className="btn !py-[0.7rem] px-5" disabled={busy || !ready} aria-busy={busy || undefined}>
               <span className="inline-flex items-center justify-center gap-2">{busy ? <Spinner /> : <Icon name="user-plus" className="w-4.5 h-4.5" />}{t.admAdd}</span>
             </button>
           </form>
           <p className="text-caption text-muted">{t.admRoles[newRole]}: {t.admRoleNotes[newRole]}</p>
           {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-body flex items-center gap-1.5 ${msg.ok ? 'text-green' : 'text-danger'}`}><Icon name={msg.ok ? 'check' : 'alert'} className="w-4 h-4 shrink-0" />{msg.text}</p>}
+          {temp && temp.rowId === undefined && <TempPasswordBox password={temp.password} name={temp.name} onClose={() => setTemp(null)} />}
         </Panel>
       )}
       {!boss && msg && <p role="alert" className="text-body text-danger">{msg.text}</p>}
@@ -498,6 +595,8 @@ function StaffTab({ role }: { role: Role }) {
             {sorted.map(s => {
               const me = s.id === meId;
               const asking = removing?.id === s.id;
+              const askingReset = resetting?.id === s.id;
+              const byEmail = s.signIn === 'email';
               return (
                 <li key={s.id} className={`px-4 sm:px-5 py-3.5 transition-colors duration-[var(--dur-instant)] ${asking ? 'bg-danger-soft/60' : ''}`}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -508,7 +607,10 @@ function StaffTab({ role }: { role: Role }) {
                         {me && <Badge tone="info">{t.admYou}</Badge>}
                       </span>
                       <span className="flex flex-wrap items-center gap-x-2 text-preview text-muted">
-                        <span dir="ltr">{s.phone}</span>
+                        <span className="inline-flex items-center gap-1" title={byEmail ? t.admSignsInEmail : t.admSignsInPhone}>
+                          <Icon name={byEmail ? 'envelope' : 'phone'} className="w-3.5 h-3.5" /><span className="sr-only">{byEmail ? t.admSignsInEmail : t.admSignsInPhone}: </span>
+                          <span dir="ltr">{byEmail ? s.email : s.phone}</span>
+                        </span>
                         <span aria-hidden>·</span>
                         {s.hasPin
                           ? <span className="inline-flex items-center gap-1 text-green"><Icon name="lock" className="w-3.5 h-3.5" />{t.admStaffPinOk}</span>
@@ -518,14 +620,28 @@ function StaffTab({ role }: { role: Role }) {
                     {boss && !me ? (
                       <span className="flex items-center gap-2 ms-auto">
                         <Picker className="!w-40" align="end" label={`${t.admRole}: ${s.name}`} value={s.role} onChange={v => setRole(s, v as Role)} options={roleOptions} />
+                        {byEmail && !askingReset && !asking && (
+                          <button type="button" className="btn btn-ghost !py-2 !px-3" aria-label={`${t.admResetPw}: ${s.name}`} title={t.admResetPw} onClick={() => { setResetting(s); setRemoving(null); }}>
+                            <span className="inline-flex items-center gap-1.5"><Icon name="key" className="w-4 h-4" /><span className="hidden lg:inline">{t.admResetPw}</span></span>
+                          </button>
+                        )}
                         {!asking && (
-                          <button type="button" className="btn btn-ghost !py-2 !px-3 !text-danger" aria-label={`${t.admRemoveStaff}: ${s.name}`} onClick={() => setRemoving(s)}>
+                          <button type="button" className="btn btn-ghost !py-2 !px-3 !text-danger" aria-label={`${t.admRemoveStaff}: ${s.name}`} onClick={() => { setRemoving(s); setResetting(null); }}>
                             <span className="inline-flex items-center gap-1.5"><Icon name="trash" className="w-4 h-4" /><span className="hidden lg:inline">{t.admRemoveStaff}</span></span>
                           </button>
                         )}
                       </span>
                     ) : <span className="ms-auto"><Badge tone={tone(s.role)}>{t.admRoles[s.role]}</Badge></span>}
                   </div>
+                  {askingReset && (
+                    <div role="alertdialog" aria-label={t.admResetPw} className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card px-3 py-2.5 animate-fade-in">
+                      <Icon name="key" className="w-4.5 h-4.5 text-gold-dark shrink-0" />
+                      <span className="flex-1 min-w-[12rem] text-body text-ink">{t.admResetPwQ.replace('{name}', s.name)}</span>
+                      <button type="button" className="btn btn-ghost !py-1.5" onClick={() => setResetting(null)}>{t.cancel}</button>
+                      <button type="button" className="btn !py-1.5" autoFocus onClick={() => resetPassword(s)}>{t.admResetPw}</button>
+                    </div>
+                  )}
+                  {temp?.rowId === s.id && <div className="mt-3"><TempPasswordBox password={temp.password} name={temp.name} onClose={() => setTemp(null)} /></div>}
                   {asking && (
                     <div role="alertdialog" aria-label={t.admRemoveStaff} className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-danger/30 bg-card px-3 py-2.5 animate-fade-in">
                       <Icon name="alert" className="w-4.5 h-4.5 text-danger shrink-0" />
@@ -1207,11 +1323,13 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
   const [openCases, setOpenCases] = useState(0);
   // '' = open; 'check' while the first probe is out (so no section fires requests that a lock would refuse);
   // 'pin' = this account has no PIN yet; 'totp' = the authenticator code for this session; 'setup' = turn the authenticator on.
-  const [lock, setLock] = useState<'' | 'check' | 'pin' | 'totp' | 'setup'>('check');
+  const [lock, setLock] = useState<'' | 'check' | 'password' | 'pin' | 'totp' | 'setup'>('check');
+  const [byEmail, setByEmail] = useState(false);   // an email admin: the steps start with "a new password"
   const [opened, setOpened] = useState(0);   // bumps each time the panel unlocks, so counts that failed behind the lock load again
   const probe = () => api('/admin/stats').then(() => { setLock(''); setOpened(n => n + 1); }).catch(e => {
     const code = e instanceof ApiError ? e.code : '';
-    setLock(code === 'admin_requires_pin' ? 'pin' : code === 'admin_totp_required' ? 'totp' : code === 'admin_requires_totp' ? 'setup' : '');
+    if (code === 'password_change_required') setByEmail(true);
+    setLock(code === 'password_change_required' ? 'password' : code === 'admin_requires_pin' ? 'pin' : code === 'admin_totp_required' ? 'totp' : code === 'admin_requires_totp' ? 'setup' : '');
   });
   const [focusFamily, setFocusFamily] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1226,7 +1344,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
     window.addEventListener('thikra:support', count);   // a reply or a close in the Support section changes the count at once
     return () => window.removeEventListener('thikra:support', count);
   }, [tab, lock, opened]);
-  useEffect(() => { api<Me>('/me').then(m => { const r = ((m as Me & { admin_role?: Role | null }).admin_role as Role) ?? (m.is_admin ? 'owner' : null); setRole(r); if (r && r !== 'support') setTab('agent'); }).catch(() => setRole(null)); }, []);
+  useEffect(() => { api<Me>('/me').then(m => { const r = ((m as Me & { admin_role?: Role | null }).admin_role as Role) ?? (m.is_admin ? 'owner' : null); setRole(r);  }).catch(() => setRole(null)); }, []);
   if (!role) return null;
   const back = onBack && (
     <button type="button" onClick={onBack} aria-label={t.back} title={t.back}
@@ -1237,7 +1355,8 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
   // A locked panel keeps the admin's own layout: the list pane says what is locked and the steps to open it,
   // the wide pane holds one centred card that does the unlocking right there.
   const locked = (icon: IconName, title: string, note: string, content: React.ReactNode, wide = false) => {
-    const steps = lock === 'pin' ? 0 : lock === 'check' ? -1 : 1;
+    const stepTexts = byEmail ? t.admLockedStepsPw : t.admLockedSteps;
+    const steps = (lock === 'password' ? 0 : lock === 'pin' ? 0 : lock === 'check' ? -1 : 1) + (byEmail && lock !== 'password' && lock !== 'check' ? 1 : 0);
     const card = (
       <div className={`w-full ${wide ? 'admin-pane max-w-[720px]' : 'max-w-[460px]'} mx-auto card elevated-1 p-6 sm:p-8 space-y-6 animate-scale-in`}>
         <div className={`space-y-3 ${wide ? '' : 'text-center'}`}>
@@ -1251,7 +1370,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
     );
     const stepList = (
       <ol className="space-y-1 text-start">
-        {t.admLockedSteps.map((s, i) => {
+        {stepTexts.map((s, i) => {
           const done = steps > i, now = steps === i;
           return (
             <li key={s} aria-current={now ? 'step' : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${now ? 'bg-[var(--color-selected)]' : ''}`}>
@@ -1317,6 +1436,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
   ));
   if (lock === 'totp') return locked('key', t.secGateTitle, t.secGateNote, <CodeGate onDone={probe} />);
   if (lock === 'setup') return locked('shield', t.admTotpSetupTitle, t.admTotpSetupNote, <SecurityTab role={role} onUnlocked={probe} />, true);
+  if (lock === 'password') return locked('key', t.admNewPwTitle, t.admNewPwNote, <NewPassword onDone={probe} />);
   if (lock === 'pin') return locked('lock', t.admPinTitle, t.admPinReason, <PinSetup onDone={probe} />);
   const tabs = TABS[role];
   const body = (<>

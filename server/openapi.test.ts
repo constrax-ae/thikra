@@ -35,5 +35,5 @@ test('the core endpoints a mobile client needs are all described (summary and sh
 
 test('the sign-in endpoints are public and every other endpoint needs the session cookie', () => {
   const pub = Object.entries(spec.paths).flatMap(([p, ms]) => Object.entries(ms as Record<string, any>).filter(([, o]) => Array.isArray(o.security) && o.security.length === 0).map(([m]) => `${m.toUpperCase()} ${p}`));
-  assert.deepEqual(pub.sort(), ['GET /api/app-config', 'GET /healthz', 'POST /api/stripe/webhook', 'POST /api/auth/logout', 'POST /api/auth/pin', 'POST /api/auth/pin-forgot', 'POST /api/auth/request', 'POST /api/auth/verify'].sort());
+  assert.deepEqual(pub.sort(), ['GET /api/app-config', 'GET /healthz', 'POST /api/stripe/webhook', 'POST /api/auth/logout', 'POST /api/auth/pin', 'POST /api/auth/pin-forgot', 'POST /api/auth/request', 'POST /api/auth/verify', 'POST /api/auth/admin-login'].sort());
 });

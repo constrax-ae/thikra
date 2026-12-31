@@ -1,12 +1,15 @@
 import { all, one, run } from '../db.ts';
-import { app } from '../app.ts';
+import { REGION, app, sha } from '../app.ts';
 import { createBackup, listBackups, pruneBackups, verifyBackup } from '../backup.ts';
 import { offsite, status as offsiteStatus } from '../offsite-store.ts';
 import { online } from '../live.ts';
 import { activityWindows, statsSeries, totals } from '../lib/rollups.ts';
-import { ROLES, audit, notesOf, can, endSessions, isBanned, maskPhone, phoneHash, requireAdmin, roleOf, staff, type Role } from '../lib/admin.ts';
+import { ROLES, adminIpOk, audit, notesOf, can, endSessions, isBanned, maskPhone, phoneHash, requireAdmin, roleOf, staff, type Role } from '../lib/admin.ts';
+import { PW_MAX, PW_MIN, checkPassword, hashPassword, loginOf, maskEmail, passwordOk, placeholderPhone, strike, tempPassword } from '../lib/staffLogin.ts';
+import { isEmail, normalizeEmail } from '../../core/email.ts';
+import { getCookie } from 'hono/cookie';
 import { tellReporter } from '../lib/safety.ts';
-import { normPhone } from '../lib/helpers.ts';
+import { limited, normPhone } from '../lib/helpers.ts';
 import { eraseMessage } from '../lib/deletes.ts';
 import { smsInfo } from '../lib/auth.ts';
 import { FLAGS, blockedCodes, flag, isFlag, setBlockedCodes, setFlag, type FlagName } from '../lib/ops.ts';
@@ -213,25 +216,94 @@ app.post('/api/admin/users/:id/role', requireAdmin('roles'), async c => {
   // There must always be someone who can give and take roles.
   if (target.admin_role === 'owner' && role !== 'owner' && one("SELECT COUNT(*) n FROM users WHERE admin_role = 'owner'")!.n <= 1) return c.json({ error: 'last_owner' }, 409);
   run('UPDATE users SET admin_role = ?, is_admin = ? WHERE id = ?', role, role ? 1 : 0, id);
-  if (!role) endSessions(id);
+  // Removed from the team: the email login stops working at once (the row stays, so the address is not silently reused).
+  if (!role) { run("UPDATE staff_logins SET disabled_at = datetime('now'), pw_hash = '!' WHERE user_id = ? AND disabled_at IS NULL", id); endSessions(id); }
   audit(c, 'staff.set_role', { type: 'user', id }, { from: target.admin_role ?? null, to: role });
   return c.json({ ok: true });
 });
 
-// Adding someone to the team by their phone number (the super admin's "Admins" page, web and phone). The person must have
-// signed in to Tamtim once, so the number is a real account; nobody is created here.
+// Adding someone to the team, by their phone number or by an email address (the super admin's "Admins" page, web and phone).
+// By phone: the person must have signed in to Tamtim once, so the number is a real account; nobody is created.
+// By email: a new address gets its own staff account and a temporary password, returned ONCE here and never stored in the clear or
+// logged; it must be changed at the first sign-in. The address is never matched to a person's profile email (that is not verified,
+// and matching it would let anybody claim an admin's address). An address that already has a login only gets the new role.
+const lastOwner = (target: { admin_role?: string | null }, role: Role | null) => target.admin_role === 'owner' && role !== 'owner' && one("SELECT COUNT(*) n FROM users WHERE admin_role = 'owner'")!.n <= 1;
 app.post('/api/admin/staff', requireAdmin('roles'), async c => {
   const b = await json(c);
-  const phone = normPhone(b.phone);
   const role = String(b.role ?? '') as Role;
+  if (b.email !== undefined && b.phone === undefined) {
+    const email = normalizeEmail(typeof b.email === 'string' ? b.email : '');
+    if (!email || !isEmail(email)) return c.json({ error: 'invalid_email' }, 400);
+    if (!ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
+    const known = one('SELECT l.user_id, l.disabled_at, u.admin_role FROM staff_logins l JOIN users u ON u.id = l.user_id WHERE l.email = ?', email);
+    if (known) {
+      if (lastOwner(known, role)) return c.json({ error: 'last_owner' }, 409);
+      run('UPDATE users SET admin_role = ?, is_admin = 1 WHERE id = ?', role, known.user_id);
+      // Back on the team after being removed: the old password was destroyed, so a new temporary one is made.
+      let temp: string | undefined;
+      if (known.disabled_at) { temp = tempPassword(); run('UPDATE staff_logins SET pw_hash = ?, must_change = 1, fails = 0, locked_until = NULL, disabled_at = NULL WHERE user_id = ?', await hashPassword(temp), known.user_id); }
+      audit(c, 'staff.set_role', { type: 'user', id: known.user_id }, { from: known.admin_role ?? null, to: role, by: 'email', email: maskEmail(email), ...(temp ? { newPassword: true } : {}) });
+      return c.json({ ok: true, id: known.user_id, ...(temp ? { tempPassword: temp } : {}) });
+    }
+    const name = text(b.name, 60);
+    if (!name) return c.json({ error: 'name_required' }, 400);
+    const temp = tempPassword();
+    const hash = await hashPassword(temp);
+    const me = c.get('user');
+    const r = run('INSERT INTO users (phone, name, lang, is_admin, admin_role, region) VALUES (?, ?, ?, 1, ?, ?)', placeholderPhone(), name, me.lang === 'en' ? 'en' : 'ar', role, REGION);
+    const id = Number(r.lastInsertRowid);
+    run('INSERT INTO staff_logins (user_id, email, pw_hash, must_change) VALUES (?, ?, ?, 1)', id, email, hash);
+    audit(c, 'staff.add_email', { type: 'user', id }, { to: role, by: 'email', email: maskEmail(email) });
+    return c.json({ ok: true, id, tempPassword: temp });
+  }
+  const phone = normPhone(b.phone);
   if (!phone) return c.json({ error: 'invalid_phone' }, 400);
   if (!ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
   const target = one('SELECT id, admin_role FROM users WHERE phone = ?', phone);
   if (!target) return c.json({ error: 'no_account' }, 404);
-  if (target.admin_role === 'owner' && role !== 'owner' && one("SELECT COUNT(*) n FROM users WHERE admin_role = 'owner'")!.n <= 1) return c.json({ error: 'last_owner' }, 409);
+  if (lastOwner(target, role)) return c.json({ error: 'last_owner' }, 409);
   run('UPDATE users SET admin_role = ?, is_admin = 1 WHERE id = ?', role, target.id);
   audit(c, 'staff.set_role', { type: 'user', id: target.id }, { from: target.admin_role ?? null, to: role, by: 'phone' });
   return c.json({ ok: true, id: target.id });
+});
+
+/** The super admin gives an email admin a new temporary password (they forgot theirs). Shown once; every session of theirs ends. */
+app.post('/api/admin/staff/:id/reset-password', requireAdmin('roles'), async c => {
+  const id = Number(c.req.param('id'));
+  if (id === c.get('user').id) return c.json({ error: 'not_yourself' }, 400);
+  const login = loginOf(id);
+  const target = login && one('SELECT admin_role FROM users WHERE id = ?', id);
+  if (!login || !target?.admin_role) return c.json({ error: 'not_found' }, 404);
+  const temp = tempPassword();
+  run('UPDATE staff_logins SET pw_hash = ?, must_change = 1, fails = 0, locked_until = NULL, disabled_at = NULL WHERE user_id = ?', await hashPassword(temp), id);
+  endSessions(id);
+  audit(c, 'staff.reset_password', { type: 'user', id }, { email: maskEmail(String(login.email)) });
+  return c.json({ ok: true, tempPassword: temp });
+});
+
+/** An email admin changes their own password. The one admin route open while a new password is due (and before the PIN exists). */
+app.post('/api/admin/me/password', async c => {
+  const u = c.get('user');
+  if (!roleOf(u) || !adminIpOk(c)) return c.json({ error: 'forbidden' }, 403);
+  const login = loginOf(u.id);
+  if (!login || login.disabled_at) return c.json({ error: 'not_found' }, 404);
+  if (await limited(`admin-pw:${u.id}`, 10, 15 * 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  if (login.locked_until && login.locked_until > Date.now()) return c.json({ error: 'login_locked' }, 429);
+  const b = await json(c);
+  const current = typeof b.current === 'string' ? b.current.slice(0, PW_MAX + 1) : '';
+  if (!(await checkPassword(current, String(login.pw_hash)))) {
+    const r = strike(u.id, Number(login.fails ?? 0));
+    if (r === 'locked') endSessions(u.id);   // five wrong guesses from inside a session: that session is not trusted either
+    return c.json({ error: r === 'locked' ? 'login_locked' : 'wrong_password' }, r === 'locked' ? 429 : 400);
+  }
+  if (!passwordOk(b.next)) return c.json({ error: 'weak_password', min: PW_MIN }, 400);
+  if (b.next === current) return c.json({ error: 'same_password' }, 400);
+  run('UPDATE staff_logins SET pw_hash = ?, must_change = 0, fails = 0, locked_until = NULL WHERE user_id = ?', await hashPassword(b.next), u.id);
+  // Every other session of this person ends; this one stays signed in.
+  const token = getCookie(c, 'thikra_session');
+  run('DELETE FROM sessions WHERE user_id = ? AND token != ?', u.id, token ? sha(token) : '');
+  audit(c, 'staff.password_change', { type: 'user', id: u.id });
+  return c.json({ ok: true });
 });
 
 // ---- usage, without content (A-07) -----------------------------------------------------------------------------------------

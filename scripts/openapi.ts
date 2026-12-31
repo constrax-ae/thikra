@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 export interface Note { summary?: string; request?: Record<string, string>; response?: Record<string, string>; query?: Record<string, string>; errors?: string[]; status?: number }
 export type Notes = Record<string, Note>;
 
-const PUBLIC = new Set(['GET /healthz', 'POST /api/auth/request', 'POST /api/auth/verify', 'POST /api/auth/pin', 'POST /api/auth/pin-forgot', 'POST /api/auth/logout', 'GET /api/app-config', 'POST /api/stripe/webhook']);
+const PUBLIC = new Set(['GET /healthz', 'POST /api/auth/request', 'POST /api/auth/verify', 'POST /api/auth/pin', 'POST /api/auth/pin-forgot', 'POST /api/auth/admin-login', 'POST /api/auth/logout', 'GET /api/app-config', 'POST /api/stripe/webhook']);
 
 const schemaOf = (fields: Record<string, string>) => ({
   type: 'object',

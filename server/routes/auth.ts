@@ -1,11 +1,13 @@
 import { ADMIN_PHONES, REGION, app, devMode } from '../app.ts';
-import { checkOtp, codeChannel, issueOtp } from '../lib/auth.ts';
-import { normPhone } from '../lib/helpers.ts';
+import { callerIp, checkOtp, codeChannel, issueOtp } from '../lib/auth.ts';
+import { limited, normPhone } from '../lib/helpers.ts';
 import { one, run } from '../db.ts';
-import { isBanned, suspension } from '../lib/admin.ts';
+import { auditAs, isBanned, roleOf, suspension } from '../lib/admin.ts';
 import { flag } from '../lib/ops.ts';
 import { pinTicket, startSession } from '../lib/pin.ts';
 import { normLang } from '../lib/lang.ts';
+import { isEmail, normalizeEmail } from '../../core/email.ts';
+import { PW_MAX, checkPassword, dummyHash, strike, strikeUnknown, unknownLocked } from '../lib/staffLogin.ts';
 
 app.post('/api/auth/request', async c => {
   const { phone: raw, lang: wanted } = await c.req.json().catch(() => ({}));
@@ -49,4 +51,39 @@ app.post('/api/auth/verify', async c => {
   }
   startSession(c, user.id);
   return c.json({ ok: true });
+});
+
+// Staff sign in with an email and a password (no WhatsApp code). One answer, `bad_login`, for an unknown address, a wrong password,
+// a removed or suspended admin: the route must not tell anyone which addresses are staff. Five misses lock the address for 15 minutes,
+// whether or not it exists. Then the panel's own gates apply as for everyone: a new password if one is due, the PIN, the authenticator code.
+app.post('/api/auth/admin-login', async c => {
+  const b = await c.req.json().catch(() => ({}));
+  const email = normalizeEmail(typeof b.email === 'string' ? b.email : '');
+  const password = typeof b.password === 'string' ? b.password : '';
+  if (!email || !isEmail(email) || !password || password.length > PW_MAX) return c.json({ error: 'bad_login' }, 400);
+  const ip = callerIp(c);
+  if ((ip && await limited(`admin-login-ip:${ip}`, 30, 15 * 60_000)) || await limited(`admin-login:${email}`, 15, 15 * 60_000)) return c.json({ error: 'too_many_requests' }, 429);
+  const row = one(`SELECT l.user_id, l.pw_hash, l.fails, l.locked_until, l.disabled_at, l.must_change, u.admin_role, u.is_admin, u.pin_hash
+                     FROM staff_logins l JOIN users u ON u.id = l.user_id WHERE l.email = ?`, email);
+  if (!row) {
+    if (await unknownLocked(email)) return c.json({ error: 'login_locked' }, 429);
+    await checkPassword(password, await dummyHash());
+    return (await strikeUnknown(email)) === 'locked' ? c.json({ error: 'login_locked' }, 429) : c.json({ error: 'bad_login' }, 400);
+  }
+  if (row.locked_until && row.locked_until > Date.now()) return c.json({ error: 'login_locked' }, 429);
+  const right = await checkPassword(password, String(row.pw_hash));
+  const actor = { id: row.user_id, admin_role: row.admin_role, is_admin: row.is_admin };
+  if (!right) {
+    const r = strike(row.user_id, Number(row.fails ?? 0));
+    auditAs(actor, r === 'locked' ? 'staff.login_locked' : 'staff.login_failed', { type: 'user', id: row.user_id });
+    return r === 'locked' ? c.json({ error: 'login_locked' }, 429) : c.json({ error: 'bad_login' }, 400);
+  }
+  // A right password for someone who is no longer staff (or is suspended) opens nothing, and says nothing more.
+  if (row.disabled_at || !roleOf(actor) || suspension(row.user_id)) return c.json({ error: 'bad_login' }, 400);
+  run("UPDATE staff_logins SET fails = 0, locked_until = NULL, last_login_at = datetime('now') WHERE user_id = ?", row.user_id);
+  auditAs(actor, 'staff.login', { type: 'user', id: row.user_id }, { by: 'email' });
+  // An account with a PIN finishes on /api/auth/pin, exactly as the phone sign-in does: the password alone is not enough.
+  if (row.pin_hash) return c.json({ ok: true, mustChange: !!row.must_change, needPin: true, ticket: await pinTicket(row.user_id) });
+  startSession(c, row.user_id);
+  return c.json({ ok: true, mustChange: !!row.must_change });
 });

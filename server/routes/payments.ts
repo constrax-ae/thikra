@@ -2,6 +2,7 @@ import { all, one, run } from '../db.ts';
 import { app } from '../app.ts';
 import { audit, requireAdmin } from '../lib/admin.ts';
 import { circleAccess, isManager, limited } from '../lib/helpers.ts';
+import { PRODUCTS } from '../lib/appleIap.ts';
 import { PLAN_IDS, plans, setSubscription, subscription, type PlanId } from '../billing.ts';
 import { StripeError, cancelAtPeriodEnd, cancelNow, changeSubscription, createCheckout, createPortal, paymentsOn, priceId, publishableKey, refundPayment, retrievePrice, retrieveInvoice, retrieveSubscription, stripeMode, verifyWebhook, webhookSecret } from '../lib/stripe.ts';
 
@@ -172,6 +173,30 @@ app.get('/api/admin/payments', requireAdmin('plans'), async c => c.json({
   payments: all(`SELECT p.id, p.status, p.amount_cents AS cents, p.currency, p.plan, p.period_end AS periodEnd, p.created_at AS createdAt, p.circle_id AS circleId, c.name AS family, (SELECT stripe_subscription IS NOT NULL FROM subscriptions WHERE circle_id = p.circle_id) AS renewing, (p.stripe_payment_intent IS NOT NULL OR p.stripe_invoice IS NOT NULL) AS refundable
                    FROM payments p LEFT JOIN circles c ON c.id = p.circle_id ORDER BY p.id DESC LIMIT 100`).map(r => ({ ...r, renewing: !!r.renewing, refundable: !!r.refundable && r.status === 'paid' })),
 }));
+/** Earnings for the admin Overview: card and Google Pay payments taken through Stripe (refunds taken off), by currency, plus the
+ *  iPhone subscriptions Apple holds. Apple pays out itself and sends no amounts here, so those are counted and valued at list price. */
+app.get('/api/admin/earnings', requireAdmin('plans'), c => {
+  const sum = (where: string) => all(`SELECT currency, SUM(amount_cents) cents, COUNT(*) n FROM payments WHERE status = 'paid' ${where} GROUP BY currency`)
+    .map(r => ({ currency: String(r.currency).toUpperCase(), amount: Number(r.cents) / 100, count: Number(r.n) }));
+  const refunded = all("SELECT currency, SUM(amount_cents) cents, COUNT(*) n FROM payments WHERE status = 'refunded' GROUP BY currency")
+    .map(r => ({ currency: String(r.currency).toUpperCase(), amount: Number(r.cents) / 100, count: Number(r.n) }));
+  const monthly = all(`SELECT strftime('%Y-%m', created_at) month, currency, SUM(amount_cents) cents, COUNT(*) n FROM payments
+                        WHERE status = 'paid' AND created_at >= date('now', 'start of month', '-11 months') GROUP BY 1, 2 ORDER BY 1`)
+    .map(r => ({ month: String(r.month), currency: String(r.currency).toUpperCase(), amount: Number(r.cents) / 100, count: Number(r.n) }));
+  const byPlan = all("SELECT COALESCE(plan, '') plan, currency, SUM(amount_cents) cents, COUNT(*) n FROM payments WHERE status = 'paid' GROUP BY 1, 2 ORDER BY cents DESC")
+    .map(r => ({ plan: String(r.plan), currency: String(r.currency).toUpperCase(), amount: Number(r.cents) / 100, count: Number(r.n) }));
+  const price = plans();
+  const apple = all("SELECT product_id FROM apple_subscriptions WHERE revoked = 0 AND (expires_at IS NULL OR expires_at > datetime('now')) AND COALESCE(environment, 'Production') = 'Production'")
+    .map(r => PRODUCTS[String(r.product_id)]).filter(Boolean);
+  const appleMonthly = apple.reduce((t, p) => t + (p.interval === 'month' ? price[p.plan].priceMonthly : price[p.plan].priceYearly / 12), 0);
+  return c.json({
+    mode: stripeMode(),
+    total: sum(''), thisMonth: sum("AND created_at >= date('now', 'start of month')"), last30: sum("AND created_at >= datetime('now', '-30 days')"), today: sum("AND created_at >= date('now')"),
+    refunded, monthly, byPlan,
+    apple: { active: apple.length, monthlyAtListPrice: Math.round(appleMonthly * 100) / 100, currency: 'USD' },
+    paidFamilies: Number(one("SELECT COUNT(*) n FROM subscriptions WHERE plan != 'free' AND status IN ('active','grace')")?.n ?? 0),
+  });
+});
 /** Refund a payment in full and end the plan now (its last paid day becomes today: 14 days of grace, then read-only; nothing is deleted). */
 app.post('/api/admin/payments/:id/refund', requireAdmin('plans'), async c => {
   const id = Number(c.req.param('id'));
