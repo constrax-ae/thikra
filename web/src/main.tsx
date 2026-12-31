@@ -57,7 +57,8 @@ type Route = { name: 'circles' } | { name: 'sealed' } | { name: 'memory' } | { n
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '');
-  if (h === 'admin') return { name: 'admin' };
+  // Staff go to tamtim.com/admin (or #/admin) to sign in with email: the public sign-in page shows no link to it.
+  if (h === 'admin' || (!h && location.pathname.replace(/\/+$/, '') === '/admin')) return { name: 'admin' };
   if (h === 'memory') return { name: 'memory' };
   if (h === 'updates') return { name: 'updates' };
   if (h === 'reminders') return { name: 'reminders' };
