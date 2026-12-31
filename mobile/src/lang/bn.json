@@ -722,5 +722,21 @@
  "payCardFailed": "কার্ডটি সংরক্ষণ করা যায়নি। তথ্য যাচাই করে আবার চেষ্টা করুন।",
  "payCardRemoved": "কার্ড সরানো হয়েছে",
  "payTerms": "প্ল্যানটি স্বয়ংক্রিয়ভাবে নবায়ন হয় এবং আপনি বাতিল না করা পর্যন্ত ডিফল্ট কার্ড থেকে চার্জ করা হয়।",
- "errors.card_declined": "ব্যাংক কার্ডটি প্রত্যাখ্যান করেছে। অন্য কার্ড দিয়ে চেষ্টা করুন।"
+ "errors.card_declined": "ব্যাংক কার্ডটি প্রত্যাখ্যান করেছে। অন্য কার্ড দিয়ে চেষ্টা করুন।",
+ "mem.field.questionSkipped": "কার ঘটনা তা কেউ জানত না",
+ "mem.mergeDo": "একত্র করুন",
+ "cat.engagement": "বাগদান",
+ "cat.pregnancy": "গর্ভাবস্থা",
+ "cat.career": "কর্মজীবনের সাফল্য",
+ "cat.retirement": "অবসর",
+ "cat.quran": "কুরআন খতম",
+ "cat.relocation": "বাসা বদল",
+ "cat.gathering": "পারিবারিক সমাবেশ",
+ "mem.status.upcoming": "আসন্ন",
+ "mem.status.postponed": "স্থগিত",
+ "mem.status.cancelled": "বাতিল",
+ "mem.dateUnknown": "তারিখ অজানা",
+ "mem.field.status": "অবস্থা",
+ "mem.field.details": "বিস্তারিত",
+ "mem.field.eventDateText": "যেমন বলা হয়েছে সেই তারিখ"
 }

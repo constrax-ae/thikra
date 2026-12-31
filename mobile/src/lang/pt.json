@@ -722,5 +722,21 @@
  "payCardFailed": "Não foi possível guardar o cartão. Verifique os dados e tente novamente.",
  "payCardRemoved": "Cartão removido",
  "payTerms": "O plano renova-se automaticamente e é cobrado no cartão predefinido até cancelar.",
- "errors.card_declined": "O banco recusou o cartão. Tente outro."
+ "errors.card_declined": "O banco recusou o cartão. Tente outro.",
+ "mem.field.questionSkipped": "Ninguém sabia de quem era o evento",
+ "mem.mergeDo": "Juntar",
+ "cat.engagement": "Noivado",
+ "cat.pregnancy": "Gravidez",
+ "cat.career": "Marco na carreira",
+ "cat.retirement": "Aposentadoria",
+ "cat.quran": "Leitura completa do Alcorão",
+ "cat.relocation": "Mudança de casa",
+ "cat.gathering": "Encontro de família",
+ "mem.status.upcoming": "Próximo",
+ "mem.status.postponed": "Adiado",
+ "mem.status.cancelled": "Cancelado",
+ "mem.dateUnknown": "Data desconhecida",
+ "mem.field.status": "Estado",
+ "mem.field.details": "Detalhes",
+ "mem.field.eventDateText": "Data como foi dita"
 }

@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, Easing, Pressable, Text, useWindowDimensio
 import Svg, { Circle, Defs, G, Mask, Path, Rect } from 'react-native-svg';
 import { INTRO_COLORS, INTRO_PIECES, INTRO_TAGLINE, INTRO_VIEW, introMotions, introTiming, type IntroShape } from '../../core/brand-intro.ts';
 import { NATIVE_DRIVER, font } from './theme';
+import { motionOn } from './prefs';
 
 /**
  * The opening of the app: the pieces of the logo fly in and settle, Arabic name over the English one, then the line under it.
@@ -28,7 +29,7 @@ export function Intro({ dark, onDone }: { dark: boolean; onDone: () => void }) {
     const t = introTiming();
     AccessibilityInfo.isReduceMotionEnabled().then(reduce => {
       if (cancelled) return;
-      if (reduce) {
+      if (reduce || !motionOn()) {   // the phone's "remove animations", or the app's own Animations switch off
         progress.forEach(v => v.setValue(1));
         tag.setValue(1);
         timer = setTimeout(done, 900);
@@ -60,7 +61,7 @@ export function Intro({ dark, onDone }: { dark: boolean; onDone: () => void }) {
               style={{
                 position: 'absolute', left: 0, top: 0, width: W, height: H,
                 opacity: v.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
-                transformOrigin: [(p.c[0] - INTRO_VIEW.x) * k, (p.c[1] - INTRO_VIEW.y) * k],
+                transformOrigin: [(p.c[0] - INTRO_VIEW.x) * k, (p.c[1] - INTRO_VIEW.y) * k, 0],   // x, y, z: the phone refuses two values
                 transform: [
                   { translateX: v.interpolate({ inputRange: [0, 1], outputRange: [m.dx * k, 0] }) },
                   { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [m.dy * k, 0] }) },

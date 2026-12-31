@@ -722,5 +722,21 @@
  "payCardFailed": "De kaart kon niet worden opgeslagen. Controleer de gegevens en probeer het opnieuw.",
  "payCardRemoved": "Kaart verwijderd",
  "payTerms": "Het abonnement wordt automatisch verlengd en afgeschreven van de standaardkaart totdat je opzegt.",
- "errors.card_declined": "De bank heeft de kaart geweigerd. Probeer een andere."
+ "errors.card_declined": "De bank heeft de kaart geweigerd. Probeer een andere.",
+ "mem.field.questionSkipped": "Niemand wist van wie de gebeurtenis was",
+ "mem.mergeDo": "Samenvoegen",
+ "cat.engagement": "Verloving",
+ "cat.pregnancy": "Zwangerschap",
+ "cat.career": "Mijlpaal in de loopbaan",
+ "cat.retirement": "Pensioen",
+ "cat.quran": "Koran uitgelezen",
+ "cat.relocation": "Verhuizing",
+ "cat.gathering": "Familiebijeenkomst",
+ "mem.status.upcoming": "Gepland",
+ "mem.status.postponed": "Uitgesteld",
+ "mem.status.cancelled": "Afgelast",
+ "mem.dateUnknown": "Datum onbekend",
+ "mem.field.status": "Status",
+ "mem.field.details": "Details",
+ "mem.field.eventDateText": "Datum zoals gezegd"
 }

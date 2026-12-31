@@ -722,5 +722,21 @@
  "payCardFailed": "कार्ड सहेजा नहीं जा सका। विवरण जांचें और फिर कोशिश करें।",
  "payCardRemoved": "कार्ड हटाया गया",
  "payTerms": "प्लान अपने आप नवीनीकृत होता है और रद्द करने तक डिफ़ॉल्ट कार्ड से शुल्क लिया जाता है।",
- "errors.card_declined": "बैंक ने कार्ड अस्वीकार कर दिया। दूसरा कार्ड आज़माएं।"
+ "errors.card_declined": "बैंक ने कार्ड अस्वीकार कर दिया। दूसरा कार्ड आज़माएं।",
+ "mem.field.questionSkipped": "किसी को नहीं पता था कि यह किसका अवसर था",
+ "mem.mergeDo": "मिलाएँ",
+ "cat.engagement": "सगाई",
+ "cat.pregnancy": "गर्भावस्था",
+ "cat.career": "करियर की उपलब्धि",
+ "cat.retirement": "सेवानिवृत्ति",
+ "cat.quran": "क़ुरआन मुकम्मल",
+ "cat.relocation": "घर बदलना",
+ "cat.gathering": "पारिवारिक मिलन",
+ "mem.status.upcoming": "आने वाला",
+ "mem.status.postponed": "स्थगित",
+ "mem.status.cancelled": "रद्द",
+ "mem.dateUnknown": "तारीख़ अज्ञात",
+ "mem.field.status": "स्थिति",
+ "mem.field.details": "विवरण",
+ "mem.field.eventDateText": "जैसे बताई गई तारीख़"
 }

@@ -1000,7 +1000,7 @@ export interface DropItem { label: string; onPress?: () => void; danger?: boolea
  * Android only; the iPhone keeps its own sheets. The chosen action runs once the menu has gone, so a screen it opens is not
  * hidden behind the menu's window.
  */
-export function DropMenu({ open, onClose, items, top = 8 }: { open: boolean; onClose: () => void; items: DropItem[]; /** Distance from the top of the screen, under the status bar. */ top?: number }) {
+export function DropMenu({ open, onClose, items, top = 56 }: { open: boolean; onClose: () => void; items: DropItem[]; /** Distance from the top of the screen, under the status bar: by default just below the header, so the ⋮ that opened it stays in view. */ top?: number }) {
   const p = usePalette();
   const inset = useSafeAreaInsets();
   const v = useRef(new Animated.Value(0)).current;

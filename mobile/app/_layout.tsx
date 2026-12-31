@@ -20,7 +20,7 @@ import { FeedbackHost } from '../src/feedback';
 import { useIsDark, usePalette } from '../src/theme';
 import { usePrefs } from '../src/prefs';
 import { loadLang, useLang } from '../src/i18n';
-import { SplashPage } from '../src/AnimatedSplash';
+import { INTRO_COLORS } from '../../core/brand-intro.ts';
 import { Intro } from '../src/Intro';
 import { CallScreen } from '../src/calls';
 import { OngoingCall } from '../src/OngoingCall';
@@ -95,7 +95,8 @@ function Shell() {
   const bar = <><StatusBar style={dark ? 'light' : 'dark'} /><NavigationBar style={dark ? 'light' : 'dark'} /></>;
   if (!ready) {
     // Behind the native splash; the same picture, in case the splash lifts first.
-    return <View style={{ flex: 1 }}><SplashPage /></View>;
+    // The plain paper colour of the native splash and of the opening animation, so nothing swaps or flashes before it plays.
+    return <View style={{ flex: 1, backgroundColor: dark ? INTRO_COLORS.dark.paper : INTRO_COLORS.light.paper }} />;
   }
 
   // Keyed on the language: a change redraws every screen in the new language (and direction) at once.

@@ -369,9 +369,8 @@ export const Bubble = memo(function Bubble(
           )}
           {/* Photos and videos on their way say it on the picture; the line stays for files, and for Retry / Discard after a failure. */}
           {!!upload && (upload.failed || !images.length) && <UploadLine upload={upload} p={p} />}
-          {isVoice ? (msg.archiveStatus === 'archived' && (
-            <Pressable onPress={onOpenArchive} accessibilityRole="button" accessibilityLabel={t.archivedBadge} hitSlop={10} style={{ alignSelf: 'flex-end' }}><Icon name="book" size={13} color={p.gold} /></Pressable>
-          )) : bare ? (
+          {/* A voice note carries its time row (and the archive's book) inside the player. */}
+          {isVoice ? null : bare ? (
             <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: mine ? p.mine : p.other }}>{meta}</View>
           ) : !inline && !onPicture && <View style={{ alignSelf: 'flex-end', marginTop: 2 }}>{meta}</View>}
         </View>

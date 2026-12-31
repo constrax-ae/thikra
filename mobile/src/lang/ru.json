@@ -722,5 +722,21 @@
  "payCardFailed": "Не удалось сохранить карту. Проверьте данные и попробуйте снова.",
  "payCardRemoved": "Карта удалена",
  "payTerms": "Тариф продлевается автоматически, оплата списывается с основной карты, пока вы его не отмените.",
- "errors.card_declined": "Банк отклонил карту. Попробуйте другую."
+ "errors.card_declined": "Банк отклонил карту. Попробуйте другую.",
+ "mem.field.questionSkipped": "Никто не знал, чьё это событие",
+ "mem.mergeDo": "Объединить",
+ "cat.engagement": "Помолвка",
+ "cat.pregnancy": "Беременность",
+ "cat.career": "Карьерное достижение",
+ "cat.retirement": "Выход на пенсию",
+ "cat.quran": "Завершение чтения Корана",
+ "cat.relocation": "Переезд",
+ "cat.gathering": "Семейная встреча",
+ "mem.status.upcoming": "Предстоит",
+ "mem.status.postponed": "Перенесено",
+ "mem.status.cancelled": "Отменено",
+ "mem.dateUnknown": "Дата неизвестна",
+ "mem.field.status": "Статус",
+ "mem.field.details": "Подробности",
+ "mem.field.eventDateText": "Дата, как было сказано"
 }

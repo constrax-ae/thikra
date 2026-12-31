@@ -722,5 +722,21 @@
  "payCardFailed": "Hindi ma-save ang card. Suriin ang mga detalye at subukan muli.",
  "payCardRemoved": "Naalis ang card",
  "payTerms": "Awtomatikong nagre-renew ang plan at sinisingil sa default na card hanggang kanselahin mo.",
- "errors.card_declined": "Tinanggihan ng bangko ang card. Sumubok ng iba."
+ "errors.card_declined": "Tinanggihan ng bangko ang card. Sumubok ng iba.",
+ "mem.field.questionSkipped": "Walang nakaalam kung kanino ang pangyayari",
+ "mem.mergeDo": "Pagsamahin",
+ "cat.engagement": "Pakikipagtipan",
+ "cat.pregnancy": "Pagbubuntis",
+ "cat.career": "Tagumpay sa karera",
+ "cat.retirement": "Pagreretiro",
+ "cat.quran": "Natapos ang Quran",
+ "cat.relocation": "Paglipat ng bahay",
+ "cat.gathering": "Pagtitipon ng pamilya",
+ "mem.status.upcoming": "Paparating",
+ "mem.status.postponed": "Ipinagpaliban",
+ "mem.status.cancelled": "Kinansela",
+ "mem.dateUnknown": "Hindi alam ang petsa",
+ "mem.field.status": "Katayuan",
+ "mem.field.details": "Mga detalye",
+ "mem.field.eventDateText": "Petsa ayon sa sinabi"
 }

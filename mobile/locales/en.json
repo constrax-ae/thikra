@@ -1,6 +1,6 @@
 {
   "ios": {
-    "CFBundleDisplayName": "Tamtim",
+    "CFBundleDisplayName": "TamTim",
     "NSPhotoLibraryUsageDescription": "Tamtim opens your photos only when you choose one to share with your family.",
     "NSCameraUsageDescription": "Tamtim uses the camera only when you choose to take a photo or video for your family, or to scan a code to link a device.",
     "NSMicrophoneUsageDescription": "Tamtim uses the microphone only to record a voice message you choose to send to your family.",

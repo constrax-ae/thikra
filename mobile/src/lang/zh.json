@@ -722,5 +722,21 @@
  "payCardFailed": "无法保存银行卡。请检查信息后重试。",
  "payCardRemoved": "银行卡已移除",
  "payTerms": "套餐会自动续订，并从默认银行卡扣款，直到你取消为止。",
- "errors.card_declined": "银行拒绝了这张卡。请换一张再试。"
+ "errors.card_declined": "银行拒绝了这张卡。请换一张再试。",
+ "mem.field.questionSkipped": "没人知道这是谁的事件",
+ "mem.mergeDo": "合并",
+ "cat.engagement": "订婚",
+ "cat.pregnancy": "怀孕",
+ "cat.career": "职业里程碑",
+ "cat.retirement": "退休",
+ "cat.quran": "诵完古兰经",
+ "cat.relocation": "搬家",
+ "cat.gathering": "家庭聚会",
+ "mem.status.upcoming": "即将到来",
+ "mem.status.postponed": "已推迟",
+ "mem.status.cancelled": "已取消",
+ "mem.dateUnknown": "日期未知",
+ "mem.field.status": "状态",
+ "mem.field.details": "详情",
+ "mem.field.eventDateText": "原话中的日期"
 }

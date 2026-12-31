@@ -722,5 +722,21 @@
  "payCardFailed": "കാർഡ് സംരക്ഷിക്കാനായില്ല. വിവരങ്ങൾ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.",
  "payCardRemoved": "കാർഡ് നീക്കം ചെയ്തു",
  "payTerms": "പ്ലാൻ സ്വയമേവ പുതുക്കുകയും നിങ്ങൾ റദ്ദാക്കുന്നതുവരെ ഡിഫോൾട്ട് കാർഡിൽ നിന്ന് ഈടാക്കുകയും ചെയ്യും.",
- "errors.card_declined": "ബാങ്ക് കാർഡ് നിരസിച്ചു. മറ്റൊന്ന് പരീക്ഷിക്കുക."
+ "errors.card_declined": "ബാങ്ക് കാർഡ് നിരസിച്ചു. മറ്റൊന്ന് പരീക്ഷിക്കുക.",
+ "mem.field.questionSkipped": "ആരുടെ സംഭവമാണെന്ന് ആർക്കും അറിയില്ലായിരുന്നു",
+ "mem.mergeDo": "ലയിപ്പിക്കുക",
+ "cat.engagement": "വിവാഹനിശ്ചയം",
+ "cat.pregnancy": "ഗർഭം",
+ "cat.career": "ജോലിയിലെ നേട്ടം",
+ "cat.retirement": "വിരമിക്കൽ",
+ "cat.quran": "ഖുർആൻ പൂർത്തിയാക്കൽ",
+ "cat.relocation": "വീടുമാറ്റം",
+ "cat.gathering": "കുടുംബ സംഗമം",
+ "mem.status.upcoming": "വരാനിരിക്കുന്നത്",
+ "mem.status.postponed": "മാറ്റിവച്ചു",
+ "mem.status.cancelled": "റദ്ദാക്കി",
+ "mem.dateUnknown": "തീയതി അറിയില്ല",
+ "mem.field.status": "നില",
+ "mem.field.details": "വിശദാംശങ്ങൾ",
+ "mem.field.eventDateText": "പറഞ്ഞതുപോലെയുള്ള തീയതി"
 }

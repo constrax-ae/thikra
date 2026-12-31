@@ -54,22 +54,22 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/lockup-light.png",
+          "image": "./assets/splash-light.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#f5f1e8",
           "dark": {
-            "image": "./assets/lockup-dark.png",
-            "backgroundColor": "#0a0a0a"
+            "image": "./assets/splash-dark.png",
+            "backgroundColor": "#0d1411"
           },
           "android": {
-            "image": "./assets/splash-android-light.png",
+            "image": "./assets/splash-light.png",
             "imageWidth": 288,
             "resizeMode": "contain",
-            "backgroundColor": "#ffffff",
+            "backgroundColor": "#f5f1e8",
             "dark": {
-              "image": "./assets/splash-android-dark.png",
-              "backgroundColor": "#0a0a0a"
+              "image": "./assets/splash-dark.png",
+              "backgroundColor": "#0d1411"
             }
           }
         }
@@ -135,7 +135,7 @@
       ]
     ],
     "scheme": "tamtim",
-    "backgroundColor": "#ffffff",
+    "backgroundColor": "#f5f1e8",
     "locales": {
       "ar": "./locales/ar.json",
       "en": "./locales/en.json"

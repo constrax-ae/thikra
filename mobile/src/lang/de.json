@@ -722,5 +722,21 @@
  "payCardFailed": "Die Karte konnte nicht gespeichert werden. Prüfe die Angaben und versuche es erneut.",
  "payCardRemoved": "Karte entfernt",
  "payTerms": "Der Tarif verlängert sich automatisch und wird bis zur Kündigung von der Standardkarte abgebucht.",
- "errors.card_declined": "Die Bank hat die Karte abgelehnt. Versuche eine andere."
+ "errors.card_declined": "Die Bank hat die Karte abgelehnt. Versuche eine andere.",
+ "mem.field.questionSkipped": "Niemand wusste, wessen Ereignis es war",
+ "mem.mergeDo": "Zusammenführen",
+ "cat.engagement": "Verlobung",
+ "cat.pregnancy": "Schwangerschaft",
+ "cat.career": "Beruflicher Meilenstein",
+ "cat.retirement": "Ruhestand",
+ "cat.quran": "Koran abgeschlossen",
+ "cat.relocation": "Umzug",
+ "cat.gathering": "Familientreffen",
+ "mem.status.upcoming": "Bevorstehend",
+ "mem.status.postponed": "Verschoben",
+ "mem.status.cancelled": "Abgesagt",
+ "mem.dateUnknown": "Datum unbekannt",
+ "mem.field.status": "Status",
+ "mem.field.details": "Details",
+ "mem.field.eventDateText": "Datum wie gesagt"
 }

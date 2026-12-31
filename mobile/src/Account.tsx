@@ -29,11 +29,21 @@ import { askConfirm, toast } from './feedback';
 import { dur, font, NATIVE_DRIVER, radius, space, usePalette } from './theme';
 import { openReminders } from './RemindersPage';
 import { AdminsPage } from './Admins';
+import { AdminGate, AdminHub, type AdminSection } from './AdminKit';
+import { AdminOverview } from './AdminOverview';
+import { AdminAudit } from './AdminAudit';
+import { AdminReports } from './AdminReports';
+import { AdminSupport } from './AdminSupport';
+import { AdminPeople } from './AdminPeople';
+import { AdminFamilies } from './AdminFamilies';
 
 type Field = 'last_seen_privacy' | 'photo_privacy' | 'about_privacy' | 'group_add_privacy';
-type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help' | 'admins';
+type Page = 'home' | 'profile' | 'about' | 'starred' | 'devices' | 'account' | 'email' | 'number' | 'data' | 'privacy' | Field | 'blocked' | 'chats' | 'notifications' | 'storage' | 'help' | 'admin' | 'admins' | 'adm_overview' | 'adm_support' | 'adm_reports' | 'adm_people' | 'adm_families' | 'adm_audit';
+/** The admin hub's sections and the settings page each one opens. */
+const ADMIN_PAGE: Record<AdminSection, Page> = { overview: 'adm_overview', support: 'adm_support', reports: 'adm_reports', people: 'adm_people', families: 'adm_families', audit: 'adm_audit', staff: 'admins' };
 /** The page each one goes back to, where that is not the list itself. */
-const PARENT: Partial<Record<Page, Page>> = { about: 'profile', email: 'account', number: 'account', data: 'account', last_seen_privacy: 'privacy', photo_privacy: 'privacy', about_privacy: 'privacy', group_add_privacy: 'privacy', blocked: 'privacy' };
+const PARENT: Partial<Record<Page, Page>> = { about: 'profile', email: 'account', number: 'account', data: 'account', last_seen_privacy: 'privacy', photo_privacy: 'privacy', about_privacy: 'privacy', group_add_privacy: 'privacy', blocked: 'privacy',
+  admins: 'admin', adm_overview: 'admin', adm_support: 'admin', adm_reports: 'admin', adm_people: 'admin', adm_families: 'admin', adm_audit: 'admin' };
 interface Case { id: number; subject: string; status: 'open' | 'answered' | 'closed'; messages: Array<{ fromStaff: number; body: string }> }
 
 /**
@@ -48,6 +58,8 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   const [page, setPage] = useState<Page>('home');
   const [pinOpen, setPinOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  /** A family opened from a person's page in the admin area. */
+  const [focusFamily, setFocusFamily] = useState<number | null>(null);
   // Opened from the chat list's ⋮ (Linked devices, Starred messages): back goes to the chat list again, as in WhatsApp.
   const fromChats = useRef<Page | null>(null);
   const back = () => {
@@ -111,6 +123,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
   const devicesRow = e2eeOn || e2eeProblem() === 'device_revoked';
 
   const droid = Platform.OS === 'android';
+  const admin = (inner: ReactNode) => <AdminGate me={me} onChanged={onChanged}>{inner}</AdminGate>;
   const pages: Record<Page, [string, () => ReactNode]> = {
     home: [t.settingsTab, () => (
       <>
@@ -162,7 +175,7 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
           </Group>
         )}
         {/* Only for the admin team (the server sets admin_role); everyone else never sees the row. */}
-        {!!me.admin_role && <Group><Row icon="shield" label={t.admTabStaff} sub={droid ? t.admRoles[me.admin_role] : undefined} value={droid ? undefined : t.admRoles[me.admin_role]} onPress={() => setPage('admins')} /></Group>}
+        {!!me.admin_role && <Group><Row icon="shield" label={t.admPanel} sub={droid ? t.admRoles[me.admin_role] : undefined} value={droid ? undefined : t.admRoles[me.admin_role]} onPress={() => setPage('admin')} /></Group>}
         <Group>
           <Row icon="help" label={t.rowHelp} sub={droid ? t.setSub.help : undefined} onPress={() => setPage('help')} />
           <Row icon="heart" label={t.rowInvite} onPress={() => { void Share.share({ message: `${t.inviteFriendText}${API_URL}` }); }} />
@@ -196,7 +209,15 @@ export function Account({ me, onChanged, onSignedOut, onSealed, onBack }: { me: 
         </Group>
       </>
     )],
-    admins: [t.admTabStaff, () => <AdminsPage me={me} onPin={() => setPinOpen(true)} onChanged={onChanged} />],
+    // One door for the whole admin area: it stays mounted while moving between the admin pages, so the PIN is asked once.
+    admin: [t.admPanel, () => admin(<AdminHub onOpen={sec => { setFocusFamily(null); setPage(ADMIN_PAGE[sec]); }} />)],
+    admins: [t.admTabs.staff, () => admin(<AdminsPage me={me} onChanged={onChanged} />)],
+    adm_overview: [t.admTabs.overview, () => admin(<AdminOverview />)],
+    adm_support: [t.admTabs.support, () => admin(<AdminSupport />)],
+    adm_reports: [t.admTabs.reports, () => admin(<AdminReports />)],
+    adm_people: [t.admTabs.people, () => admin(<AdminPeople onFamily={id => { setFocusFamily(id); setPage('adm_families'); }} />)],
+    adm_families: [t.admTabs.families, () => admin(<AdminFamilies focus={focusFamily} />)],
+    adm_audit: [t.admTabs.audit, () => admin(<AdminAudit />)],
     email: [t.emailLabel, () => <EmailCard me={me} onChanged={onChanged} />],
     number: [t.changeMyNumber, () => <ChangeNumber onDone={onChanged} />],
     data: [t.rowRights, () => <DataRights />],
@@ -472,7 +493,7 @@ function DataRights() {
 }
 
 /** The phone number the way people write it (+92 307 2208866), not as stored (+923072208866). */
-function prettyPhone(raw?: string) {
+function prettyPhone(raw?: string | null) {
   if (!raw) return '';
   try {
     // Loaded here, not at start-up: the library is only needed on this page and at sign-in.

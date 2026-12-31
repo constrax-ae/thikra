@@ -722,5 +722,21 @@
  "payCardFailed": "No se pudo guardar la tarjeta. Revisa los datos e inténtalo de nuevo.",
  "payCardRemoved": "Tarjeta eliminada",
  "payTerms": "El plan se renueva automáticamente y se cobra a la tarjeta predeterminada hasta que lo canceles.",
- "errors.card_declined": "El banco ha rechazado la tarjeta. Prueba con otra."
+ "errors.card_declined": "El banco ha rechazado la tarjeta. Prueba con otra.",
+ "mem.field.questionSkipped": "Nadie sabía de quién era el evento",
+ "mem.mergeDo": "Combinar",
+ "cat.engagement": "Compromiso",
+ "cat.pregnancy": "Embarazo",
+ "cat.career": "Logro profesional",
+ "cat.retirement": "Jubilación",
+ "cat.quran": "Lectura completa del Corán",
+ "cat.relocation": "Mudanza",
+ "cat.gathering": "Reunión familiar",
+ "mem.status.upcoming": "Próximo",
+ "mem.status.postponed": "Aplazado",
+ "mem.status.cancelled": "Cancelado",
+ "mem.dateUnknown": "Fecha desconocida",
+ "mem.field.status": "Estado",
+ "mem.field.details": "Detalles",
+ "mem.field.eventDateText": "Fecha tal como se dijo"
 }

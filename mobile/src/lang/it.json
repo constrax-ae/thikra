@@ -722,5 +722,21 @@
  "payCardFailed": "Impossibile salvare la carta. Controlla i dati e riprova.",
  "payCardRemoved": "Carta rimossa",
  "payTerms": "Il piano si rinnova automaticamente e viene addebitato sulla carta predefinita fino alla disdetta.",
- "errors.card_declined": "La banca ha rifiutato la carta. Provane un'altra."
+ "errors.card_declined": "La banca ha rifiutato la carta. Provane un'altra.",
+ "mem.field.questionSkipped": "Nessuno sapeva di chi fosse l'evento",
+ "mem.mergeDo": "Unisci",
+ "cat.engagement": "Fidanzamento",
+ "cat.pregnancy": "Gravidanza",
+ "cat.career": "Traguardo professionale",
+ "cat.retirement": "Pensione",
+ "cat.quran": "Lettura completa del Corano",
+ "cat.relocation": "Trasloco",
+ "cat.gathering": "Riunione di famiglia",
+ "mem.status.upcoming": "In arrivo",
+ "mem.status.postponed": "Rinviato",
+ "mem.status.cancelled": "Annullato",
+ "mem.dateUnknown": "Data sconosciuta",
+ "mem.field.status": "Stato",
+ "mem.field.details": "Dettagli",
+ "mem.field.eventDateText": "Data come detta"
 }

@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons';
 import { Button, FadeIn, IconButton, Muted, Txt } from './ui';
 import { elevation, font, radius, space, usePalette } from './theme';
 import { buyPlan, productId, restorePlans, storeAvailable, storePrices } from './appStore';
-import { toast } from './feedback';
+import { FeedbackHost, toast } from './feedback';
 import { AddCardSheet, CardPickerSheet, PaymentMethodsScreen, WalletButton, cardsAvailable, payWithCard, payWithWallet, useCards } from './PayCards';
 
 // The plans page, the phone's version of web/src/Plans.tsx: the promise, where the family is now, the
@@ -349,6 +349,8 @@ export function PlansScreen({ circleId, open, manager, onClose }: { circleId: nu
             <PaymentMethodsScreen circleId={circleId} open={methods} onClose={() => { setMethods(false); void reloadCards(); }} />
           </>
         )}
+        {/* This page is a window of its own: the app's root toast is drawn under it, so "Plan restored" and "Plan turned on" were never seen. */}
+        <FeedbackHost active={open} inSheet />
       </View>
     </Modal>
   );

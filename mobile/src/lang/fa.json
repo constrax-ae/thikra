@@ -722,5 +722,21 @@
  "payCardFailed": "کارت ذخیره نشد. اطلاعات را بررسی کنید و دوباره تلاش کنید.",
  "payCardRemoved": "کارت حذف شد",
  "payTerms": "طرح به‌طور خودکار تمدید می‌شود و تا زمانی که لغو نکنید از کارت پیش‌فرض کسر می‌شود.",
- "errors.card_declined": "بانک کارت را رد کرد. کارت دیگری را امتحان کنید."
+ "errors.card_declined": "بانک کارت را رد کرد. کارت دیگری را امتحان کنید.",
+ "mem.field.questionSkipped": "هیچ‌کس نمی‌دانست این رویداد مال کیست",
+ "mem.mergeDo": "ادغام",
+ "cat.engagement": "نامزدی",
+ "cat.pregnancy": "بارداری",
+ "cat.career": "دستاورد شغلی",
+ "cat.retirement": "بازنشستگی",
+ "cat.quran": "ختم قرآن",
+ "cat.relocation": "اسباب‌کشی",
+ "cat.gathering": "دورهمی خانوادگی",
+ "mem.status.upcoming": "پیش رو",
+ "mem.status.postponed": "به تعویق افتاد",
+ "mem.status.cancelled": "لغو شد",
+ "mem.dateUnknown": "تاریخ نامعلوم",
+ "mem.field.status": "وضعیت",
+ "mem.field.details": "جزئیات",
+ "mem.field.eventDateText": "تاریخ همان‌طور که گفته شد"
 }

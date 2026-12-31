@@ -145,7 +145,7 @@ export interface CircleDetail {
 /** Who may see something of yours, or do something to you. */
 export type Audience = 'everyone' | 'family' | 'nobody';
 export interface Me {
-  id: number; name: string; phone?: string; lang?: string;
+  id: number; name: string; /** null for an admin who signs in with email only (no number). */ phone?: string | null; lang?: string;
   /** Preferences that belong to the account, because they change what others see. */
   read_receipts?: number; push_preview?: number;
   /** 0 when this person turned off reminder suggestions from their chats (TAM-03); on by default. */

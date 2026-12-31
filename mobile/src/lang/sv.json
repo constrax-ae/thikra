@@ -722,5 +722,21 @@
  "payCardFailed": "Kortet kunde inte sparas. Kontrollera uppgifterna och försök igen.",
  "payCardRemoved": "Kortet har tagits bort",
  "payTerms": "Abonnemanget förnyas automatiskt och dras från standardkortet tills du säger upp det.",
- "errors.card_declined": "Banken nekade kortet. Prova ett annat."
+ "errors.card_declined": "Banken nekade kortet. Prova ett annat.",
+ "mem.field.questionSkipped": "Ingen visste vems händelse det var",
+ "mem.mergeDo": "Slå ihop",
+ "cat.engagement": "Förlovning",
+ "cat.pregnancy": "Graviditet",
+ "cat.career": "Milstolpe i karriären",
+ "cat.retirement": "Pension",
+ "cat.quran": "Koranen läst färdigt",
+ "cat.relocation": "Flytt",
+ "cat.gathering": "Släktträff",
+ "mem.status.upcoming": "Kommande",
+ "mem.status.postponed": "Uppskjuten",
+ "mem.status.cancelled": "Inställd",
+ "mem.dateUnknown": "Okänt datum",
+ "mem.field.status": "Status",
+ "mem.field.details": "Detaljer",
+ "mem.field.eventDateText": "Datum som det sades"
 }

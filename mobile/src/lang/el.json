@@ -722,5 +722,21 @@
  "payCardFailed": "Δεν ήταν δυνατή η αποθήκευση της κάρτας. Ελέγξτε τα στοιχεία και δοκιμάστε ξανά.",
  "payCardRemoved": "Η κάρτα αφαιρέθηκε",
  "payTerms": "Το πρόγραμμα ανανεώνεται αυτόματα και χρεώνεται στην προεπιλεγμένη κάρτα μέχρι να το ακυρώσετε.",
- "errors.card_declined": "Η τράπεζα απέρριψε την κάρτα. Δοκιμάστε άλλη."
+ "errors.card_declined": "Η τράπεζα απέρριψε την κάρτα. Δοκιμάστε άλλη.",
+ "mem.field.questionSkipped": "Κανείς δεν ήξερε ποιανού ήταν το γεγονός",
+ "mem.mergeDo": "Συγχώνευση",
+ "cat.engagement": "Αρραβώνας",
+ "cat.pregnancy": "Εγκυμοσύνη",
+ "cat.career": "Επαγγελματικό ορόσημο",
+ "cat.retirement": "Συνταξιοδότηση",
+ "cat.quran": "Ολοκλήρωση του Κορανίου",
+ "cat.relocation": "Μετακόμιση",
+ "cat.gathering": "Οικογενειακή συνάντηση",
+ "mem.status.upcoming": "Επερχόμενο",
+ "mem.status.postponed": "Αναβλήθηκε",
+ "mem.status.cancelled": "Ακυρώθηκε",
+ "mem.dateUnknown": "Άγνωστη ημερομηνία",
+ "mem.field.status": "Κατάσταση",
+ "mem.field.details": "Λεπτομέρειες",
+ "mem.field.eventDateText": "Ημερομηνία όπως ειπώθηκε"
 }

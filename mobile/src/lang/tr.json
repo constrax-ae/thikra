@@ -722,5 +722,21 @@
  "payCardFailed": "Kart kaydedilemedi. Bilgileri kontrol edip tekrar deneyin.",
  "payCardRemoved": "Kart kaldırıldı",
  "payTerms": "Plan otomatik olarak yenilenir ve siz iptal edene kadar varsayılan karttan tahsil edilir.",
- "errors.card_declined": "Banka kartı reddetti. Başka bir kart deneyin."
+ "errors.card_declined": "Banka kartı reddetti. Başka bir kart deneyin.",
+ "mem.field.questionSkipped": "Etkinliğin kime ait olduğunu kimse bilmiyordu",
+ "mem.mergeDo": "Birleştir",
+ "cat.engagement": "Nişan",
+ "cat.pregnancy": "Hamilelik",
+ "cat.career": "Kariyer başarısı",
+ "cat.retirement": "Emeklilik",
+ "cat.quran": "Hatim",
+ "cat.relocation": "Taşınma",
+ "cat.gathering": "Aile buluşması",
+ "mem.status.upcoming": "Yaklaşan",
+ "mem.status.postponed": "Ertelendi",
+ "mem.status.cancelled": "İptal edildi",
+ "mem.dateUnknown": "Tarih bilinmiyor",
+ "mem.field.status": "Durum",
+ "mem.field.details": "Ayrıntılar",
+ "mem.field.eventDateText": "Söylendiği gibi tarih"
 }

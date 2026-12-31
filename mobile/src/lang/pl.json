@@ -722,5 +722,21 @@
  "payCardFailed": "Nie udało się zapisać karty. Sprawdź dane i spróbuj ponownie.",
  "payCardRemoved": "Karta usunięta",
  "payTerms": "Plan odnawia się automatycznie i obciąża kartę domyślną do momentu anulowania.",
- "errors.card_declined": "Bank odrzucił kartę. Spróbuj użyć innej."
+ "errors.card_declined": "Bank odrzucił kartę. Spróbuj użyć innej.",
+ "mem.field.questionSkipped": "Nikt nie wiedział, czyje to było wydarzenie",
+ "mem.mergeDo": "Scal",
+ "cat.engagement": "Zaręczyny",
+ "cat.pregnancy": "Ciąża",
+ "cat.career": "Kamień milowy w karierze",
+ "cat.retirement": "Emerytura",
+ "cat.quran": "Ukończenie Koranu",
+ "cat.relocation": "Przeprowadzka",
+ "cat.gathering": "Spotkanie rodzinne",
+ "mem.status.upcoming": "Nadchodzące",
+ "mem.status.postponed": "Przełożone",
+ "mem.status.cancelled": "Odwołane",
+ "mem.dateUnknown": "Data nieznana",
+ "mem.field.status": "Status",
+ "mem.field.details": "Szczegóły",
+ "mem.field.eventDateText": "Data, jak powiedziano"
 }

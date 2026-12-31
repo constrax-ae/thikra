@@ -722,5 +722,21 @@
  "payCardFailed": "La carte n'a pas pu être enregistrée. Vérifiez les informations et réessayez.",
  "payCardRemoved": "Carte supprimée",
  "payTerms": "Le forfait se renouvelle automatiquement et est débité sur la carte par défaut jusqu'à l'annulation.",
- "errors.card_declined": "La banque a refusé la carte. Essayez-en une autre."
+ "errors.card_declined": "La banque a refusé la carte. Essayez-en une autre.",
+ "mem.field.questionSkipped": "Personne ne savait à qui était l'événement",
+ "mem.mergeDo": "Fusionner",
+ "cat.engagement": "Fiançailles",
+ "cat.pregnancy": "Grossesse",
+ "cat.career": "Étape professionnelle",
+ "cat.retirement": "Retraite",
+ "cat.quran": "Lecture complète du Coran",
+ "cat.relocation": "Déménagement",
+ "cat.gathering": "Réunion de famille",
+ "mem.status.upcoming": "À venir",
+ "mem.status.postponed": "Reporté",
+ "mem.status.cancelled": "Annulé",
+ "mem.dateUnknown": "Date inconnue",
+ "mem.field.status": "Statut",
+ "mem.field.details": "Détails",
+ "mem.field.eventDateText": "Date telle que dite"
 }

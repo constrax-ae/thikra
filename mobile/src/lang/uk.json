@@ -722,5 +722,21 @@
  "payCardFailed": "Не вдалося зберегти картку. Перевірте дані та спробуйте ще раз.",
  "payCardRemoved": "Картку видалено",
  "payTerms": "Тариф поновлюється автоматично, оплата списується з основної картки, доки ви його не скасуєте.",
- "errors.card_declined": "Банк відхилив картку. Спробуйте іншу."
+ "errors.card_declined": "Банк відхилив картку. Спробуйте іншу.",
+ "mem.field.questionSkipped": "Ніхто не знав, чия це подія",
+ "mem.mergeDo": "Об’єднати",
+ "cat.engagement": "Заручини",
+ "cat.pregnancy": "Вагітність",
+ "cat.career": "Кар’єрне досягнення",
+ "cat.retirement": "Вихід на пенсію",
+ "cat.quran": "Завершення читання Корану",
+ "cat.relocation": "Переїзд",
+ "cat.gathering": "Родинна зустріч",
+ "mem.status.upcoming": "Майбутнє",
+ "mem.status.postponed": "Перенесено",
+ "mem.status.cancelled": "Скасовано",
+ "mem.dateUnknown": "Дата невідома",
+ "mem.field.status": "Статус",
+ "mem.field.details": "Подробиці",
+ "mem.field.eventDateText": "Дата, як було сказано"
 }
