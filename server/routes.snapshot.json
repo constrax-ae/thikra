@@ -447,6 +447,9 @@
  "POST /api/reminders/:id/dismiss",
  "DELETE /api/reminders/:id",
  "ALL /api/*",
+ "GET /privacy",
+ "GET /terms",
+ "GET /support",
  "ALL /*",
  "GET /*"
 ]

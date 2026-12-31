@@ -41,6 +41,14 @@ const demoLogin = (phone: string) => process.env.THIKRA_DEMO_MODE === '1' && DEM
  * (then the code is sent, never shown), and the server says so loudly at every start.
  */
 const showCodesToEveryone = () => process.env.THIKRA_SHOW_SIGNIN_CODES === '1';
+/**
+ * App Store / Play review accounts: THIKRA_REVIEW_PHONES (comma-separated) sign in with the fixed THIKRA_REVIEW_CODE (6+ digits)
+ * instead of an SMS, because the reviewers cannot receive one. Only those numbers, only after a code was requested, with the same
+ * 5-attempt limit. No SMS is sent to them (they are not real numbers) and the code is never shown on screen.
+ */
+const reviewCode = () => { const c = process.env.THIKRA_REVIEW_CODE ?? ''; return /^\d{6,}$/.test(c) ? c : ''; };
+const reviewPhones = () => new Set((process.env.THIKRA_REVIEW_PHONES ?? '').split(',').map(x => x.trim()).filter(Boolean));
+export const isReviewPhone = (phone: string) => !!reviewCode() && reviewPhones().has(phone);
 type OtpResult = { ok: true; devCode?: string } | { ok: false; status: 400 | 403 | 429 | 502 | 503; error: string };
 /** Create a code for a number and send it: the limits, the SMS budget and the provider are the same for sign-in and for changing a number. */
 export async function issueOtp(c: Context, phone: string, wanted: unknown): Promise<OtpResult> {
@@ -50,6 +58,13 @@ export async function issueOtp(c: Context, phone: string, wanted: unknown): Prom
   const code = String(randomInt(100000, 1000000));
   // A country the owner blocked from the admin screen gets no code, in any mode.
   if (isBlockedCode(phone)) { logSms(phone, 'blocked', sms.name); return { ok: false, status: 403, error: 'sms_blocked' }; }
+  if (isReviewPhone(phone)) {
+    run(
+      'INSERT INTO otps (phone, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0) ON CONFLICT(phone) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0',
+      phone, sha(code), Date.now() + 5 * 60_000,
+    );
+    return { ok: true };
+  }
   // Production never reveals the code; it is only sent by SMS. Refuse early when the number may not receive one (cost protection).
   const real = ((PROD || !devMode()) && !demoLogin(phone) && !showCodesToEveryone()) || sms.name !== 'console';   // a code is only ever shown in explicit development mode (THIKRA_DEV=1), for the fake demo numbers in demo mode, or while THIKRA_SHOW_SIGNIN_CODES is on
   if (real) {
@@ -82,7 +97,9 @@ export function checkOtp(phone: string, code: string): 'ok' | 'code_expired' | '
   // Stop-gap until a real SMS provider exists: an admin's own fixed code from the secrets, only after a code was requested and with the same 5-attempt limit.
   const ownerCode = process.env.THIKRA_OWNER_CODE ?? '';
   const ownerOk = ownerCode.length >= 6 && ADMIN_PHONES.has(phone) && safeEq(sha(ownerCode), sha(code));
-  if (!ownerOk && !safeEq(otp.code_hash, sha(code))) return 'wrong_code';
+  const review = reviewCode();
+  const reviewOk = !!review && reviewPhones().has(phone) && safeEq(sha(review), sha(code));
+  if (!ownerOk && !reviewOk && !safeEq(otp.code_hash, sha(code))) return 'wrong_code';
   run('DELETE FROM otps WHERE phone = ?', phone);
   logSms(phone, 'verified');
   return 'ok';

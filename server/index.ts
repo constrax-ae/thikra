@@ -120,6 +120,8 @@ const caching = (path: string, c: Context) => {
 };
 // An unknown API address is a JSON 404, never the web page (a client must not mistake the page for data).
 app.all('/api/*', c => c.json({ error: 'not_found' }, 404));
+// Public legal and support pages (the App Store and Google Play link to these).
+for (const page of ['privacy', 'terms', 'support']) app.get(`/${page}`, serveStatic({ path: `./dist/legal/${page}.html`, onFound: caching }));
 app.use('/*', serveStatic({ root: './dist', onFound: caching }));
 // The page is app.html, not index.html: a panel host's web server serves whatever index file it finds in the
 // document root by itself, and the page would then arrive without the headers above - losing the CSP for the
