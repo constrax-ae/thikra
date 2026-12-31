@@ -16,6 +16,7 @@ import { normalizePhone } from '../../core/phone.ts';
 import { notifyMembers } from './push.ts';
 import { publish } from '../live.ts';
 import { EncryptedChat, isEncrypted } from './e2ee.ts';
+import { isPlaceholderPhone } from './staffLogin.ts';
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -265,10 +266,18 @@ export const requireAuth = async (c: Context<Env>, next: () => Promise<void>) =>
   // A frozen family is read-only for EVERY write (not just sending): the one guard sits here so a new route cannot forget it. Personal, non-destructive actions stay open:
   // marking read, own preferences, reporting, starring and hiding for oneself.
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && frozenWrite(c.req.path)) return c.json({ error: 'circle_frozen' }, 423);
+  // An admin added by email has no phone: their row holds a placeholder. They run the admin screen and nothing else (no chats,
+  // no families), and the placeholder is never shown: the account reads as having no number.
+  if (isPlaceholderPhone(user.phone)) {
+    user.phone = null; user.staff_only = 1;
+    if (!STAFF_ONLY_OK.test(c.req.path) || (c.req.path === '/api/me' && c.req.method === 'DELETE')) return c.json({ error: 'staff_only' }, 403);
+  }
   touchActivity(user.id);
   c.set('user', user);
   await next();
 };
+/** What an email-only admin may call: the admin routes, signing in and out, their own name, language and PIN. */
+const STAFF_ONLY_OK = /^\/api\/(admin(\/|$)|auth\/|me$|me\/pin(\/remove)?$|app-config$)/;
 const FROZEN_OK = /\/(read|prefs|report|star|hide|played)$/;
 /** Does this write touch a family that staff froze? Paths under /api/circles/:id and /api/messages/:mid (the message's own family). */
 function frozenWrite(path: string): boolean {

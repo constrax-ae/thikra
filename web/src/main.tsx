@@ -129,7 +129,7 @@ function App() {
   const loadMe = useCallback(() => api<Me>('/me').then(setMe).catch(() => setMe(null)), []);
   useEffect(() => { loadMe(); }, [loadMe]);
   // Reminders live on the server now (TAM-03..05): it needs this browser's time zone, and gets the reminders kept here until now.
-  useEffect(() => { if (me?.id) void startReminders(me.id); }, [me?.id]);
+  useEffect(() => { if (me?.id && !me.staff_only) void startReminders(me.id); }, [me?.id, me?.staff_only]);
   useEffect(() => {
     const on = () => setRoute(parseHash());
     window.addEventListener('hashchange', on);
@@ -151,7 +151,7 @@ function App() {
   const circleHash = (id: number, tab?: string) => `/circle/${id}${!tab || tab === 'chat' ? '' : `/${tab}`}`;
 
   // Messages written without a connection are sent from here, whatever screen is open, for as long as this person is signed in.
-  const myId = me?.id;
+  const myId = me?.staff_only ? undefined : me?.id;   // an email-only admin has no chats: none of the chat engines start
   useEffect(() => { if (myId) startSending(myId); }, [myId]);
   // End-to-end encryption: starts only when the server has it on; the engine keeps this device's keys and reads encrypted chats.
   const showPreview = useCallback(() => me?.push_preview === 1, [me?.push_preview]);
@@ -169,6 +169,9 @@ function App() {
   if (me === null) return <Suspense fallback={null}>{route.name === 'admin' ? <AdminSignIn onDone={loadMe} /> : <Login onDone={loadMe} />}</Suspense>;
   if (route.name === 'join') return <JoinByLink code={route.code} onDone={id => go(id ? `/circle/${id}` : '/')} />;
 
+  // An admin added by email has no chats: every address opens the admin screen.
+  if (me.staff_only && route.name !== 'admin') { go('/admin'); return null; }
+
   async function logout() { forgetSavedList(); clearChatCache(); stopE2ee(); endSending(); stopWatching(); deviceLock.clear(); await dropPush(); await api('/auth/logout', { method: 'POST', body: {} }); setMe(null); go('/'); }
   async function deleteAccount() {
     if (!(await askConfirm(t.confirmDelete, { danger: true }))) return;
@@ -182,7 +185,7 @@ function App() {
   // The bottom bar is the phone's way back to the chat list. A route that falls outside
   // the desktop shell (admin) used to render it on a 1680px screen, under a page with no
   // sidebar: two navigation patterns at once, neither belonging to that width.
-  const showTabs = !wide && route.name !== 'circle' && route.name !== 'plans';
+  const showTabs = !wide && !me.staff_only && route.name !== 'circle' && route.name !== 'plans';
 
   // Wide screens get the messenger layout: the list stays in a sidebar and the open chat
   // (or a welcome) fills the rest, so opening a chat never throws the list away.
@@ -213,10 +216,10 @@ function App() {
             focus:px-5 focus:py-2.5 focus:rounded-full focus:bg-brand focus:text-white focus:font-bold focus:shadow-e3
             focus:ring-2 focus:ring-white/70 focus:whitespace-nowrap"
           onClick={e => { e.preventDefault(); document.getElementById('main')?.focus(); }}>{t.skipToMain}</a>
-        <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'updates' ? 'updates' : route.name === 'reminders' ? 'reminders' : route.name === 'calls' ? 'calls' : route.name === 'admin' ? 'admin' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
+        {!me.staff_only && <NavRail at={route.name === 'memory' ? 'memory' : route.name === 'updates' ? 'updates' : route.name === 'reminders' ? 'reminders' : route.name === 'calls' ? 'calls' : route.name === 'admin' ? 'admin' : route.name === 'you' || route.name === 'sealed' ? 'you' : 'chats'}
           go={(to: Parameters<typeof go>[0]) => { setPanel(null); go(to); }} me={me} isAdmin={!!me.is_admin} onAdmin={() => go('/admin')}
           onArchived={() => { setPanel(null); toCircles(); sessionStorage.setItem('thikra:filter', 'archived'); window.dispatchEvent(new CustomEvent('thikra:filter', { detail: 'archived' })); }}
-          onStarred={() => setPanel('starred')} onBroadcast={() => setPanel('broadcast')} />
+          onStarred={() => setPanel('starred')} onBroadcast={() => setPanel('broadcast')} />}
         <aside aria-label={isAdminRoute ? t.rowAdmin : inPane ? t.tabYou : t.tabChats} className="relative w-[400px] xl:w-[440px] shrink-0 flex flex-col min-h-0 border-e border-line">
           {isAdminRoute && !panel ? (
             // The admin sections are listed here, by the admin page itself (a portal), as Settings rows are.
@@ -249,7 +252,7 @@ function App() {
         </aside>
         <main id="main" tabIndex={-1} aria-label={t.appName} className="flex-1 min-w-0 bg-[var(--color-wall)] outline-none">
           <Suspense fallback={null}>
-            {isAdminRoute ? <div key="admin" className="h-full">{adminSlot ? <Admin navSlot={adminSlot} onBack={() => go('/you')} onHome={toCircles} /> : null}</div>
+            {isAdminRoute ? <div key="admin" className="h-full">{adminSlot ? <Admin navSlot={adminSlot} onBack={me.staff_only ? undefined : () => go('/you')} onHome={me.staff_only ? undefined : toCircles} onSignOut={me.staff_only ? logout : undefined} /> : null}</div>
               : route.name === 'circle' ? <div key={route.id} className="h-full animate-fade-in"><ScreenGuard resetKey={route.id} onBack={toCircles}><CircleView docked id={route.id} me={me} initialTab={route.tab} onBack={toCircles} onLeft={toCircles} onTab={t => go(circleHash((route as { id: number }).id, t))} /></ScreenGuard></div>
               : route.name === 'updates' ? <StatusWelcome />
               : route.name === 'reminders' ? <RemindersWelcome />
@@ -313,7 +316,7 @@ function App() {
         {/* Rendering null here left a blank page, which reads as a broken app rather
             than as a door that is closed. */}
         {route.name === 'admin' && (me.is_admin
-          ? <Admin onBack={() => go('/you')} onHome={toCircles} />
+          ? <Admin onBack={me.staff_only ? undefined : () => go('/you')} onHome={me.staff_only ? undefined : toCircles} onSignOut={me.staff_only ? logout : undefined} />
           : <EmptyState icon="ban" title={t.errors.forbidden} action={<button className="btn btn-primary" onClick={toCircles}>{t.tabChats}</button>} />)}
         </Suspense>
       </main>

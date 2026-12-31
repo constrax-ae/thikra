@@ -28,7 +28,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 
 /** Who may see something of yours, or do something to you. */
 export type Audience = 'everyone' | 'family' | 'nobody';
-export interface Me { id: number; phone: string; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: Audience; photo_privacy?: Audience; about_privacy?: Audience; group_add_privacy?: Audience; keep_archived?: number;
+export interface Me { id: number; /** null for an admin added by email (they have no number). */ phone: string | null; /** 1: an admin added by email, who runs the admin screen and nothing else. */ staff_only?: number; name: string; lang: string; is_admin: number; read_receipts: number; push_preview: number; /** Optional second way to reach someone; the phone stays the identity. */ email?: string | null; last_seen_privacy?: Audience; photo_privacy?: Audience; about_privacy?: Audience; group_add_privacy?: Audience; keep_archived?: number;
   /** Link previews (plan §15): 0 means the server never fetches the page behind a link this person sends. */
   link_previews?: number;
   /** The wallpaper behind every chat that has not chosen its own (plan §22); null uses the app's. */

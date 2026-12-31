@@ -202,3 +202,29 @@ test('a suspended email admin cannot sign in, and the answer is the same bad_log
   run("UPDATE users SET suspended_at = datetime('now') WHERE id = ?", a.id);
   assert.deepEqual((await login('susp@tamtim.com', a.pw)).json, { error: 'bad_login' });
 });
+
+test('an email-only admin runs the admin screen and nothing else; /api/me shows no number', async () => {
+  const a = await emailAdmin('desk-only@tamtim.com', 'support');
+  const me = await call(a.cookie, '/api/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.json.phone, null, 'the placeholder never leaves the server');
+  assert.equal(me.json.staff_only, 1);
+  for (const path of ['/api/circles', '/api/calls', '/api/memory']) assert.equal((await call(a.cookie, path)).status, 403, path);
+  assert.equal((await call(a.cookie, '/api/circles', { name: 'Mine', kind: 'group' })).json.error, 'staff_only');
+  assert.equal((await call(a.cookie, '/api/me', undefined, 'DELETE')).status, 403, 'the account cannot be deleted from here');
+  assert.equal((await call(a.cookie, '/api/me', { name: 'Desk' }, 'PATCH')).status, 200, 'own name still changes');
+  assert.equal((await call(a.cookie, '/api/admin/stats')).status, 200, 'the admin screen works');
+  // A phone admin is unaffected.
+  assert.equal((await call(owner.cookie, '/api/circles')).status, 200);
+  assert.notEqual((await call(owner.cookie, '/api/me')).json.staff_only, 1);
+});
+
+test('a password reset also clears the PIN and the authenticator, so a locked-out admin starts over', async () => {
+  const a = await emailAdmin('reset-pin@tamtim.com', 'support');
+  run('UPDATE users SET pin_hash = ? WHERE id = ?', 'x', a.id);
+  run('INSERT OR REPLACE INTO admin_totp (user_id, secret, enabled) VALUES (?, ?, 1)', a.id, 'JBSWY3DPEHPK3PXP');
+  const r = await call(owner.cookie, `/api/admin/staff/${a.id}/reset-password`, {});
+  assert.equal(r.status, 200);
+  assert.equal(one('SELECT pin_hash FROM users WHERE id = ?', a.id)!.pin_hash, null);
+  assert.equal(one('SELECT COUNT(*) n FROM admin_totp WHERE user_id = ?', a.id)!.n, 0);
+});

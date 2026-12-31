@@ -1314,7 +1314,9 @@ function LangSwitch() {
   );
 }
 
-export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome?: () => void;
+export function Admin({ onBack, onHome, navSlot, onSignOut }: { onBack?: () => void; onHome?: () => void;
+  /** Shown to an admin added by email, whose account is only this screen. */
+  onSignOut?: () => void;
   /** The desktop shell's list pane: the sections are listed there (as Settings are), and the page fills the wide pane. */
   navSlot?: HTMLElement | null } = {}) {
   const { t } = useI18n();
@@ -1487,6 +1489,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
             <Icon name="tools" className="w-5 h-5 text-muted shrink-0" />
             <p className="min-w-0 flex-1 truncate text-title text-ink"><span className="text-muted">{t.rowAdmin}</span><Icon name="chevron-end" className="inline w-4 h-4 mx-1.5 text-muted align-[-2px]" /><span className="font-medium">{t.admTabs[tab]}</span></p>
             <LangSwitch />
+            {onSignOut && <button type="button" onClick={onSignOut} className="btn btn-ghost shrink-0 !h-9 !px-3 inline-flex items-center gap-1.5">{t.logout}</button>}
           </div>
           <div className="admin-pane w-full px-4 sm:px-6 py-6 space-y-5">{body}</div>
         </div>
@@ -1501,6 +1504,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
         <h2 className="min-w-0 flex-1 truncate text-header font-semibold !text-ink">{t.rowAdmin}</h2>
         <span className="hidden sm:inline-flex"><Badge tone="good">{t.admRoles[role]}</Badge></span>
         <LangSwitch />
+        {onSignOut && <button type="button" onClick={onSignOut} className="btn btn-ghost shrink-0 !h-9 !px-3 inline-flex items-center gap-1.5">{t.logout}</button>}
         {onBack && (
           <button onClick={onBack} aria-label={t.back}
             className="shrink-0 h-9 px-2.5 sm:px-3 rounded-full border border-line text-preview text-muted inline-flex items-center gap-1.5

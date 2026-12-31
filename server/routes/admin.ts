@@ -276,6 +276,9 @@ app.post('/api/admin/staff/:id/reset-password', requireAdmin('roles'), async c =
   if (!login || !target?.admin_role) return c.json({ error: 'not_found' }, 404);
   const temp = tempPassword();
   run('UPDATE staff_logins SET pw_hash = ?, must_change = 1, fails = 0, locked_until = NULL, disabled_at = NULL WHERE user_id = ?', await hashPassword(temp), id);
+  // A reset is for someone locked out: their old PIN and authenticator go too, and they set both up again after the new password.
+  run('UPDATE users SET pin_hash = NULL, pin_fails = 0, pin_locked_until = NULL, pin_reset_at = NULL WHERE id = ?', id);
+  run('DELETE FROM admin_totp WHERE user_id = ?', id);
   endSessions(id);
   audit(c, 'staff.reset_password', { type: 'user', id }, { email: maskEmail(String(login.email)) });
   return c.json({ ok: true, tempPassword: temp });
