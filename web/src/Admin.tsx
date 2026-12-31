@@ -35,7 +35,7 @@ function Earnings() {
   const fmt = (n: number) => new Intl.NumberFormat(intlLocale(lang), { style: 'currency', currency: main, maximumFractionDigits: 0 }).format(n);
   return (
     <Panel title={t.admEarnTitle} note={t.admEarnNote}>
-      {d.mode === 'test' && <p role="status" className="mb-3 text-body rounded-xl px-3 py-2 bg-warn-soft text-warn">{t.admEarnTest}</p>}
+      {d.mode === 'test' && <div role="status" className="mb-3 text-body rounded-xl px-3 py-2 bg-warn-soft text-warn">{t.admEarnTest}</div>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label={t.admEarnTotal} value={<span dir="ltr">{money(d.total)}</span>} icon="star" tone="good" hint={`${count(d.total)} ${t.admEarnPayments}`} />
         <Stat label={t.admEarnMonth} value={<span dir="ltr">{money(d.thisMonth)}</span>} hint={`${count(d.thisMonth)} ${t.admEarnPayments}`} />
@@ -409,7 +409,7 @@ function FamiliesTab({ role, focus }: { role: Role; focus: number | null }) {
                   {planSel !== 'free' && <div className="flex gap-2 items-center"><span className="text-body w-20">{t.capUntil}</span><input className="field !py-1" type="date" dir="ltr" value={until} onChange={e => setUntil(e.target.value)} /></div>}
                   <div className="flex gap-2 items-center"><span className="text-body flex-1">{t.ppBonus}</span><input className="field !w-24 !py-1" inputMode="decimal" value={bonus} onChange={e => setBonus(e.target.value.replace(/[^\d.]/g, ''))} /></div>
                   <input className="field !py-1" placeholder={t.capReasonPh} value={planReason} onChange={e => setPlanReason(e.target.value)} />
-                  <button className="btn w-full" onClick={saveBonus}>{t.capSave}</button>
+                  <button className="btn" onClick={saveBonus}>{t.capSave}</button>
                   <p className="text-caption text-muted">{t.capGraceNote}</p>
                 </div>
               )}
@@ -1078,7 +1078,7 @@ function AnnounceTab() {
         <div className="grid grid-cols-2 gap-2"><input className="field !py-1" placeholder={t.anMsgAr} value={mm.ar} onChange={e => setMm({ ...mm, ar: e.target.value })} /><input className="field !py-1" dir="ltr" placeholder={t.anMsgEn} value={mm.en} onChange={e => setMm({ ...mm, en: e.target.value })} />
           <label className="text-preview text-muted">{t.anFrom}<input className="field !py-1" type="datetime-local" dir="ltr" value={mm.from} onChange={e => setMm({ ...mm, from: e.target.value })} /></label><label className="text-preview text-muted">{t.anUntil}<input className="field !py-1" type="datetime-local" dir="ltr" value={mm.until} onChange={e => setMm({ ...mm, until: e.target.value })} /></label></div>
         <div className="flex gap-2">
-          <button className="btn flex-1 text-danger" onClick={() => arm.tap('maint', () => run(() => api('/admin/maintenance', { body: { on: true, messageAr: mm.ar, messageEn: mm.en, from: iso(mm.from), until: iso(mm.until) } })))}>{arm.armed === 'maint' ? t.ppTapAgain : t.anMaintSet}</button>
+          <button className="btn text-danger" onClick={() => arm.tap('maint', () => run(() => api('/admin/maintenance', { body: { on: true, messageAr: mm.ar, messageEn: mm.en, from: iso(mm.from), until: iso(mm.until) } })))}>{arm.armed === 'maint' ? t.ppTapAgain : t.anMaintSet}</button>
           {maint?.on && <button className="btn btn-ghost" onClick={() => run(() => api('/admin/maintenance', { body: { on: false } }))}>{t.anMaintStop}</button>}
         </div>
       </Panel>
@@ -1088,7 +1088,7 @@ function AnnounceTab() {
           <textarea className="field !py-1" rows={3} placeholder={t.anBodyAr} value={notice.bodyAr} onChange={e => setNotice({ ...notice, bodyAr: e.target.value })} /><textarea className="field !py-1" dir="ltr" rows={3} placeholder={t.anBodyEn} value={notice.bodyEn} onChange={e => setNotice({ ...notice, bodyEn: e.target.value })} /></div>
         <div className="flex gap-2"><Picker className="!w-auto" label={t.anNewNotice} value={notice.level} onChange={v => setNotice({ ...notice, level: v })} options={Object.entries(t.anLevels).map(([k, v]) => ({ value: k, label: v as string }))} /><input className="field !w-24 !py-1" inputMode="numeric" aria-label={t.anDays} placeholder={t.anDays} value={notice.days} onChange={e => setNotice({ ...notice, days: e.target.value.replace(/\D/g, '') })} /></div>
         <AudiencePicker value={nAud} onChange={setNAud} />
-        <button className="btn w-full" onClick={() => run(async () => { await api('/admin/announcements', { body: { ...notice, days: Number(notice.days) || 7, audience: nAud } }); setNotice({ titleAr: '', titleEn: '', bodyAr: '', bodyEn: '', level: 'info', days: '7' }); })}>{t.anPublish}</button>
+        <button className="btn self-start" onClick={() => run(async () => { await api('/admin/announcements', { body: { ...notice, days: Number(notice.days) || 7, audience: nAud } }); setNotice({ titleAr: '', titleEn: '', bodyAr: '', bodyEn: '', level: 'info', days: '7' }); })}>{t.anPublish}</button>
         <ul className="space-y-1.5">{anns.length === 0 ? <li className="text-body text-muted">{t.anNone}</li> : anns.slice(0, 8).map(a => (
           <li key={a.id} className="text-body flex items-center gap-2"><span className="flex-1 truncate"><b>{a.titleAr || a.titleEn}</b> <span className="text-preview text-muted">· {t.anLevels[a.level]} · {t.anStatus[a.status]} · {a.dismissed} {t.anDismissed}{a.level === 'consent' ? ` · ${a.accepted} ${t.anAccepted}` : ''}</span></span>
             {a.status === 'active' && <button className="btn btn-ghost !py-0.5 text-preview" onClick={() => run(() => api(`/admin/announcements/${a.id}/cancel`, { body: {} }))}>{t.anCancel}</button>}</li>
@@ -1260,7 +1260,7 @@ function SecurityTab({ role, onUnlocked }: { role: Role; onUnlocked?: () => void
       <Panel title={t.secTotp} note={t.secTotpNote}>
         <p className={`text-body ${st?.totp ? 'text-green' : 'text-muted'}`}>{st?.totp ? t.secOn : t.secOff}{st?.totp && st.verified ? ` · ${t.secVerified}` : ''}</p>
         {!st?.totp && st?.pin && <input className="field text-center tracking-[0.4em]" dir="ltr" type="password" inputMode="numeric" placeholder={t.secPinAsk} value={pin} onChange={e => setPin(digits(e.target.value))} />}
-        {!st?.totp && !setup && <button className="btn w-full" onClick={() => run(async () => setSetup(await api<{ secret: string; uri: string }>('/admin/security/totp/start', { body: { pin } })), '')}>{t.secStart}</button>}
+        {!st?.totp && !setup && <button className="btn" onClick={() => run(async () => setSetup(await api<{ secret: string; uri: string }>('/admin/security/totp/start', { body: { pin } })), '')}>{t.secStart}</button>}
         {!st?.totp && setup && (
           <div className="space-y-2">
             <p className="text-preview text-muted">{t.secKey}</p>
@@ -1488,7 +1488,7 @@ export function Admin({ onBack, onHome, navSlot }: { onBack?: () => void; onHome
             <p className="min-w-0 flex-1 truncate text-title text-ink"><span className="text-muted">{t.rowAdmin}</span><Icon name="chevron-end" className="inline w-4 h-4 mx-1.5 text-muted align-[-2px]" /><span className="font-medium">{t.admTabs[tab]}</span></p>
             <LangSwitch />
           </div>
-          <div className="admin-pane w-full max-w-[1100px] mx-auto px-6 xl:px-8 py-6 space-y-5">{body}</div>
+          <div className="admin-pane w-full px-4 sm:px-6 py-6 space-y-5">{body}</div>
         </div>
       </>
     );
